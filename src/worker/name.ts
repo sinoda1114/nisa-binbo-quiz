@@ -21,8 +21,8 @@ const WHOLE_RGI_EMOJI = /^\p{RGI_Emoji}$/v;
  */
 const RAW_LENGTH_MAX = 512;
 
-/** 異体字セレクタ \uFE0F（または肌色の修飾）が続いていない絵文字の位置 */
-const PICTOGRAPH_WITHOUT_VS = /\p{Extended_Pictographic}(?![\uFE0F\u{1F3FB}-\u{1F3FF}])/gu;
+/** 異体字セレクタ \uFE0F（または肌色の修飾）が続いていない絵文字の位置。キーキャップの基底文字（数字・#・*）も含む */
+const PICTOGRAPH_WITHOUT_VS = /(?:\p{Extended_Pictographic}|[0-9#*](?=\u20E3))(?![\uFE0F\u{1F3FB}-\u{1F3FF}])/gu;
 
 /** 1 文字に含まれる絵文字の数の上限（補う位置の組み合わせを試す回数を抑える） */
 const PICTOGRAPHS_PER_GRAPHEME_MAX = 4;
@@ -80,7 +80,7 @@ export function parseNickname(raw: unknown): NicknameResult {
   const rawChars = graphemes(raw);
   // 重い判定（正式な絵文字の照合）の前に、1 文字のコードポイント数と文字数をおおまかに確かめる
   if (hasOverlongGrapheme(rawChars)) return { ok: false, reason: "too-long" };
-  if (rawChars.length > RAW_LENGTH_MAX / 2) return { ok: false, reason: "too-long" };
+  if (graphemes(raw.trim()).length > RAW_LENGTH_MAX / 2) return { ok: false, reason: "too-long" };
   // 前後の空白を取り除く前に、1 文字ずつ検査する（前後の改行やタブを黙って受け入れない）。
   // 禁止文字か \uFE0F を含む文字は、正式な絵文字かを確かめ、表示名もその正式な形にそろえる
   const checked: string[] = [];

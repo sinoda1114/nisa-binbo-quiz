@@ -114,6 +114,15 @@ describe("parseNickname", () => {
     expect(r.ok && r.nickname).toBe("\u{1F600}");
   });
 
+  test("前後の空白が多くても、取り除いた表示名が 12 文字以内なら使える", () => {
+    expect(parseNickname(" ".repeat(256) + "葵")).toMatchObject({ ok: true, nickname: "葵" });
+  });
+
+  test("余分な異体字セレクタが付いたキーキャップの絵文字も、表示名を正式な形にそろえる", () => {
+    const r = parseNickname("1\uFE0F\uFE0F\u20E3");
+    expect(r.ok && r.nickname).toBe("1\uFE0F\u20E3");
+  });
+
   test("異体字セレクタを省いたキスの絵文字（絵文字 4 個）は使える", () => {
     expect(parseNickname("\u{1F469}\u200D\u2764\u200D\u{1F48B}\u200D\u{1F468}").ok).toBe(true);
   });
