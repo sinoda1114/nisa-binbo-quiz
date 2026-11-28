@@ -1,0 +1,57 @@
+import type { Answer, FinishSummary, RankingView, ResultView } from "../shared/types";
+import { type Question, PRACTICE, QUESTIONS } from "./questions";
+import { rankAtCheckpoint, rankFinal, rankProvisional, summarize, type RankInput } from "./ranking";
+import { PRACTICE_INDEX } from "./room-store";
+import { scoreOf, totalTimeMs } from "./scoring";
+import { type Step, TOTAL_QUESTIONS } from "./steps";
+
+/** 段が問題なら、その q_index（練習は -1、本番は 0〜9）。問題でなければ null */
+export function questionIndexOf(step: Step): number | null {
+  if (step.kind === "practice") return PRACTICE_INDEX;
+  if (step.kind === "question") return step.index;
+  return null;
+}
+
+export function questionAt(qIndex: number): Question {
+  return qIndex === PRACTICE_INDEX ? PRACTICE : QUESTIONS[qIndex];
+}
+
+/** 問題 ID から q_index を引く。知らない ID は null */
+export function qIndexOfId(qid: string): number | null {
+  if (qid === PRACTICE.id) return PRACTICE_INDEX;
+  const i = QUESTIONS.findIndex((q) => q.id === qid);
+  return i === -1 ? null : i;
+}
+
+export function resultView(qIndex: number, a: Answer): ResultView {
+  const q = questionAt(qIndex);
+  return {
+    qid: q.id,
+    isPractice: qIndex === PRACTICE_INDEX,
+    correct: a.correct,
+    timedOut: a.timedOut,
+    chosenText: a.choiceIndex === null ? null : (q.choices[a.choiceIndex] ?? null),
+    correctText: q.choices[q.answerIndex],
+    explanation: q.explanation,
+  };
+}
+
+export function finishSummary(answers: readonly Answer[]): FinishSummary {
+  return {
+    score: scoreOf(answers),
+    totalTimeMs: totalTimeMs(answers),
+    answers: answers.map((a) => ({ qid: a.qid, correct: a.correct, timedOut: a.timedOut })),
+  };
+}
+
+export type RankingKind = { kind: "checkpoint"; checkpoint: number } | { kind: "provisional" } | { kind: "final" };
+
+export function rankingView(kind: RankingKind, participants: readonly RankInput[], pid: string): RankingView {
+  if (kind.kind === "checkpoint") {
+    const summary = summarize(rankAtCheckpoint(participants, kind.checkpoint), pid);
+    return { checkpoint: kind.checkpoint, final: false, summary };
+  }
+  const ranked =
+    kind.kind === "final" ? rankFinal(participants, TOTAL_QUESTIONS) : rankProvisional(participants, TOTAL_QUESTIONS);
+  return { checkpoint: null, final: kind.kind === "final", summary: summarize(ranked, pid) };
+}

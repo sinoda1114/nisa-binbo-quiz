@@ -1,16 +1,130 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { getCookie, setCookie } from "hono/cookie";
+import { csrf } from "hono/csrf";
+import { secureHeaders } from "hono/secure-headers";
+import type { z } from "zod";
+import type { ApiErrorCode } from "../shared/types";
+import { isAdminToken } from "./admin-auth";
+import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
+import { parseNickname } from "./name";
+import { answerBody, joinBody, nextBody, resetBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
 
 /** このアプリが扱うイベントは 1 つだけ（2026-12-20 の NISA貧乏バー） */
 const EVENT_ID = "nisa-binbo-bar-2026-12-20";
+const PID_COOKIE = "pid";
+/** Cookie の有効期限。イベントは 1 日なので、前日のリハーサルから当日まで持てば足りる */
+const PID_COOKIE_MAX_AGE_S = 3 * 24 * 60 * 60;
+const BODY_LIMIT_BYTES = 4 * 1024;
 
-const app = new Hono<{ Bindings: Env }>().basePath("/api");
+type AppEnv = { Bindings: Env; Variables: { pid: string | null } };
+type Ctx = Context<AppEnv>;
 
-app.get("/health", async (c) => {
-  const room = c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
-  return c.json({ ok: true, eventStatus: await room.getStatus() });
+const app = new Hono<AppEnv>().basePath("/api");
+
+app.use(secureHeaders());
+// 別のサイトからの書き込み（CSRF）を Origin で弾く。SameSite=Lax の Cookie と二重に守る
+app.use(csrf());
+app.use(bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => fail(c, 413, "invalid-request") }));
+app.use(async (c, next) => {
+  c.set("pid", await verifyPid(getCookie(c, PID_COOKIE), c.env.COOKIE_SECRET));
+  await next();
 });
+
+function room(c: Ctx) {
+  return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
+}
+
+function fail(c: Context, status: 400 | 401 | 403 | 409 | 413, error: ApiErrorCode) {
+  return c.json({ error }, status);
+}
+
+/** JSON の本文を schema で検証する。壊れた JSON も形の違いも、同じ invalid-request にする */
+async function readBody<T extends z.ZodType>(c: Ctx, schema: T): Promise<z.infer<T> | null> {
+  const raw = await c.req.json().catch(() => undefined);
+  const parsed = schema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+async function issueCookie(c: Ctx, pid: string) {
+  setCookie(c, PID_COOKIE, await signPid(pid, c.env.COOKIE_SECRET), {
+    httpOnly: true,
+    secure: true,
+    sameSite: "Lax",
+    path: "/",
+    maxAge: PID_COOKIE_MAX_AGE_S,
+  });
+}
+
+const ROOM_ERROR_STATUS = { "no-participant": 401, "not-current": 409 } as const;
+
+app.get("/health", async (c) => c.json({ ok: true, eventStatus: await room(c).getStatus() }));
+
+app.post("/join", async (c) => {
+  const body = await readBody(c, joinBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  const name = parseNickname(body.nickname);
+  if (!name.ok) return c.json({ error: "invalid-name", reason: name.reason }, 400);
+  const result = await room(c).join(name.nickname, name.nameKey, c.var.pid);
+  if (!result.ok) return fail(c, 409, result.error);
+  await issueCookie(c, result.pid);
+  return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid) });
+});
+
+app.get("/state", async (c) => c.json(await room(c).getState(c.var.pid)));
+
+app.post("/answer", async (c) => {
+  if (!c.var.pid) return fail(c, 401, "no-participant");
+  const body = await readBody(c, answerBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  const result = await room(c).answer(c.var.pid, body.qid, body.choiceIndex);
+  return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+});
+
+app.post("/next", async (c) => {
+  if (!c.var.pid) return fail(c, 401, "no-participant");
+  const body = await readBody(c, nextBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  const result = await room(c).next(c.var.pid, body.step);
+  return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+});
+
+app.get("/ranking", async (c) => {
+  if (!c.var.pid) return fail(c, 401, "no-participant");
+  const result = await room(c).ranking(c.var.pid);
+  if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  return result.value ? c.json(result.value) : fail(c, 409, "not-available");
+});
+
+const admin = new Hono<AppEnv>();
+
+// 管理 API は Authorization: Bearer <ADMIN_TOKEN> を要求する
+admin.use(async (c, next) => {
+  const header = c.req.header("Authorization");
+  const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
+  if (!(await isAdminToken(token, c.env.ADMIN_TOKEN))) return fail(c, 403, "forbidden");
+  await next();
+});
+
+admin.get("/stats", async (c) => c.json(await room(c).adminStats()));
+
+admin.post("/status", async (c) => {
+  const body = await readBody(c, statusBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  const result = await room(c).setStatus(body.status);
+  return result.ok ? c.json({ eventStatus: result.status }) : fail(c, 409, "invalid-transition");
+});
+
+admin.post("/reset", async (c) => {
+  const body = await readBody(c, resetBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  await room(c).reset();
+  return c.json({ ok: true });
+});
+
+app.route("/admin", admin);
 
 export default app;

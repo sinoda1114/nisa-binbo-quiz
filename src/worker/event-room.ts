@@ -1,10 +1,231 @@
 import { DurableObject } from "cloudflare:workers";
-import type { EventStatus } from "../shared/types";
+import type { AdminStats, EventStatus, Phase, QuestionView, StateView } from "../shared/types";
 import type { Env } from "./env";
+import { decideJoin } from "./name";
+import type { RankInput } from "./ranking";
+import { type ParticipantRow, RoomStore } from "./room-store";
+import { TIME_LIMIT_MS, isExpired, judgeAnswer, timeoutAnswer } from "./scoring";
+import { applyOrder, shuffleOrder } from "./shuffle";
+import { STEPS, TOTAL_QUESTIONS, stepAt } from "./steps";
+import {
+  type RankingKind,
+  finishSummary,
+  qIndexOfId,
+  questionAt,
+  questionIndexOf,
+  rankingView,
+  resultView,
+} from "./views";
+
+export type JoinResult = { ok: true; pid: string; rejoined: boolean } | { ok: false; error: "not-open" | "name-taken" };
+export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: "no-participant" | "not-current" };
+
+/** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
+const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
+  waiting: ["open"],
+  open: ["closed", "revealed"],
+  closed: ["open", "revealed"],
+  revealed: [],
+};
 
 /** 1 イベント = 1 インスタンス。参加者・進行・時間切れ・イベント状態を持つ唯一の場所。 */
 export class EventRoom extends DurableObject<Env> {
-  async getStatus(): Promise<EventStatus> {
-    return (await this.ctx.storage.get<EventStatus>("status")) ?? "waiting";
+  private readonly store: RoomStore;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.store = new RoomStore(ctx.storage.sql);
+    this.store.ensureSchema();
   }
+
+  async getStatus(): Promise<EventStatus> {
+    return this.store.status();
+  }
+
+  async join(nickname: string, nameKey: string, currentPid: string | null): Promise<JoinResult> {
+    if (currentPid && this.store.participant(currentPid)) return { ok: true, pid: currentPid, rejoined: false };
+    const existing = this.store.participantByNameKey(nameKey);
+    const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
+    if (decision === "taken") return { ok: false, error: "name-taken" };
+    if (existing && decision === "rejoin") return { ok: true, pid: existing.pid, rejoined: true };
+    if (this.store.status() !== "open") return { ok: false, error: "not-open" };
+    const pid = crypto.randomUUID();
+    this.store.insertParticipant(pid, nickname, nameKey, Date.now());
+    return { ok: true, pid, rejoined: false };
+  }
+
+  async getState(pid: string | null): Promise<StateView> {
+    const status = this.store.status();
+    const row = pid ? this.progress(pid, Date.now(), status) : null;
+    if (!row) return anonymousView(status);
+    return this.render(row, status, Date.now());
+  }
+
+  /** displayIndex は画面上の番号（0〜3）。参加者ごとの並びから元の番号に戻して採点する */
+  async answer(pid: string, qid: string, displayIndex: number): Promise<RoomResult<StateView>> {
+    const qIndex = qIndexOfId(qid);
+    if (qIndex === null) return { ok: false, error: "not-current" };
+    // 並びの計算は非同期なので、状態を読む前に済ませる（以降は同期で読み書きし、途中に他のリクエストを挟まない）
+    const order = await shuffleOrder(this.env.SHUFFLE_SECRET, pid, qid, questionAt(qIndex).choices.length);
+    const now = Date.now();
+    const status = this.store.status();
+    const row = this.progress(pid, now, status);
+    if (!row) return { ok: false, error: "no-participant" };
+    const alreadyAnswered = this.store.answer(pid, qIndex) !== null;
+    if (status !== "revealed" && !alreadyAnswered) {
+      if (questionIndexOf(stepAt(row.cursor)) !== qIndex || row.deliveredAt === null) {
+        return { ok: false, error: "not-current" };
+      }
+      const q = questionAt(qIndex);
+      const judged = judgeAnswer({
+        qid,
+        deliveredAt: row.deliveredAt,
+        receivedAt: now,
+        choiceIndex: order[displayIndex],
+        answerIndex: q.answerIndex,
+      });
+      this.store.recordAnswer(pid, qIndex, judged, now);
+    }
+    return { ok: true, value: await this.render(this.store.participant(pid) ?? row, status, now) };
+  }
+
+  /** 判定やランキングを読み終えて次へ進む。step が今の段と違えば何もしない（二重送信で 2 段進まない） */
+  async next(pid: string, step: number): Promise<RoomResult<StateView>> {
+    const status = this.store.status();
+    const row = this.store.participant(pid);
+    if (!row) return { ok: false, error: "no-participant" };
+    if (status !== "revealed" && row.cursor === step) {
+      const s = stepAt(step);
+      const qIndex = questionIndexOf(s);
+      const canAdvance = s.kind === "ranking" || (qIndex !== null && this.store.answer(pid, qIndex) !== null);
+      if (canAdvance) this.store.advance(pid, step);
+    }
+    return { ok: true, value: await this.getState(pid) };
+  }
+
+  async ranking(pid: string): Promise<RoomResult<StateView["ranking"]>> {
+    const status = this.store.status();
+    const row = this.store.participant(pid);
+    if (!row) return { ok: false, error: "no-participant" };
+    return { ok: true, value: this.rankingFor(row, status) };
+  }
+
+  async adminStats(): Promise<AdminStats> {
+    const participants = this.store.allParticipants();
+    const byStep: Record<string, number> = Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0]));
+    for (const p of participants) {
+      const label = stepLabel(stepAt(p.cursor));
+      byStep[label] = (byStep[label] ?? 0) + 1;
+    }
+    return {
+      eventStatus: this.store.status(),
+      participants: participants.length,
+      finished: participants.filter((p) => p.finishedAt !== null).length,
+      byStep,
+    };
+  }
+
+  async setStatus(next: EventStatus): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
+    const current = this.store.status();
+    if (current === next) return { ok: true, status: current };
+    if (!TRANSITIONS[current].includes(next)) return { ok: false };
+    this.store.setStatus(next);
+    return { ok: true, status: next };
+  }
+
+  /** リハーサルの後や、イベント終了後に、参加者・回答・イベント状態をすべて消す（仕様書 §7） */
+  async reset(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+    this.store.ensureSchema();
+  }
+
+  /** 現在の問題を配信済みにし、締切を過ぎていれば時間切れを記録する（仕様書 §3）。結果発表後は何も書かない */
+  private progress(pid: string, now: number, status: EventStatus): ParticipantRow | null {
+    const row = this.store.participant(pid);
+    if (!row || status === "revealed") return row;
+    const qIndex = questionIndexOf(stepAt(row.cursor));
+    if (qIndex === null || this.store.answer(pid, qIndex) !== null) return row;
+    if (row.deliveredAt === null) {
+      this.store.markDelivered(pid, now);
+    } else if (isExpired(row.deliveredAt, now)) {
+      this.store.recordAnswer(pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
+    }
+    return this.store.participant(pid);
+  }
+
+  private rankInputs(): RankInput[] {
+    const answers = this.store.mainAnswersByPid();
+    return this.store
+      .allParticipants()
+      .map((p) => ({ pid: p.pid, nickname: p.nickname, answers: answers.get(p.pid) ?? [] }));
+  }
+
+  private rankingFor(row: ParticipantRow, status: EventStatus): StateView["ranking"] {
+    const step = stepAt(row.cursor);
+    let kind: RankingKind | null = null;
+    if (status === "revealed") kind = { kind: "final" };
+    else if (step.kind === "ranking") kind = { kind: "checkpoint", checkpoint: step.checkpoint };
+    else if (step.kind === "done") kind = { kind: "provisional" };
+    return kind ? rankingView(kind, this.rankInputs(), row.pid) : null;
+  }
+
+  /** 読み込みはすべて同期で先に済ませ、最後に並びの計算（非同期）だけを待つ。待つ間に書き込みはしない */
+  private async render(row: ParticipantRow, status: EventStatus, now: number): Promise<StateView> {
+    const step = stepAt(row.cursor);
+    const qIndex = questionIndexOf(step);
+    const myAnswers = this.store.mainAnswersByPid().get(row.pid) ?? [];
+    const base: StateView = {
+      phase: "result",
+      eventStatus: status,
+      nickname: row.nickname,
+      step: row.cursor,
+      questionNumber: step.kind === "question" ? step.index + 1 : null,
+      totalQuestions: TOTAL_QUESTIONS,
+      question: null,
+      lastResult: null,
+      ranking: this.rankingFor(row, status),
+      summary: null,
+    };
+    if (status === "revealed") return { ...base, phase: "result", summary: finishSummary(myAnswers) };
+    if (step.kind === "ranking") return { ...base, phase: "ranking" };
+    if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
+    const answered = this.store.answer(row.pid, qIndex);
+    if (answered) return { ...base, phase: "feedback", lastResult: resultView(qIndex, answered) };
+    const phase: Phase = step.kind === "practice" ? "practice" : "question";
+    return { ...base, phase, question: await this.questionView(row, qIndex, now) };
+  }
+
+  private async questionView(row: ParticipantRow, qIndex: number, now: number): Promise<QuestionView> {
+    const q = questionAt(qIndex);
+    const order = await shuffleOrder(this.env.SHUFFLE_SECRET, row.pid, q.id, q.choices.length);
+    const deliveredAt = row.deliveredAt ?? now;
+    return {
+      qid: q.id,
+      text: q.text,
+      choices: applyOrder(q.choices, order),
+      remainingMs: Math.max(0, deliveredAt + TIME_LIMIT_MS - now),
+    };
+  }
+}
+
+function stepLabel(s: ReturnType<typeof stepAt>): string {
+  if (s.kind === "question") return `q${s.index + 1}`;
+  if (s.kind === "ranking") return `r${s.checkpoint}`;
+  return s.kind;
+}
+
+function anonymousView(status: EventStatus): StateView {
+  const phase: Phase = status === "closed" || status === "revealed" ? "closed" : "lobby";
+  return {
+    phase,
+    eventStatus: status,
+    nickname: null,
+    step: 0,
+    questionNumber: null,
+    totalQuestions: TOTAL_QUESTIONS,
+    question: null,
+    lastResult: null,
+    ranking: null,
+    summary: null,
+  };
 }

@@ -32,3 +32,82 @@ export interface RankingSummary {
 }
 
 export type EventStatus = "waiting" | "open" | "closed" | "revealed";
+
+export type Phase =
+  | "lobby"
+  | "practice"
+  | "question"
+  | "feedback"
+  | "ranking"
+  | "waiting-reveal"
+  | "result"
+  | "closed";
+
+/** 出題中の問題。正解は含めない。choices は参加者ごとに並べ替えた順 */
+export interface QuestionView {
+  qid: string;
+  text: string;
+  choices: string[];
+  /** 締切（猶予を含まない 30 秒）までの残り時間。端末の時計に頼らないよう、残り時間で渡す */
+  remainingMs: number;
+}
+
+/** 直前に答えた問題の判定 */
+export interface ResultView {
+  qid: string;
+  isPractice: boolean;
+  correct: boolean;
+  timedOut: boolean;
+  /** 選んだ答えの文面。時間切れは null */
+  chosenText: string | null;
+  correctText: string;
+  explanation: string;
+}
+
+export interface RankingView {
+  /** 途中ランキングなら問題番号（5 か 9）。完走後・結果発表後は null */
+  checkpoint: number | null;
+  /** 結果発表後の最終順位なら true */
+  final: boolean;
+  summary: RankingSummary;
+}
+
+export interface FinishSummary {
+  score: number;
+  totalTimeMs: number;
+  answers: { qid: string; correct: boolean; timedOut: boolean }[];
+}
+
+export interface StateView {
+  phase: Phase;
+  eventStatus: EventStatus;
+  nickname: string | null;
+  /** 現在の段の番号。POST /api/next に渡す（二重送信で 2 段進まないように） */
+  step: number;
+  /** 本番の何問目か（1〜10）。練習・その他は null */
+  questionNumber: number | null;
+  totalQuestions: number;
+  question: QuestionView | null;
+  lastResult: ResultView | null;
+  ranking: RankingView | null;
+  summary: FinishSummary | null;
+}
+
+export interface AdminStats {
+  eventStatus: EventStatus;
+  participants: number;
+  finished: number;
+  /** 段ごとの在席人数。キーは "practice" / "q1"〜"q10" / "r5" / "r9" / "done" */
+  byStep: Record<string, number>;
+}
+
+export type ApiErrorCode =
+  | "not-open"
+  | "name-taken"
+  | "invalid-name"
+  | "invalid-request"
+  | "no-participant"
+  | "not-current"
+  | "not-available"
+  | "forbidden"
+  | "invalid-transition";
