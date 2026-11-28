@@ -85,6 +85,26 @@ describe("parseNickname", () => {
     expect(parseNickname("\u2764\u200D\u{1F525}").ok).toBe(true);
   });
 
+  test("正式な絵文字の末尾に異体字セレクタが余分に付いていても使え、付かない形と同じ照合キー", () => {
+    const extra = parseNickname("\u{1F469}\u200D\u{1F4BB}\uFE0F");
+    const plain = parseNickname("\u{1F469}\u200D\u{1F4BB}");
+    expect(extra.ok && plain.ok && extra.nameKey === plain.nameKey).toBe(true);
+  });
+
+  test("異体字セレクタを省いた絵文字は、表示名を正式な形にそろえる", () => {
+    const r = parseNickname("\u{1F3F3}\u200D\u{1F308}");
+    expect(r.ok && r.nickname).toBe("\u{1F3F3}\uFE0F\u200D\u{1F308}");
+  });
+
+  test("異体字セレクタを省いたキスの絵文字（絵文字 4 個）は使える", () => {
+    expect(parseNickname("\u{1F469}\u200D\u2764\u200D\u{1F48B}\u200D\u{1F468}").ok).toBe(true);
+  });
+
+  test("絵文字 5 個をゼロ幅接合子でつないだ並びは不可", () => {
+    const s = Array(5).fill("\u{1F3F3}").join("\u200D");
+    expect(parseNickname(s).ok).toBe(false);
+  });
+
   test("見た目 12 文字・1 文字 11 コードポイントの名前は、UTF-16 で 256 を超えても使える", () => {
     const g = "\u{1D158}" + "\u{1D165}".repeat(10);
     expect(Array.from(g)).toHaveLength(11);

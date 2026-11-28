@@ -42,21 +42,23 @@ function graphemes(s: string): string[] {
 }
 
 /**
- * 正式な絵文字か。\uFE0F を省いた表記（例: 白旗 + ZWJ + 虹）も認めるため、
- * \uFE0F が続いていない絵文字の後ろに \uFE0F を補う位置の組み合わせを全部試す。
+ * 正式な絵文字なら、その正式な形を返す（そうでなければ null）。
+ * 異体字セレクタの付け方の揺れ（省いた・余分に付けた）を吸収するため、いったん全部取り除き、
+ * 絵文字の後ろに \uFE0F を補う位置の組み合わせを全部試して RGI_Emoji 全体に当たる形を探す。
  */
-function isRgiEmoji(g: string): boolean {
-  if (WHOLE_RGI_EMOJI.test(g)) return true;
-  const positions = Array.from(g.matchAll(PICTOGRAPH_WITHOUT_VS), (m) => (m.index ?? 0) + m[0].length);
-  if (positions.length === 0 || positions.length > PICTOGRAPHS_PER_GRAPHEME_MAX) return false;
-  for (let mask = 1; mask < 1 << positions.length; mask++) {
-    let filled = g;
+function canonicalEmoji(g: string): string | null {
+  if (WHOLE_RGI_EMOJI.test(g)) return g;
+  const bare = g.replace(VARIATION_SELECTORS, "");
+  const positions = Array.from(bare.matchAll(PICTOGRAPH_WITHOUT_VS), (m) => (m.index ?? 0) + m[0].length);
+  if (positions.length === 0 || positions.length > PICTOGRAPHS_PER_GRAPHEME_MAX) return null;
+  for (let mask = 0; mask < 1 << positions.length; mask++) {
+    let filled = bare;
     for (let i = positions.length - 1; i >= 0; i--) {
       if (mask & (1 << i)) filled = filled.slice(0, positions[i]) + "\uFE0F" + filled.slice(positions[i]);
     }
-    if (WHOLE_RGI_EMOJI.test(filled)) return true;
+    if (WHOLE_RGI_EMOJI.test(filled)) return filled;
   }
-  return false;
+  return null;
 }
 
 /** 大文字小文字の同一視。toUpperCase → toLowerCase のあと、語末のシグマ ς を σ に、ß（大文字 ẞ の小文字）を ss に揃える */
@@ -67,14 +69,24 @@ function foldCase(s: string): string {
 export function parseNickname(raw: unknown): NicknameResult {
   if (typeof raw !== "string") return { ok: false, reason: "empty" };
   if (raw.length > RAW_LENGTH_MAX) return { ok: false, reason: "too-long" };
-  // 前後の空白を取り除く前に、1 文字ずつ検査する（前後の改行やタブを黙って受け入れない）。正式な絵文字はそのまま認める
-  if (graphemes(raw).some((g) => !isRgiEmoji(g) && FORBIDDEN.test(g))) return { ok: false, reason: "invalid-char" };
-  const nickname = raw.normalize("NFC").trim();
-  if (nickname.length === 0) return { ok: false, reason: "empty" };
-  const chars = graphemes(nickname);
-  if (chars.length > NICKNAME_MAX || chars.some((g) => Array.from(g).length > CODE_POINTS_PER_GRAPHEME_MAX)) {
-    return { ok: false, reason: "too-long" };
+  const rawChars = graphemes(raw);
+  // 重い判定（正式な絵文字の照合）の前に、1 文字のコードポイント数を確かめる
+  if (rawChars.some((g) => Array.from(g).length > CODE_POINTS_PER_GRAPHEME_MAX)) return { ok: false, reason: "too-long" };
+  // 前後の空白を取り除く前に、1 文字ずつ検査する（前後の改行やタブを黙って受け入れない）。
+  // 禁止文字を含む文字だけ、正式な絵文字かを確かめ、表示名もその正式な形にそろえる
+  const checked: string[] = [];
+  for (const g of rawChars) {
+    if (!FORBIDDEN.test(g)) {
+      checked.push(g);
+      continue;
+    }
+    const emoji = canonicalEmoji(g);
+    if (emoji === null) return { ok: false, reason: "invalid-char" };
+    checked.push(emoji);
   }
+  const nickname = checked.join("").normalize("NFC").trim();
+  if (nickname.length === 0) return { ok: false, reason: "empty" };
+  if (graphemes(nickname).length > NICKNAME_MAX) return { ok: false, reason: "too-long" };
   // NFKC で全角英数・半角カナをそろえ、大文字小文字を同一視する。絵文字のゼロ幅接合子は残す（別の名前として扱う）
   const nameKey = foldCase(nickname.replace(VARIATION_SELECTORS, "").normalize("NFKC").trim());
   if (nameKey.length === 0) return { ok: false, reason: "empty" };
