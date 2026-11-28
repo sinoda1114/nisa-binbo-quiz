@@ -78,6 +78,20 @@ describe("parseNickname", () => {
     expect(parseNickname("\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}").ok).toBe(true);
   });
 
+  test("異体字セレクタを省いた絵文字の並びも使え、省かない形と同じ照合キーになる", () => {
+    const full = parseNickname("\u{1F3F3}\uFE0F\u200D\u{1F308}");
+    const short = parseNickname("\u{1F3F3}\u200D\u{1F308}");
+    expect(full.ok && short.ok && full.nameKey === short.nameKey).toBe(true);
+    expect(parseNickname("\u2764\u200D\u{1F525}").ok).toBe(true);
+  });
+
+  test("見た目 12 文字・1 文字 11 コードポイントの名前は、UTF-16 で 256 を超えても使える", () => {
+    const g = "\u{1D158}" + "\u{1D165}".repeat(10);
+    expect(Array.from(g)).toHaveLength(11);
+    expect(g.repeat(12).length).toBeGreaterThan(256);
+    expect(parseNickname(g.repeat(12)).ok).toBe(true);
+  });
+
   test("ゼロ幅接合子でつないだ絵文字と、つながない絵文字は別の名前", () => {
     const joined = parseNickname("\u{1F469}\u200D\u{1F4BB}");
     const separate = parseNickname("\u{1F469}\u{1F4BB}");

@@ -10,13 +10,22 @@ export type NicknameResult =
 const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
 
 /**
- * Unicode が正式に定めた絵文字（RGI_Emoji。家族の絵文字・肌色つき・旗の絵文字を含む）。
- * ゼロ幅接合子やタグ文字は、この中にあるときだけ正しい使い方として検査から外す。
+ * Unicode が正式に定めた絵文字（RGI_Emoji。家族の絵文字・肌色つき・旗の絵文字を含む）の 1 文字全体に当たる。
+ * ゼロ幅接合子やタグ文字は、この中にあるときだけ正しい使い方として認める。
  */
-const RGI_EMOJI = /\p{RGI_Emoji}/gv;
+const WHOLE_RGI_EMOJI = /^\p{RGI_Emoji}$/v;
 
-/** 入力の長さの打ち切り。中身の処理（正規表現・正規化）の前に、極端に長い入力を弾く */
-const RAW_LENGTH_MAX = 256;
+/**
+ * 入力の長さの打ち切り（UTF-16 の単位）。中身の処理（正規表現・正規化）の前に、極端に長い入力を弾く。
+ * 見た目 12 文字 × 1 文字 11 コードポイント × 補助平面 2 単位 = 264 に、前後の空白の余裕を足した値。
+ */
+const RAW_LENGTH_MAX = 512;
+
+/** 異体字セレクタ \uFE0F（または肌色の修飾）が続いていない絵文字の位置 */
+const PICTOGRAPH_WITHOUT_VS = /\p{Extended_Pictographic}(?![\uFE0F\u{1F3FB}-\u{1F3FF}])/gu;
+
+/** 1 文字に含まれる絵文字の数の上限（補う位置の組み合わせを試す回数を抑える） */
+const PICTOGRAPHS_PER_GRAPHEME_MAX = 4;
 
 /**
  * 禁止する文字。制御文字（Cc）、書式文字（Cf。正式な絵文字の中のものを除く）、点字の空白（\u2800）、
@@ -32,6 +41,24 @@ function graphemes(s: string): string[] {
   return Array.from(segmenter.segment(s), (g) => g.segment);
 }
 
+/**
+ * 正式な絵文字か。\uFE0F を省いた表記（例: 白旗 + ZWJ + 虹）も認めるため、
+ * \uFE0F が続いていない絵文字の後ろに \uFE0F を補う位置の組み合わせを全部試す。
+ */
+function isRgiEmoji(g: string): boolean {
+  if (WHOLE_RGI_EMOJI.test(g)) return true;
+  const positions = Array.from(g.matchAll(PICTOGRAPH_WITHOUT_VS), (m) => (m.index ?? 0) + m[0].length);
+  if (positions.length === 0 || positions.length > PICTOGRAPHS_PER_GRAPHEME_MAX) return false;
+  for (let mask = 1; mask < 1 << positions.length; mask++) {
+    let filled = g;
+    for (let i = positions.length - 1; i >= 0; i--) {
+      if (mask & (1 << i)) filled = filled.slice(0, positions[i]) + "\uFE0F" + filled.slice(positions[i]);
+    }
+    if (WHOLE_RGI_EMOJI.test(filled)) return true;
+  }
+  return false;
+}
+
 /** 大文字小文字の同一視。toUpperCase → toLowerCase のあと、語末のシグマ ς を σ に、ß（大文字 ẞ の小文字）を ss に揃える */
 function foldCase(s: string): string {
   return s.toUpperCase().toLowerCase().replace(/ς/g, "σ").replace(/ß/g, "ss");
@@ -40,8 +67,8 @@ function foldCase(s: string): string {
 export function parseNickname(raw: unknown): NicknameResult {
   if (typeof raw !== "string") return { ok: false, reason: "empty" };
   if (raw.length > RAW_LENGTH_MAX) return { ok: false, reason: "too-long" };
-  // 前後の空白を取り除く前に検査する（前後の改行やタブを黙って受け入れない）
-  if (FORBIDDEN.test(raw.replace(RGI_EMOJI, ""))) return { ok: false, reason: "invalid-char" };
+  // 前後の空白を取り除く前に、1 文字ずつ検査する（前後の改行やタブを黙って受け入れない）。正式な絵文字はそのまま認める
+  if (graphemes(raw).some((g) => !isRgiEmoji(g) && FORBIDDEN.test(g))) return { ok: false, reason: "invalid-char" };
   const nickname = raw.normalize("NFC").trim();
   if (nickname.length === 0) return { ok: false, reason: "empty" };
   const chars = graphemes(nickname);
