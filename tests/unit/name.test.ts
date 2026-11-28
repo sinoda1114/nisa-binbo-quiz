@@ -18,18 +18,47 @@ describe("parseNickname", () => {
     expect(a.ok && b.ok && a.nameKey === b.nameKey).toBe(true);
   });
 
-  test("ゼロ幅文字を混ぜて重複判定をすり抜けられない", () => {
+  test("ゼロ幅スペースは不可", () => {
     expect(parseNickname("ta​ro")).toEqual({ ok: false, reason: "invalid-char" });
+  });
+
+  test.each([
+    ["異体字セレクタ", "Taro️"],
+    ["結合書記素接合子", "Ta͏ro"],
+    ["ゼロ幅接合子", "Ta‍ro"],
+  ])("%s を混ぜても同じ照合キーになり、重複判定をすり抜けられない", (_label, raw) => {
+    const a = parseNickname(raw);
+    expect(a.ok && a.nameKey).toBe("taro");
+  });
+
+  test.each([
+    ["ハングルの埋め字", "Taroㅤ"],
+    ["点字の空白", "⠀"],
+    ["半角ハングルの埋め字", "Taﾠro"],
+  ])("%s のような見えない文字は不可", (_label, raw) => {
+    expect(parseNickname(raw)).toEqual({ ok: false, reason: "invalid-char" });
+  });
+
+  test("ゼロ幅接合子でつないだ絵文字や、異体字セレクタつきの絵文字は使える", () => {
+    expect(parseNickname("\u{1F468}‍\u{1F469}‍\u{1F467}").ok).toBe(true);
+    expect(parseNickname("❤️たろう").ok).toBe(true);
+  });
+
+  test("前後にある改行やタブも、取り除かずに不可とする", () => {
+    expect(parseNickname("taro\n")).toEqual({ ok: false, reason: "invalid-char" });
+    expect(parseNickname("\ttaro")).toEqual({ ok: false, reason: "invalid-char" });
   });
 
   test("空・空白だけは不可", () => {
     expect(parseNickname("   ")).toEqual({ ok: false, reason: "empty" });
   });
 
-  test("12 文字までは可、13 文字は不可（絵文字は 1 文字と数える）", () => {
+  test("12 文字までは可、13 文字は不可（見た目の 1 文字を 1 文字と数える）", () => {
     expect(parseNickname("あ".repeat(12)).ok).toBe(true);
     expect(parseNickname("あ".repeat(13))).toEqual({ ok: false, reason: "too-long" });
     expect(parseNickname("😀".repeat(12)).ok).toBe(true);
+    expect(parseNickname("\u{1F44D}\u{1F3FD}".repeat(12)).ok).toBe(true);
+    expect(parseNickname("\u{1F44D}\u{1F3FD}".repeat(13))).toEqual({ ok: false, reason: "too-long" });
   });
 
   test("制御文字は不可", () => {

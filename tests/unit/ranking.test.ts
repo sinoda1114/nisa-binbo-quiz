@@ -58,9 +58,15 @@ describe("summarize", () => {
 
   test("上位 5 人と自分の順位を返す", () => {
     const s = summarize(ranked, "p7", 5);
-    expect(s.top.map((e) => e.pid)).toEqual(["p0", "p1", "p2", "p3", "p4"]);
-    expect(s.me).toMatchObject({ pid: "p7", rank: 8 });
+    expect(s.top.map((e) => e.nickname)).toEqual(["P0", "P1", "P2", "P3", "P4"]);
+    expect(s.me).toMatchObject({ nickname: "P7", rank: 8, isMe: true });
     expect(s.total).toBe(8);
+  });
+
+  test("応答に他の参加者の pid を含めない", () => {
+    const s = summarize(ranked, "p0", 5);
+    expect(JSON.stringify(s)).not.toMatch(/"pid"/);
+    expect(s.top.map((e) => e.isMe)).toEqual([true, false, false, false, false]);
   });
 
   test("対象外の人は me が null", () => {

@@ -25,6 +25,10 @@ describe("問題データ", () => {
     expect(q.explanation.length).toBeGreaterThan(0);
   });
 
+  test("正解の番号が全問同じではない（シャッフルだけに頼らない）", () => {
+    expect(new Set(questions.map((q) => q.answerIndex)).size).toBeGreaterThan(1);
+  });
+
   test("本番は難易度の低い順", () => {
     const levels = questions.map((q) => q.level);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));

@@ -18,7 +18,12 @@ function fromBase64Url(s: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
+export const MIN_SECRET_LENGTH = 32;
+
 function importKey(secret: string): Promise<CryptoKey> {
+  if (secret.length < MIN_SECRET_LENGTH) {
+    return Promise.reject(new Error(`COOKIE_SECRET must be at least ${MIN_SECRET_LENGTH} characters`));
+  }
   return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
     "verify",
@@ -32,6 +37,7 @@ export async function signPid(pid: string, secret: string): Promise<string> {
 
 /** 署名が正しければ pid を返す。改ざん・形式不正は null。比較は crypto.subtle.verify（定数時間）に任せる。 */
 export async function verifyPid(value: string | undefined, secret: string): Promise<string | null> {
+  const key = await importKey(secret);
   if (!value) return null;
   const parts = value.split(".");
   if (parts.length !== 2) return null;
@@ -39,6 +45,6 @@ export async function verifyPid(value: string | undefined, secret: string): Prom
   if (!pid) return null;
   const sig = fromBase64Url(sigText);
   if (!sig) return null;
-  const valid = await crypto.subtle.verify("HMAC", await importKey(secret), sig, encoder.encode(pid));
+  const valid = await crypto.subtle.verify("HMAC", key, sig, encoder.encode(pid));
   return valid ? pid : null;
 }

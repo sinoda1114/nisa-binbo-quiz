@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { signPid, verifyPid } from "../../src/worker/cookie";
 
-const secret = "test-secret-0123456789abcdef";
+const secret = "test-secret-0123456789abcdef-0123456";
 const pid = "3f1c2b9e-6d1a-4c7e-9a52-1b2c3d4e5f60";
 
 describe("cookie", () => {
@@ -22,7 +22,12 @@ describe("cookie", () => {
   });
 
   test("別の鍵で署名したものは無効", async () => {
-    expect(await verifyPid(await signPid(pid, "other-secret-xyz"), secret)).toBeNull();
+    expect(await verifyPid(await signPid(pid, "other-secret-0123456789abcdefghij"), secret)).toBeNull();
+  });
+
+  test("鍵が 32 文字未満なら署名も検証も例外にする（設定ミスで弱い鍵を使わない）", async () => {
+    await expect(signPid(pid, "short")).rejects.toThrow();
+    await expect(verifyPid("a.b", "short")).rejects.toThrow();
   });
 
   test.each([undefined, "", "no-dot", ".", "abc.", ".abc", "a.b.c", "abc.!!!"])("壊れた値 %s は無効", async (v) => {

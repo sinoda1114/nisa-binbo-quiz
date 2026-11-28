@@ -1,4 +1,4 @@
-import type { Answer, RankedEntry, RankingSummary } from "../shared/types";
+import type { Answer, PublicRankEntry, RankedEntry, RankingSummary } from "../shared/types";
 import { TIME_LIMIT_MS, scoreOf, totalTimeMs } from "./scoring";
 
 export interface RankInput {
@@ -49,10 +49,16 @@ export function rankFinal(participants: readonly RankInput[], totalQuestions: nu
   );
 }
 
+function toPublic(e: RankedEntry, pid: string): PublicRankEntry {
+  return { rank: e.rank, nickname: e.nickname, score: e.score, totalTimeMs: e.totalTimeMs, isMe: e.pid === pid };
+}
+
+/** 上位 topN 人と自分の順位。参加者に返す形なので pid を外す。 */
 export function summarize(ranked: readonly RankedEntry[], pid: string, topN = 5): RankingSummary {
+  const me = ranked.find((e) => e.pid === pid);
   return {
-    top: ranked.slice(0, topN),
-    me: ranked.find((e) => e.pid === pid) ?? null,
+    top: ranked.slice(0, topN).map((e) => toPublic(e, pid)),
+    me: me ? toPublic(me, pid) : null,
     total: ranked.length,
   };
 }

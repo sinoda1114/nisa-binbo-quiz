@@ -16,9 +16,18 @@ export interface RankedEntry {
   totalTimeMs: number;
 }
 
+/** 参加者に返す順位の 1 行。他の参加者の pid は含めない。 */
+export interface PublicRankEntry {
+  rank: number;
+  nickname: string;
+  score: number;
+  totalTimeMs: number;
+  isMe: boolean;
+}
+
 export interface RankingSummary {
-  top: RankedEntry[];
-  me: RankedEntry | null;
+  top: PublicRankEntry[];
+  me: PublicRankEntry | null;
   total: number;
 }
 

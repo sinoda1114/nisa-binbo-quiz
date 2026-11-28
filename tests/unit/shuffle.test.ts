@@ -1,31 +1,51 @@
 import { describe, expect, test } from "vitest";
-import { applyOrder, shuffleOrder } from "../../src/worker/shuffle";
+import { applyOrder, orderFromSeed, shuffleOrder } from "../../src/worker/shuffle";
+
+const secret = "shuffle-secret-0123456789abcdef0123";
 
 describe("shuffleOrder", () => {
-  test("0..n-1 の並べ替えになっている", () => {
-    const order = shuffleOrder("pid-1:q1", 4);
+  test("0..n-1 の並べ替えになっている", async () => {
+    const order = await shuffleOrder(secret, "pid-1", "q1", 4);
     expect([...order].sort()).toEqual([0, 1, 2, 3]);
   });
 
-  test("同じシードなら同じ並び（再開しても変わらない）", () => {
-    expect(shuffleOrder("pid-1:q1", 4)).toEqual(shuffleOrder("pid-1:q1", 4));
+  test("同じ参加者・同じ問題なら同じ並び（再開しても変わらない）", async () => {
+    expect(await shuffleOrder(secret, "pid-1", "q1", 4)).toEqual(await shuffleOrder(secret, "pid-1", "q1", 4));
   });
 
-  test("参加者が違えば並びが変わる（20 人中に複数の並びが出る）", () => {
-    const patterns = new Set(Array.from({ length: 20 }, (_, i) => shuffleOrder(`pid-${i}:q1`, 4).join("")));
-    expect(patterns.size).toBeGreaterThan(5);
+  test("参加者が違えば並びが変わる（20 人中に複数の並びが出る）", async () => {
+    const orders = await Promise.all(Array.from({ length: 20 }, (_, i) => shuffleOrder(secret, `pid-${i}`, "q1", 4)));
+    expect(new Set(orders.map((o) => o.join(""))).size).toBeGreaterThan(5);
   });
 
-  test("正解の位置が偏らない（4000 人で各位置 20〜30%）", () => {
+  test("鍵が違えば並びが変わる（鍵を知らないと計算できない）", async () => {
+    const pids = Array.from({ length: 20 }, (_, i) => `pid-${i}`);
+    const a = await Promise.all(pids.map((p) => shuffleOrder(secret, p, "q1", 4)));
+    const b = await Promise.all(pids.map((p) => shuffleOrder("another-secret-0123456789abcdef-0123", p, "q1", 4)));
+    const same = a.filter((o, i) => o.join("") === b[i].join("")).length;
+    expect(same).toBeLessThan(10);
+  });
+
+  test("正解の位置が偏らない（4000 人で各位置 20〜30%）", async () => {
     const counts = [0, 0, 0, 0];
     for (let i = 0; i < 4000; i++) {
-      const order = shuffleOrder(`${crypto.randomUUID()}:q1`, 4);
+      const order = await shuffleOrder(secret, crypto.randomUUID(), "q1", 4);
       counts[order.indexOf(0)]++;
     }
     for (const c of counts) {
       expect(c / 4000).toBeGreaterThan(0.2);
       expect(c / 4000).toBeLessThan(0.3);
     }
+  });
+});
+
+test("鍵が 32 文字未満なら例外にする", async () => {
+  await expect(shuffleOrder("short", "pid-1", "q1", 4)).rejects.toThrow();
+});
+
+describe("orderFromSeed", () => {
+  test("同じ種なら同じ並び", () => {
+    expect(orderFromSeed(12345, 4)).toEqual(orderFromSeed(12345, 4));
   });
 });
 
