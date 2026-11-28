@@ -1,0 +1,30 @@
+{
+  "name": "nisa-binbo-quiz",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cf-typegen": "wrangler types"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.70.2",
+    "@cloudflare/workers-types": "5.20261128.1",
+    "@tailwindcss/vite": "4.3.5",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vite-plugin-solid": "2.11.17",
+    "vitest": "4.1.12",
+    "wrangler": "4.169.0"
+  },
+  "dependencies": {
+    "hono": "4.13.23",
+    "solid-js": "1.9.20",
+    "zod": "4.6.7"
+  }
+}
