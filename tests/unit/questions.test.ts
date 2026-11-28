@@ -1,0 +1,36 @@
+import { describe, expect, test } from "vitest";
+import practice from "../../src/questions/practice.json";
+import questions from "../../src/questions/questions.json";
+
+type Q = { id: string; level: number; text: string; choices: string[]; answerIndex: number; explanation: string };
+const all: Q[] = [...practice, ...questions];
+
+describe("問題データ", () => {
+  test("練習 1 問・本番 10 問", () => {
+    expect(practice).toHaveLength(1);
+    expect(questions).toHaveLength(10);
+  });
+
+  test("ID が重複せず、練習問題の ID は本番と区別できる", () => {
+    expect(new Set(all.map((q) => q.id)).size).toBe(all.length);
+    expect(practice[0].id.startsWith("practice")).toBe(true);
+  });
+
+  test.each(all.map((q) => [q.id, q] as const))("%s: 4 択で選択肢が重複せず、正解の番号が範囲内", (_id, q) => {
+    expect(q.text.length).toBeGreaterThan(0);
+    expect(q.choices).toHaveLength(4);
+    expect(new Set(q.choices).size).toBe(4);
+    expect(q.answerIndex).toBeGreaterThanOrEqual(0);
+    expect(q.answerIndex).toBeLessThan(4);
+    expect(q.explanation.length).toBeGreaterThan(0);
+  });
+
+  test("本番は難易度の低い順", () => {
+    const levels = questions.map((q) => q.level);
+    expect(levels).toEqual([...levels].sort((a, b) => a - b));
+  });
+
+  test("解説は記号ではなく答えの文面で示す（「A です」などを含まない）", () => {
+    for (const q of all) expect(q.explanation).not.toMatch(/(^|[^A-Za-z])[A-D]\s*(です|が正解)/);
+  });
+});

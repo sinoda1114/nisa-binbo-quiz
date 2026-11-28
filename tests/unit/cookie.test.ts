@@ -1,0 +1,31 @@
+import { describe, expect, test } from "vitest";
+import { signPid, verifyPid } from "../../src/worker/cookie";
+
+const secret = "test-secret-0123456789abcdef";
+const pid = "3f1c2b9e-6d1a-4c7e-9a52-1b2c3d4e5f60";
+
+describe("cookie", () => {
+  test("署名した値は検証で元の pid に戻る", async () => {
+    expect(await verifyPid(await signPid(pid, secret), secret)).toBe(pid);
+  });
+
+  test("pid を書き換えると無効", async () => {
+    const signed = await signPid(pid, secret);
+    const forged = signed.replace(pid, "00000000-0000-4000-8000-000000000000");
+    expect(await verifyPid(forged, secret)).toBeNull();
+  });
+
+  test("署名を書き換えると無効", async () => {
+    const signed = await signPid(pid, secret);
+    const last = signed.at(-1) === "A" ? "B" : "A";
+    expect(await verifyPid(signed.slice(0, -1) + last, secret)).toBeNull();
+  });
+
+  test("別の鍵で署名したものは無効", async () => {
+    expect(await verifyPid(await signPid(pid, "other-secret-xyz"), secret)).toBeNull();
+  });
+
+  test.each([undefined, "", "no-dot", ".", "abc.", ".abc", "a.b.c", "abc.!!!"])("壊れた値 %s は無効", async (v) => {
+    expect(await verifyPid(v, secret)).toBeNull();
+  });
+});
