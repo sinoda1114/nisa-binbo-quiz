@@ -30,7 +30,10 @@ function importKey(secret: string): Promise<CryptoKey> {
   ]);
 }
 
+const PID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export async function signPid(pid: string, secret: string): Promise<string> {
+  if (!PID_PATTERN.test(pid)) throw new Error("pid must be a lowercase UUID");
   const sig = await crypto.subtle.sign("HMAC", await importKey(secret), encoder.encode(pid));
   return `${pid}.${toBase64Url(sig)}`;
 }

@@ -30,6 +30,10 @@ describe("cookie", () => {
     await expect(verifyPid("a.b", "short")).rejects.toThrow();
   });
 
+  test("UUID の形でない pid は署名しない（区切りの . を含む値で壊れた Cookie を作らない）", async () => {
+    await expect(signPid("a.b", secret)).rejects.toThrow();
+  });
+
   test.each([undefined, "", "no-dot", ".", "abc.", ".abc", "a.b.c", "abc.!!!"])("壊れた値 %s は無効", async (v) => {
     expect(await verifyPid(v, secret)).toBeNull();
   });

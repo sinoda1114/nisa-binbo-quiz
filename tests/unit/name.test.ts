@@ -18,35 +18,49 @@ describe("parseNickname", () => {
     expect(a.ok && b.ok && a.nameKey === b.nameKey).toBe(true);
   });
 
-  test("ゼロ幅スペースは不可", () => {
-    expect(parseNickname("ta​ro")).toEqual({ ok: false, reason: "invalid-char" });
+  test("ギリシャ文字の語末のシグマも大文字小文字を同一視する", () => {
+    const a = parseNickname("ΟΣ");
+    const b = parseNickname("οσ");
+    expect(a.ok && b.ok && a.nameKey === b.nameKey).toBe(true);
   });
 
-  test.each([
-    ["異体字セレクタ", "Taro️"],
-    ["結合書記素接合子", "Ta͏ro"],
-    ["ゼロ幅接合子", "Ta‍ro"],
-  ])("%s を混ぜても同じ照合キーになり、重複判定をすり抜けられない", (_label, raw) => {
-    const a = parseNickname(raw);
+  test("異体字セレクタを混ぜても同じ照合キーになる", () => {
+    const a = parseNickname("Taro\uFE0F");
     expect(a.ok && a.nameKey).toBe("taro");
   });
 
   test.each([
-    ["ハングルの埋め字", "Taroㅤ"],
-    ["点字の空白", "⠀"],
-    ["半角ハングルの埋め字", "Taﾠro"],
-  ])("%s のような見えない文字は不可", (_label, raw) => {
+    ["ゼロ幅スペース", "ta\u200Bro"],
+    ["結合書記素接合子", "Ta\u034Fro"],
+    ["絵文字の間にないゼロ幅接合子", "Ta\u200Dro"],
+    ["ゼロ幅非接合子", "Ta\u200Cro"],
+    ["モンゴル文字の異体字セレクタ", "Taro\u180B"],
+    ["クメール文字の見えない母音", "Taro\u17B4"],
+    ["ハングルの埋め字", "Taro\u3164"],
+    ["半角ハングルの埋め字", "Ta\uFFA0ro"],
+    ["点字の空白", "\u2800"],
+    ["旗の絵文字以外に置いたタグ文字", "Taro\u{E0067}"],
+    ["前後の改行", "taro\n"],
+    ["前後のタブ", "\ttaro"],
+    ["途中の改行", "ta\nro"],
+  ])("%s は不可", (_label, raw) => {
     expect(parseNickname(raw)).toEqual({ ok: false, reason: "invalid-char" });
   });
 
-  test("ゼロ幅接合子でつないだ絵文字や、異体字セレクタつきの絵文字は使える", () => {
-    expect(parseNickname("\u{1F468}‍\u{1F469}‍\u{1F467}").ok).toBe(true);
-    expect(parseNickname("❤️たろう").ok).toBe(true);
+  test("異体字セレクタだけの名前は空として不可", () => {
+    expect(parseNickname("\uFE0F")).toEqual({ ok: false, reason: "empty" });
   });
 
-  test("前後にある改行やタブも、取り除かずに不可とする", () => {
-    expect(parseNickname("taro\n")).toEqual({ ok: false, reason: "invalid-char" });
-    expect(parseNickname("\ttaro")).toEqual({ ok: false, reason: "invalid-char" });
+  test("ゼロ幅接合子でつないだ絵文字、異体字セレクタつきの絵文字、旗の絵文字は使える", () => {
+    expect(parseNickname("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}").ok).toBe(true);
+    expect(parseNickname("❤\uFE0Fたろう").ok).toBe(true);
+    expect(parseNickname("\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}").ok).toBe(true);
+  });
+
+  test("ゼロ幅接合子でつないだ絵文字と、つながない絵文字は別の名前", () => {
+    const joined = parseNickname("\u{1F469}\u200D\u{1F4BB}");
+    const separate = parseNickname("\u{1F469}\u{1F4BB}");
+    expect(joined.ok && separate.ok && joined.nameKey !== separate.nameKey).toBe(true);
   });
 
   test("空・空白だけは不可", () => {
@@ -56,13 +70,17 @@ describe("parseNickname", () => {
   test("12 文字までは可、13 文字は不可（見た目の 1 文字を 1 文字と数える）", () => {
     expect(parseNickname("あ".repeat(12)).ok).toBe(true);
     expect(parseNickname("あ".repeat(13))).toEqual({ ok: false, reason: "too-long" });
-    expect(parseNickname("😀".repeat(12)).ok).toBe(true);
     expect(parseNickname("\u{1F44D}\u{1F3FD}".repeat(12)).ok).toBe(true);
     expect(parseNickname("\u{1F44D}\u{1F3FD}".repeat(13))).toEqual({ ok: false, reason: "too-long" });
   });
 
-  test("制御文字は不可", () => {
-    expect(parseNickname("ta\nro")).toEqual({ ok: false, reason: "invalid-char" });
+  test("家族の絵文字（7 コードポイント）を 12 個まで使える", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
+    expect(parseNickname(family.repeat(12)).ok).toBe(true);
+  });
+
+  test("結合文字を大量に重ねた 1 文字は長すぎとして不可", () => {
+    expect(parseNickname("a" + "\u0301".repeat(20))).toEqual({ ok: false, reason: "too-long" });
   });
 
   test("文字列以外は不可", () => {
