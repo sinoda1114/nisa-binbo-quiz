@@ -96,13 +96,31 @@ describe("parseNickname", () => {
     expect(r.ok && r.nickname).toBe("\u{1F3F3}\uFE0F\u200D\u{1F308}");
   });
 
+  test("NFC で結合文字が増えて 1 文字 11 コードポイントを超える名前は不可", () => {
+    expect(parseNickname("0" + "\u0344".repeat(6))).toEqual({ ok: false, reason: "too-long" });
+  });
+
+  test("肌色つきの握手の末尾に異体字セレクタが余分に付いていても使える", () => {
+    const r = parseNickname("\u{1FAF1}\u{1F3FF}\u200D\u{1FAF2}\u{1F3FB}\uFE0F");
+    expect(r.ok && r.nickname).toBe("\u{1FAF1}\u{1F3FF}\u200D\u{1FAF2}\u{1F3FB}");
+  });
+
+  test("文字の形を指定する異体字セレクタ U+FE0E を付けた絵文字の並びは、絵文字の形に書き換えずに不可", () => {
+    expect(parseNickname("\u{1F3F3}\uFE0E\u200D\u{1F308}")).toEqual({ ok: false, reason: "invalid-char" });
+  });
+
+  test("禁止文字を含まない絵文字の余分な異体字セレクタも、表示名では正式な形にそろえる", () => {
+    const r = parseNickname("\u{1F600}\uFE0F");
+    expect(r.ok && r.nickname).toBe("\u{1F600}");
+  });
+
   test("異体字セレクタを省いたキスの絵文字（絵文字 4 個）は使える", () => {
     expect(parseNickname("\u{1F469}\u200D\u2764\u200D\u{1F48B}\u200D\u{1F468}").ok).toBe(true);
   });
 
   test("絵文字 5 個をゼロ幅接合子でつないだ並びは不可", () => {
     const s = Array(5).fill("\u{1F3F3}").join("\u200D");
-    expect(parseNickname(s).ok).toBe(false);
+    expect(parseNickname(s)).toEqual({ ok: false, reason: "invalid-char" });
   });
 
   test("見た目 12 文字・1 文字 11 コードポイントの名前は、UTF-16 で 256 を超えても使える", () => {
