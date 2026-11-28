@@ -17,8 +17,17 @@ describe("cookie", () => {
 
   test("署名を書き換えると無効", async () => {
     const signed = await signPid(pid, secret);
-    const last = signed.at(-1) === "A" ? "B" : "A";
-    expect(await verifyPid(signed.slice(0, -1) + last, secret)).toBeNull();
+    const mid = pid.length + 10;
+    const swapped = signed[mid] === "A" ? "B" : "A";
+    expect(await verifyPid(signed.slice(0, mid) + swapped + signed.slice(mid + 1), secret)).toBeNull();
+  });
+
+  test("署名の最後の文字の捨てられるビットだけを変えた別表記も無効（表記は 1 通りだけ）", async () => {
+    const signed = await signPid(pid, secret);
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const i = alphabet.indexOf(signed.at(-1)!);
+    const alias = alphabet[(i & ~3) | ((i + 1) & 3)];
+    expect(await verifyPid(signed.slice(0, -1) + alias, secret)).toBeNull();
   });
 
   test("別の鍵で署名したものは無効", async () => {

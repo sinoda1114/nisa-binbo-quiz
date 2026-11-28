@@ -47,7 +47,8 @@ export async function verifyPid(value: string | undefined, secret: string): Prom
   const [pid, sigText] = parts;
   if (!pid) return null;
   const sig = fromBase64Url(sigText);
-  if (!sig) return null;
+  // 表記を 1 通りに限る（最後の文字の捨てられるビットだけ違う別表記を受け付けない）
+  if (!sig || toBase64Url(sig.buffer) !== sigText) return null;
   const valid = await crypto.subtle.verify("HMAC", key, sig, encoder.encode(pid));
   return valid ? pid : null;
 }

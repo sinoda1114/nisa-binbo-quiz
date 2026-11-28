@@ -39,6 +39,10 @@ describe("shuffleOrder", () => {
   });
 });
 
+test("pid に区切りの : が入っていたら例外にする", async () => {
+  await expect(shuffleOrder(secret, "a:b", "q1", 4)).rejects.toThrow();
+});
+
 test("鍵が 32 文字未満なら例外にする", async () => {
   await expect(shuffleOrder("short", "pid-1", "q1", 4)).rejects.toThrow();
 });

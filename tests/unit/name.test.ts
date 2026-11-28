@@ -24,6 +24,23 @@ describe("parseNickname", () => {
     expect(a.ok && b.ok && a.nameKey === b.nameKey).toBe(true);
   });
 
+  test("ドイツ語の ß と大文字の ẞ、ss は同じ照合キー", () => {
+    const keys = ["Straße", "STRA\u1E9EE", "strasse"].map((n) => {
+      const r = parseNickname(n);
+      return r.ok ? r.nameKey : null;
+    });
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  test("全角スペースと半角スペースは使える", () => {
+    expect(parseNickname("たろう　さん").ok).toBe(true);
+    expect(parseNickname("taro san").ok).toBe(true);
+  });
+
+  test("極端に長い入力は中身を処理する前に長すぎとして不可", () => {
+    expect(parseNickname("a".repeat(100_000))).toEqual({ ok: false, reason: "too-long" });
+  });
+
   test("異体字セレクタを混ぜても同じ照合キーになる", () => {
     const a = parseNickname("Taro\uFE0F");
     expect(a.ok && a.nameKey).toBe("taro");
@@ -43,6 +60,10 @@ describe("parseNickname", () => {
     ["前後の改行", "taro\n"],
     ["前後のタブ", "\ttaro"],
     ["途中の改行", "ta\nro"],
+    ["途中の行区切り", "ta\u2028ro"],
+    ["前後の段落区切り", "\u2029taro"],
+    ["ノーブレークスペース", "ta\u00A0ro"],
+    ["絵文字として成り立たないゼロ幅接合子のつなぎ", "\u{1F431}\u200D\u{1F436}"],
   ])("%s は不可", (_label, raw) => {
     expect(parseNickname(raw)).toEqual({ ok: false, reason: "invalid-char" });
   });

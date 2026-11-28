@@ -22,6 +22,11 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 | デザイン | `nisa-binbo-shindan` に合わせる |
 | コマンド | `npm run dev` / `npm test` / `npm run typecheck` / `npm run build` |
 
+## 運営の判断（2026-11-28）
+
+- リポジトリは問題・正解ごと公開する。身内のイベントなので、参加者が事前に正解を読む可能性は受け入れる。
+- Cookie が消えた人は、完走前なら名前だけで再入場できる（F-12）。名前を知っている他人も入れるが、本人確認は設けない。
+
 ## 注意
 
 - 正解（`answerIndex`）はサーバーだけが持つ。`src/questions/*.json` をクライアント側のコードから import しない。

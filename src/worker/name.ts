@@ -9,18 +9,22 @@ export type NicknameResult =
 /** 異体字セレクタ（\uFE00–FE0F, \u{E0100}–\u{E01EF}）。見た目をほぼ変えないので、照合キーからは取り除く */
 const VARIATION_SELECTORS = /[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
 
-/** 絵文字どうしの間にあるゼロ幅接合子（家族の絵文字など）。正しい使い方なので検査の前に除いて考える */
-const EMOJI_ZWJ = /(?<=\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?)\u200D(?=\p{Extended_Pictographic})/gu;
+/**
+ * Unicode が正式に定めた絵文字（RGI_Emoji。家族の絵文字・肌色つき・旗の絵文字を含む）。
+ * ゼロ幅接合子やタグ文字は、この中にあるときだけ正しい使い方として検査から外す。
+ */
+const RGI_EMOJI = /\p{RGI_Emoji}/gv;
 
-/** 旗の絵文字（🏴 + タグ文字 + 終端）。正しい使い方なので検査の前に除いて考える */
-const FLAG_TAG_SEQUENCE = /\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F}/gu;
+/** 入力の長さの打ち切り。中身の処理（正規表現・正規化）の前に、極端に長い入力を弾く */
+const RAW_LENGTH_MAX = 256;
 
 /**
- * 禁止する文字。制御文字（Cc）、書式文字（Cf。上の 2 つの正しい使い方を除く）、点字の空白（\u2800）、
+ * 禁止する文字。制御文字（Cc）、書式文字（Cf。正式な絵文字の中のものを除く）、点字の空白（\u2800）、
+ * 半角スペース・全角スペース以外の空白と改行（Z。\u00A0・\u2028・\u2029 など）、
  * 表示されない前提の文字（Default_Ignorable_Code_Point。異体字セレクタだけは許して照合キーから除く）。
  * ゼロ幅非接合子（\u200C）も Cf として禁止する（日本のイベントで必要になる場面がないため）。
  */
-const FORBIDDEN = /[\p{Cc}\p{Cf}\u2800]|(?![\uFE00-\uFE0F\u{E0100}-\u{E01EF}])\p{Default_Ignorable_Code_Point}/u;
+const FORBIDDEN = /[\p{Cc}\p{Cf}\u2800]|(?![ \u3000])\p{Z}|(?![\uFE00-\uFE0F\u{E0100}-\u{E01EF}])\p{Default_Ignorable_Code_Point}/u;
 
 const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
 
@@ -28,16 +32,16 @@ function graphemes(s: string): string[] {
   return Array.from(segmenter.segment(s), (g) => g.segment);
 }
 
-/** 大文字小文字の同一視。toUpperCase → toLowerCase で ß なども揃え、語末のシグマ ς を σ に揃える */
+/** 大文字小文字の同一視。toUpperCase → toLowerCase のあと、語末のシグマ ς を σ に、ß（大文字 ẞ の小文字）を ss に揃える */
 function foldCase(s: string): string {
-  return s.toUpperCase().toLowerCase().replace(/ς/g, "σ");
+  return s.toUpperCase().toLowerCase().replace(/ς/g, "σ").replace(/ß/g, "ss");
 }
 
 export function parseNickname(raw: unknown): NicknameResult {
   if (typeof raw !== "string") return { ok: false, reason: "empty" };
+  if (raw.length > RAW_LENGTH_MAX) return { ok: false, reason: "too-long" };
   // 前後の空白を取り除く前に検査する（前後の改行やタブを黙って受け入れない）
-  const withoutValidSequences = raw.replace(FLAG_TAG_SEQUENCE, "").replace(EMOJI_ZWJ, "");
-  if (FORBIDDEN.test(withoutValidSequences)) return { ok: false, reason: "invalid-char" };
+  if (FORBIDDEN.test(raw.replace(RGI_EMOJI, ""))) return { ok: false, reason: "invalid-char" };
   const nickname = raw.normalize("NFC").trim();
   if (nickname.length === 0) return { ok: false, reason: "empty" };
   const chars = graphemes(nickname);

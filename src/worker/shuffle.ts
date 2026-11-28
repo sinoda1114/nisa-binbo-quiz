@@ -27,6 +27,7 @@ export function orderFromSeed(seed: number, length: number): number[] {
  * 同じ参加者・同じ問題なら必ず同じ並びになり、鍵を知らない参加者には計算できない。
  */
 export async function shuffleOrder(secret: string, pid: string, qid: string, length: number): Promise<number[]> {
+  if (pid.includes(":")) throw new Error("pid must not contain ':'");
   if (secret.length < MIN_SECRET_LENGTH) throw new Error(`SHUFFLE_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
