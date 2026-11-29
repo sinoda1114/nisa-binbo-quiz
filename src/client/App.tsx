@@ -11,6 +11,7 @@ export function App() {
   let refreshing = false;
   let revision = 0;
   let terminalReveal = false;
+  let lastResultCheck = 0;
 
   async function refresh() {
     if (refreshing) return;
@@ -34,6 +35,7 @@ export function App() {
     if (terminalReveal && nextState.eventStatus !== "revealed") return;
     const current = state();
     if (current && nextState.eventStatus !== "revealed" && nextState.step < current.step) return;
+    if (current?.phase === "feedback" && (nextState.phase === "question" || nextState.phase === "practice") && nextState.step === current.step) return;
     terminalReveal ||= nextState.eventStatus === "revealed";
     revision += 1;
     setState(nextState);
@@ -46,7 +48,20 @@ export function App() {
     const timer = setInterval(() => {
       const s = state();
       if (!s) return;
-      if (s.phase === "result") return;
+      if (s.phase === "result") {
+        const now = Date.now();
+        if (now - lastResultCheck >= 15000) {
+          lastResultCheck = now;
+          void api.getState().then((nextState) => {
+            if (nextState.eventStatus !== "revealed" && nextState.nickname === null) {
+              terminalReveal = false;
+              revision += 1;
+              setState(nextState);
+            }
+          }).catch(() => undefined);
+        }
+        return;
+      }
       if ((!s.nickname && s.eventStatus !== "revealed") || s.phase === "waiting-reveal" || s.phase === "closed") {
         void refresh();
       } else {
@@ -110,12 +125,6 @@ export function App() {
 function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void }) {
   const [nickname, setNickname] = createSignal("");
   const [rejoin, setRejoin] = createSignal(false);
-  let previousStatus = props.state.eventStatus;
-  createEffect(() => {
-    const status = props.state.eventStatus;
-    if (status === "open" && previousStatus !== "open") setRejoin(false);
-    previousStatus = status;
-  });
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [code, setCode] = createSignal(joinCodeFromHash(window.location.hash));
@@ -132,12 +141,13 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     if (busy()) return;
     setBusy(true);
     setError("");
+    const asRejoin = rejoin();
     try {
-      const res = await api.join(nickname().trim(), code(), rejoin());
+      const res = await api.join(nickname().trim(), code(), asRejoin);
       window.history.replaceState(null, "", window.location.pathname);
       props.onJoined(res.state);
     } catch (err) {
-      setError(err instanceof api.ApiError ? joinErrorMessage(err.code, err.reason, rejoin()) : joinErrorMessage("internal"));
+      setError(err instanceof api.ApiError ? joinErrorMessage(err.code, err.reason, asRejoin) : joinErrorMessage("internal"));
     } finally {
       setBusy(false);
     }
@@ -160,12 +170,12 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
       <Show when={open() || canRejoin()}>
         <div class="mode" role="group" aria-label="参加方法">
           <Show when={open()}>
-            <button class="mode-btn" classList={{ "is-active": !rejoin() }} type="button" onClick={() => setRejoin(false)}>
+            <button class="mode-btn" classList={{ "is-active": !rejoin() }} type="button" disabled={busy()} onClick={() => setRejoin(false)}>
               はじめて
             </button>
           </Show>
           <Show when={canRejoin()}>
-            <button class="mode-btn" classList={{ "is-active": rejoin() }} type="button" onClick={() => setRejoin(true)}>
+            <button class="mode-btn" classList={{ "is-active": rejoin() }} type="button" disabled={busy()} onClick={() => setRejoin(true)}>
               途中から戻る
             </button>
           </Show>
@@ -222,11 +232,11 @@ function QuestionScreen(props: {
       window.scrollTo(0, 0);
     }
     setLeftMs(q.remainingMs);
-    const deadline = Date.now() + q.remainingMs;
+    const startedAt = performance.now();
     let asked = false;
     let retry: ReturnType<typeof setInterval> | undefined;
     const interval = setInterval(() => {
-      const rest = Math.max(0, deadline - Date.now());
+      const rest = Math.max(0, q.remainingMs - (performance.now() - startedAt));
       setLeftMs(rest);
       if (rest === 0 && !asked) {
         asked = true;
@@ -256,7 +266,7 @@ function QuestionScreen(props: {
         await props.refresh();
       } else {
         setError("回答を送信できませんでした。通信を確かめて、もう一度押してください");
-        if (err instanceof api.ApiError && err.code === "no-participant") await props.refresh();
+        await props.refresh();
       }
     }
   }
