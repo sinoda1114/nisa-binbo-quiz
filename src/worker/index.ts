@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
-import type { ApiErrorCode } from "../shared/types";
+import type { ApiErrorCode, StateView } from "../shared/types";
 import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
 import { EVENT_ID } from "./event-id";
@@ -57,6 +57,17 @@ function room(c: Ctx) {
   return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
 }
 
+/** デプロイ直後の旧 Durable Object は StateView を直接返す。新しい形も古い形も本文へ出す形にそろえる */
+function stateFromRoom(c: Ctx, value: unknown): StateView {
+  if (value && typeof value === "object" && "state" in value) {
+    const clocked = value as { state: StateView; clockNow?: unknown };
+    c.set("serverNow", typeof clocked.clockNow === "number" ? clocked.clockNow : Date.now());
+    return clocked.state;
+  }
+  c.set("serverNow", Date.now());
+  return value as StateView;
+}
+
 function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413 | 500, error: ApiErrorCode) {
   return c.json({ error }, status);
 }
@@ -96,16 +107,11 @@ app.post("/join", async (c) => {
   const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c), body.rejoin === true);
   if (!result.ok) return fail(c, 409, result.error);
   await issueCookie(c, result.pid);
-  const state = await room(c).getState(result.pid);
-  c.set("serverNow", state.clockNow);
-  return c.json({ rejoined: result.rejoined, state: state.state });
+  const state = stateFromRoom(c, await room(c).getState(result.pid));
+  return c.json({ rejoined: result.rejoined, state });
 });
 
-app.get("/state", async (c) => {
-  const state = await room(c).getState(await currentPid(c));
-  c.set("serverNow", state.clockNow);
-  return c.json(state.state);
-});
+app.get("/state", async (c) => c.json(stateFromRoom(c, await room(c).getState(await currentPid(c)))));
 
 app.post("/answer", async (c) => {
   const pid = await currentPid(c);
@@ -114,8 +120,9 @@ app.post("/answer", async (c) => {
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).answer(pid, body.qid, body.choiceIndex);
   if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
-  const { clockNow, ...response } = result.value;
-  c.set("serverNow", clockNow);
+  const value = result.value as typeof result.value & { clockNow?: unknown };
+  const { clockNow, ...response } = value;
+  c.set("serverNow", typeof clockNow === "number" ? clockNow : Date.now());
   return c.json(response);
 });
 
@@ -126,8 +133,7 @@ app.post("/next", async (c) => {
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).next(pid, body.step);
   if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
-  c.set("serverNow", result.value.clockNow);
-  return c.json(result.value.state);
+  return c.json(stateFromRoom(c, result.value));
 });
 
 app.get("/ranking", async (c) => {
