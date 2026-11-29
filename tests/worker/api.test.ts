@@ -636,6 +636,19 @@ describe("参加", () => {
     expect(res.answerResult.ok).toBe(true);
   });
 
+  test("段の切り替わり直後に最初へ届いた回答でも、受信時点の新しい問題として受け付ける", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("さいしょ");
+    await startQuiz();
+    await p.state();
+    await rewindSync(45_001);
+    const res = await p.answer(questions[1].id, 0);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { state?: { questionNumber?: number | null; phase: string } };
+    expect(body.state?.questionNumber).toBe(2);
+  });
+
   test("旧・個別進行の本番回答が残る部屋では同期開始を拒否する", async () => {
     await setStatus("open");
     const p = new Player();
@@ -651,6 +664,17 @@ describe("参加", () => {
     const res = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "invalid-transition" });
+  });
+
+  test("旧・個別進行で本番の配信時刻だけが残る部屋でも同期開始を拒否する", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("はいしんずみ");
+    await runRoom(async (_instance, state) => {
+      state.storage.sql.exec("UPDATE participants SET cursor = 1, delivered_at = ? WHERE pid = ?", Date.now(), pidOf(state, "はいしんずみ"));
+    });
+    const res = await adminRequest("/api/admin/start", { confirm: "START" });
+    expect(res.status).toBe(409);
   });
 
   test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {

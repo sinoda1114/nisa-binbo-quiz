@@ -55,6 +55,8 @@ export function AdminApp() {
   const [errorKind, setErrorKind] = createSignal<"stats" | "action" | null>(null);
   const [busy, setBusy] = createSignal("");
   let session = 0;
+  let refreshSeq = 0;
+  let appliedRefreshSeq = 0;
 
   function showError(kind: "stats" | "action", message: string) {
     setErrorKind(kind);
@@ -71,13 +73,16 @@ export function AdminApp() {
   async function refresh() {
     if (!signedIn()) return;
     const sessionAtStart = session;
+    const requestSeq = ++refreshSeq;
     try {
       const nextStats = await adminRequest<AdminStats>("/api/admin/stats", token());
-      if (sessionAtStart !== session) return;
+      if (sessionAtStart !== session || requestSeq <= appliedRefreshSeq) return;
+      appliedRefreshSeq = requestSeq;
       setStats(nextStats);
       clearError("stats");
     } catch (err) {
-      if (sessionAtStart !== session) return;
+      if (sessionAtStart !== session || requestSeq <= appliedRefreshSeq) return;
+      appliedRefreshSeq = requestSeq;
       showError("stats", err instanceof Error && err.message === "forbidden" ? "管理トークンが違います" : "管理情報を取得できませんでした");
       if (err instanceof Error && err.message === "forbidden") setSignedIn(false);
     }

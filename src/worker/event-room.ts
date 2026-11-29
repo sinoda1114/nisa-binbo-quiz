@@ -79,6 +79,8 @@ export class EventRoom extends DurableObject<Env> {
   /** リセットのたびに進める世代。リセット前に始まった結果発表を新しいイベントに適用しない */
   private generation = 0;
 
+  private readonly settledSyncQuestions = new Set<number>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new RoomStore(ctx.storage.sql);
@@ -149,7 +151,15 @@ export class EventRoom extends DurableObject<Env> {
     if (status !== "open" && status !== "closed") return { ok: false };
     // 旧・個別進行の本番回答が残る部屋を同期開始すると、古い正誤と回答時間が新しい回に混ざる。
     // リハーサルや旧版のデータは reset で明示的に消してから始める
-    if (this.store.allParticipants().some((p) => this.store.hasMainAnswer(p.pid))) return { ok: false };
+    if (
+      this.store.allParticipants().some(
+        (p) =>
+          this.store.hasMainAnswer(p.pid) ||
+          (p.cursor >= FIRST_MAIN_STEP && (p.deliveredAt !== null || p.finishedAt !== null)),
+      )
+    ) {
+      return { ok: false };
+    }
     const now = Date.now();
     this.store.setStatus("closed");
     this.store.setSyncProgress(FIRST_MAIN_STEP, now);
@@ -176,6 +186,9 @@ export class EventRoom extends DurableObject<Env> {
     if (!before) return { ok: false, error: "no-participant" };
     // 結果発表への切り替えが始まっていれば、公開前でも新しい回答は受け付けない
     if (this.revealClosing) return { ok: false, error: "not-current" };
+    // 受信時点まで同期進行を反映してから、回答対象の問題を決める。
+    // 段の切り替わり直後に状態取得より先へ届いた回答でも、新しい問題として受け付ける
+    this.ensureSyncProgress(this.expiryNow(receivedAt));
     const statusAtReceive = this.store.status();
     const syncAtReceive = this.store.syncProgress();
     const isPractice = qIndex === PRACTICE_INDEX;
@@ -358,6 +371,7 @@ export class EventRoom extends DurableObject<Env> {
     this.store.ensureSchema();
     this.orderCache.clear();
     this.pendingAnswers.clear();
+    this.settledSyncQuestions.clear();
     this.generation += 1;
     // 旧イベントの結果発表待ちが残っていても、新しいイベントの回答を止めない。古い発表処理は世代の違いで無効になる
     this.revealClosing = false;
@@ -425,13 +439,15 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 同期クイズの締切を過ぎた問題を、未回答の全員ぶん時間切れとして記録する */
   private settleSyncQuestion(qIndex: number, startedAt: number): void {
-    if (this.store.status() === "revealed") return;
+    if (this.store.status() === "revealed" || this.settledSyncQuestions.has(qIndex)) return;
     const settledAt = feedbackStartsAt(startedAt);
     for (const p of this.store.allParticipants()) {
       if (this.store.answer(p.pid, qIndex) === null && !this.hasPendingParticipant(qIndex, p.pid)) {
         this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
       }
     }
+    // 処理中の回答は answer() の finally で個別に確定する。確定後のポーリングで全員を読み直さない
+    this.settledSyncQuestions.add(qIndex);
   }
 
   private addPendingAnswer(qIndex: number, pending: PendingAnswer): void {

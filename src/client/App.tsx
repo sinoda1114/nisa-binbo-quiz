@@ -98,13 +98,8 @@ export function App() {
       }
       void refresh();
     }, 1500);
-    // 同期開始の時刻は管理者の操作で決まる。開始待ちの間だけ短めに確かめ、第1問の見え始めの差を小さくする
-    const waitingTimer = setInterval(() => {
-      if (state()?.phase === "waiting-start") void refresh();
-    }, 300);
     onCleanup(() => {
       clearInterval(timer);
-      clearInterval(waitingTimer);
       if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
     });
   });
@@ -298,7 +293,7 @@ function AnswerWaitScreen(props: { state: StateView }) {
   onMount(() => headingRef?.focus());
   return (
     <section class="sheet">
-      <p class="kicker">回答を受け付けました</p>
+      <p class="kicker">集計中です</p>
       <h1 class="headline" tabindex="-1" ref={headingRef}>
         {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
       </h1>
