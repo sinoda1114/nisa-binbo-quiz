@@ -52,6 +52,7 @@ describe("参加", () => {
     expect(s.phase).toBe("practice");
     expect(s.nickname).toBe("たろう");
     expect(s.question?.remainingMs).toBeGreaterThan(29_000);
+    expect(s.question?.remainingMs).toBeLessThanOrEqual(30_000);
   });
 
   test("参加コードがない・違うと 403", async () => {

@@ -96,18 +96,27 @@ app.post("/join", async (c) => {
   const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c), body.rejoin === true);
   if (!result.ok) return fail(c, 409, result.error);
   await issueCookie(c, result.pid);
-  return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid, c.get("serverNow")) });
+  const state = await room(c).getState(result.pid);
+  c.set("serverNow", state.clockNow);
+  return c.json({ rejoined: result.rejoined, state: state.state });
 });
 
-app.get("/state", async (c) => c.json(await room(c).getState(await currentPid(c), c.get("serverNow"))));
+app.get("/state", async (c) => {
+  const state = await room(c).getState(await currentPid(c));
+  c.set("serverNow", state.clockNow);
+  return c.json(state.state);
+});
 
 app.post("/answer", async (c) => {
   const pid = await currentPid(c);
   if (!pid) return fail(c, 401, "no-participant");
   const body = await readBody(c, answerBody);
   if (!body) return fail(c, 400, "invalid-request");
-  const result = await room(c).answer(pid, body.qid, body.choiceIndex, c.get("serverNow"));
-  return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  const result = await room(c).answer(pid, body.qid, body.choiceIndex);
+  if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  const { clockNow, ...response } = result.value;
+  c.set("serverNow", clockNow);
+  return c.json(response);
 });
 
 app.post("/next", async (c) => {
@@ -115,8 +124,10 @@ app.post("/next", async (c) => {
   if (!pid) return fail(c, 401, "no-participant");
   const body = await readBody(c, nextBody);
   if (!body) return fail(c, 400, "invalid-request");
-  const result = await room(c).next(pid, body.step, c.get("serverNow"));
-  return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  const result = await room(c).next(pid, body.step);
+  if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  c.set("serverNow", result.value.clockNow);
+  return c.json(result.value.state);
 });
 
 app.get("/ranking", async (c) => {
