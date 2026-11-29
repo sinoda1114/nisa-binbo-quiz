@@ -106,7 +106,12 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
   });
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const code = joinCodeFromHash(window.location.hash);
+  const [code, setCode] = createSignal(joinCodeFromHash(window.location.hash));
+  onMount(() => {
+    const update = () => setCode(joinCodeFromHash(window.location.hash));
+    window.addEventListener("hashchange", update);
+    onCleanup(() => window.removeEventListener("hashchange", update));
+  });
   const open = () => props.state.eventStatus === "open";
   const canRejoin = () => props.state.eventStatus !== "waiting";
 
@@ -116,7 +121,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     setBusy(true);
     setError("");
     try {
-      const res = await api.join(nickname().trim(), code, rejoin());
+      const res = await api.join(nickname().trim(), code(), rejoin());
       props.onJoined(res.state);
     } catch (err) {
       setError(err instanceof api.ApiError ? joinErrorMessage(err.code) : joinErrorMessage("internal"));
@@ -164,7 +169,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
               placeholder="例: たろう"
             />
           </label>
-          <Show when={!code}>
+          <Show when={!code()}>
             <p class="warning">参加コードが URL にありません。会場の QR コードから開いたか確かめてください。</p>
           </Show>
           <Show when={error()}>
