@@ -92,7 +92,8 @@ export async function setStatus(status: "open" | "closed" | "revealed") {
 export async function rewindDelivery(ms: number) {
   const { env } = await import("cloudflare:workers");
   const { runInDurableObject } = await import("cloudflare:test");
-  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName("nisa-binbo-bar-2026-12-20"));
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
   await runInDurableObject(stub, (_instance, state) => {
     state.storage.sql.exec("UPDATE participants SET delivered_at = delivered_at - ? WHERE delivered_at IS NOT NULL", ms);
   });

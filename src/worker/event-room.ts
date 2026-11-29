@@ -17,7 +17,12 @@ import {
   resultView,
 } from "./views";
 
-export type JoinResult = { ok: true; pid: string; rejoined: boolean } | { ok: false; error: "not-open" | "name-taken" };
+export type JoinResult =
+  | { ok: true; pid: string; rejoined: boolean }
+  | { ok: false; error: "not-open" | "name-taken" | "full" };
+
+/** 参加者数の上限。想定は 10〜20 人。名前を変えて参加を繰り返されても、順位の計算が重くならないようにする */
+export const MAX_PARTICIPANTS = 100;
 export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: "no-participant" | "not-current" };
 
 /** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
@@ -43,12 +48,14 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   async join(nickname: string, nameKey: string, currentPid: string | null): Promise<JoinResult> {
-    if (currentPid && this.store.participant(currentPid)) return { ok: true, pid: currentPid, rejoined: false };
     const existing = this.store.participantByNameKey(nameKey);
+    // Cookie の持ち主と同じ名前なら、そのまま続ける。違う名前なら、その名前で参加の判定をし直す（共有の端末など）
+    if (existing && existing.pid === currentPid) return { ok: true, pid: existing.pid, rejoined: false };
     const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
     if (decision === "taken") return { ok: false, error: "name-taken" };
     if (existing && decision === "rejoin") return { ok: true, pid: existing.pid, rejoined: true };
     if (this.store.status() !== "open") return { ok: false, error: "not-open" };
+    if (this.store.participantCount() >= MAX_PARTICIPANTS) return { ok: false, error: "full" };
     const pid = crypto.randomUUID();
     this.store.insertParticipant(pid, nickname, nameKey, Date.now());
     return { ok: true, pid, rejoined: false };
@@ -71,8 +78,13 @@ export class EventRoom extends DurableObject<Env> {
     const status = this.store.status();
     const row = this.progress(pid, now, status);
     if (!row) return { ok: false, error: "no-participant" };
-    const alreadyAnswered = this.store.answer(pid, qIndex) !== null;
-    if (status !== "revealed" && !alreadyAnswered) {
+    const stored = this.store.answer(pid, qIndex);
+    if (stored) {
+      // 同じ問題への再送は、今の段とは別に、その問題の判定を返す（仕様書 §4。別のタブで先に進んだ後でも同じ）
+      const state = await this.render(row, status, now);
+      return { ok: true, value: { ...state, lastResult: resultView(qIndex, stored) } };
+    }
+    if (status !== "revealed") {
       if (questionIndexOf(stepAt(row.cursor)) !== qIndex || row.deliveredAt === null) {
         return { ok: false, error: "not-current" };
       }
@@ -122,6 +134,7 @@ export class EventRoom extends DurableObject<Env> {
       participants: participants.length,
       finished: participants.filter((p) => p.finishedAt !== null).length,
       byStep,
+      questions: this.questionCounts(),
     };
   }
 
@@ -151,6 +164,15 @@ export class EventRoom extends DurableObject<Env> {
       this.store.recordAnswer(pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
     }
     return this.store.participant(pid);
+  }
+
+  private questionCounts(): AdminStats["questions"] {
+    const counts = new Map(this.store.countsByQuestion().map((c) => [c.qIndex, c]));
+    return Array.from({ length: TOTAL_QUESTIONS }, (_, i) => ({
+      qid: questionAt(i).id,
+      answered: counts.get(i)?.answered ?? 0,
+      correct: counts.get(i)?.correct ?? 0,
+    }));
   }
 
   private rankInputs(): RankInput[] {

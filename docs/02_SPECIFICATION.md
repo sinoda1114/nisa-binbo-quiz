@@ -57,10 +57,9 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `nickname` | string | 表示名。1〜12 文字 |
 | `nameKey` | string | 重複判定用。大文字小文字・全半角・前後の空白を正規化した値 |
 | `joinedAt` | number | 参加時刻 |
-| `practiceDone` | boolean | 練習問題を終えたか |
-| `currentIndex` | number | 次に答える本番問題の番号（0〜10） |
-| `deliveredAt` | number | 現在の問題を最初に配信した時刻 |
-| `answers` | array | `{ qid, choiceIndex, correct, elapsedMs, timedOut }`（時間切れは `choiceIndex: null`、`elapsedMs: 30000`） |
+| `cursor` | number | いまいる段の番号（0〜13）。段は「練習 → 1〜5 問 → 5 問目の順位 → 6〜9 問 → 9 問目の順位 → 10 問 → 完走」の 14 段 |
+| `deliveredAt` | number / null | 現在の問題を最初に配信した時刻。次の段へ進むと空に戻る |
+| `answers` | 別の表 | 1 人 1 問 1 行。`{ qid, choiceIndex, correct, elapsedMs, timedOut, answeredAt }`（時間切れは `choiceIndex: null`、`elapsedMs: 30000`）。練習問題も同じ表に入れ、集計からは外す |
 | `finishedAt` | number / null | 10 問目を終えた時刻 |
 
 得点は `answers` から計算する（正解 1 問につき 10 点）。保存せず、都度計算して不整合を避ける。
@@ -89,7 +88,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 | メソッド・パス | 役割 | 対応要件 |
 |---|---|---|
-| `POST /api/join` | ニックネームで参加。Cookie を発行する。名前が使用中で、持ち主が未完走なら再入場として `pid` を再発行する。完走者の名前なら `409` | F-01, F-12 |
+| `POST /api/join` | ニックネームで参加。Cookie を発行する。名前が使用中で、持ち主が未完走なら再入場として、その人の `pid` の Cookie を発行し直す。完走者の名前なら `409`。参加者が 100 人に達したら `409`（`full`） | F-01, F-12 |
 | `GET /api/state` | 現在の状態を返す。再開時に最初に呼ぶ。時間切れの確定もここで行う | F-04, F-13 |
 | `POST /api/answer` | `{ qid, choiceIndex }` を送る。練習問題も同じ API で、`qid` が練習用の ID の場合は集計に含めない | F-03, F-05, F-11 |
 | `POST /api/next` | `{ step }` を送り、判定やランキングを読み終えて次の段へ進む。`step` が今の段と違えば何もしない（二重送信で 2 段進まない）。次の問題の 30 秒は、この後の配信から数える | F-03, F-13 |
@@ -103,21 +102,27 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 ```json
 {
   "phase": "question",
-  "isPractice": false,
-  "currentIndex": 3,
-  "question": { "qid": "q4", "text": "...", "choices": ["...", "...", "...", "..."], "deadline": 1766200000000 },
+  "eventStatus": "open",
+  "nickname": "たろう",
+  "step": 4,
+  "questionNumber": 4,
+  "totalQuestions": 10,
+  "question": { "qid": "q4", "text": "...", "choices": ["...", "...", "...", "..."], "remainingMs": 27400 },
   "lastResult": null,
-  "eventStatus": "open"
+  "ranking": null,
+  "summary": null
 }
 ```
 
 - `phase` は `lobby` / `practice` / `question` / `feedback` / `ranking` / `waiting-reveal`（完走後、結果発表待ち）/ `result` / `closed` のいずれか。
 - 回答済みで次へ進む前の状態は `feedback` とし、直前の判定（正誤・解説・正解の文面）を `lastResult` に入れる。
+- 残り時間は、端末の時計のずれに左右されないよう、締切の時刻ではなく `remainingMs`（残りのミリ秒）で渡す。
+- `ranking` は途中ランキング・完走後・結果発表後に、`summary`（得点と全問の正誤）は完走後と結果発表後に入る。
 
 ### エラー方針
 
 - 受付外の新規参加は `409`、Cookie 不正は `401`、管理トークン不正は `403`。管理トークンは `Authorization: Bearer <トークン>` で送る。
-- 同じ問題への再回答は、直前の結果をそのまま返す（冪等）。
+- 同じ問題への再回答は、記録を変えず、その問題の判定を `lastResult` に入れて返す（冪等。先へ進んだ後の再送でも同じ）。
 - 入力は schema で検証し、ニックネームは 1〜12 文字、制御文字を禁止する。
 
 ## 5. 画面
@@ -142,7 +147,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | 区分 | 内容 |
 |---|---|
 | 単体 | 採点、順位（同点・時間・チェックポイント）、シード付きシャッフル、名前の正規化、Cookie 署名 |
-| 結合 | Worker と Durable Object を使った API の一連（参加→練習→全問回答→順位→結果発表）。`@cloudflare/vitest-pool-workers` を使う。時計は固定して時間切れを再現する |
+| 結合 | Worker と Durable Object を使った API の一連（参加→練習→全問回答→順位→結果発表）。`@cloudflare/vitest-plugin` を使う。時間切れは、保存した配信時刻を過去にずらして再現する |
 | E2E | Playwright で、途中離脱→再開、30 秒超過後の再開、同名での再入場、二重回答、受付終了後の参加拒否を確認する |
 | 負荷 | 20 人分の疑似参加で、回答 API の応答時間を測る |
 | 実機 | 本番前に、iPhone と Android の標準ブラウザで通しで回答する |
@@ -151,6 +156,6 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 - Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。
 - 管理トークンと Cookie の署名鍵は、Cloudflare のシークレットに置く。
-- イベント終了後に、問題ごとの正答率だけを控え、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。
+- イベント終了後に、問題ごとの正答率だけを控え（`GET /api/admin/stats` の `questions`）、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。
 - 問題の正解と解説は、金融庁・国税庁などの公開情報で裏取りし、`docs/06_QUESTIONS_SELECTED.md` に出典を残す。
 - npm 運用は標準に従う（`package-lock.json` をコミット、CI は `npm ci`、`.npmrc` に `ignore-scripts=true`）。

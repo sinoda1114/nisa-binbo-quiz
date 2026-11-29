@@ -172,6 +172,20 @@ export class RoomStore {
     }
   }
 
+  participantCount(): number {
+    return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM participants").one().n;
+  }
+
+  /** 本番の問題ごとの回答数と正答数（q_index の順） */
+  countsByQuestion(): { qIndex: number; answered: number; correct: number }[] {
+    return this.sql
+      .exec<{ q_index: number; answered: number; correct: number }>(
+        "SELECT q_index, COUNT(*) AS answered, SUM(correct) AS correct FROM answers WHERE q_index >= 0 GROUP BY q_index ORDER BY q_index",
+      )
+      .toArray()
+      .map((r) => ({ qIndex: r.q_index, answered: r.answered, correct: r.correct }));
+  }
+
   /** 本番の回答を、参加者ごとに問題の順で返す（練習は含めない） */
   mainAnswersByPid(): Map<string, Answer[]> {
     const rows = this.sql

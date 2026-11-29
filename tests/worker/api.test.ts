@@ -70,6 +70,30 @@ describe("参加", () => {
     expect((await new Player().join("じろう")).status).toBe(200);
   });
 
+  test("Cookie を持ったまま別の名前で参加すると、その名前で参加の判定をし直す", async () => {
+    await setStatus("open");
+    const done = new Player();
+    await done.join("かんそう");
+    await done.play(ALL_RIGHT);
+    const p = new Player();
+    await p.join("いちろう");
+    const firstCookie = p.cookie;
+    expect((await p.join("いちろう")).status).toBe(200);
+    expect(p.cookie).toBe(firstCookie);
+    expect((await p.join("かんそう")).status).toBe(409);
+    const other = await p.join("にろう");
+    expect(other.status).toBe(200);
+    expect((await p.state()).nickname).toBe("にろう");
+  });
+
+  test("参加者数が上限に達すると、新規参加は 409（full）", async () => {
+    await setStatus("open");
+    for (let i = 0; i < 100; i++) expect((await new Player().join(`p${i}`)).status).toBe(200);
+    const res = await new Player().join("おそい");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "full" });
+  });
+
   test("Cookie なしで状態を見ると、受付中は lobby、受付終了後は closed", async () => {
     expect((await new Player().state()).phase).toBe("lobby");
     await setStatus("open");
@@ -150,6 +174,18 @@ describe("出題と回答", () => {
     const first = (await (await p.answer(s.question?.qid ?? "", 0)).json()) as StateView;
     const second = (await (await p.answer(s.question?.qid ?? "", 1)).json()) as StateView;
     expect(second.lastResult).toEqual(first.lastResult);
+  });
+
+  test("次へ進んだ後に前の問題の回答が再送されても、その問題の判定を返す", async () => {
+    const p = new Player();
+    await p.join("さき");
+    const s = await p.state();
+    const fb = (await (await p.answer(s.question?.qid ?? "", 0)).json()) as StateView;
+    await p.next(fb.step);
+    await p.answerCurrent(true);
+    const again = (await (await p.answer("practice1", 2)).json()) as StateView;
+    expect(again.lastResult).toEqual(fb.lastResult);
+    expect(again.questionNumber).toBe(1);
   });
 
   test("「次へ」を 2 回送っても 1 段しか進まない", async () => {
@@ -312,6 +348,13 @@ describe("管理", () => {
     expect(stats).toMatchObject({ eventStatus: "open", participants: 2, finished: 0 });
     expect(stats.byStep.practice).toBe(1);
     expect(stats.byStep.q3).toBe(1);
+    expect(stats.questions).toHaveLength(10);
+    expect(stats.questions.slice(0, 3)).toEqual([
+      { qid: "q1", answered: 1, correct: 1 },
+      { qid: "q2", answered: 1, correct: 1 },
+      { qid: "q3", answered: 0, correct: 0 },
+    ]);
+    expect(JSON.stringify(stats.questions)).not.toMatch(/[HI]"/);
   });
 
   test("受付前から結果発表へは飛べず、結果発表の後は戻せない（409）", async () => {
@@ -332,6 +375,11 @@ describe("管理", () => {
 });
 
 describe("書き込みの保護", () => {
+  test("API の応答はキャッシュさせない", async () => {
+    const res = await new Player().request("/api/state");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
   test("別のサイトからのフォーム送信は弾く", async () => {
     const { exports } = await import("cloudflare:workers");
     const res = await exports.default.fetch(

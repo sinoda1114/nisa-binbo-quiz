@@ -99,10 +99,13 @@ export interface AdminStats {
   finished: number;
   /** 段ごとの在席人数。キーは "practice" / "q1"〜"q10" / "r5" / "r9" / "done" */
   byStep: Record<string, number>;
+  /** 本番の問題ごとの回答数と正答数（ニックネームを含まない。イベント後、全消去の前に控える。仕様書 §7） */
+  questions: { qid: string; answered: number; correct: number }[];
 }
 
 export type ApiErrorCode =
   | "not-open"
+  | "full"
   | "name-taken"
   | "invalid-name"
   | "invalid-request"

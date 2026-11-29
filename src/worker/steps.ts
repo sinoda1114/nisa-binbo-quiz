@@ -5,7 +5,10 @@ export type Step =
   | { kind: "ranking"; checkpoint: number }
   | { kind: "done" };
 
-export const TOTAL_QUESTIONS = 10;
+import { QUESTIONS } from "./questions";
+
+/** 本番の問題数。問題データの件数に合わせる（固定値にすると、問題を増減したときに出題とずれる） */
+export const TOTAL_QUESTIONS = QUESTIONS.length;
 /** 途中ランキングを見せる問題番号（5 問目と、最後の 1 問の前の 9 問目。F-06, F-07） */
 export const CHECKPOINTS: readonly number[] = [5, 9];
 

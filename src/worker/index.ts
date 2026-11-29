@@ -8,19 +8,18 @@ import type { ApiErrorCode } from "../shared/types";
 import { isAdminToken } from "./admin-auth";
 import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
+import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
 import { answerBody, joinBody, nextBody, resetBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
 
-/** このアプリが扱うイベントは 1 つだけ（2026-12-20 の NISA貧乏バー） */
-const EVENT_ID = "nisa-binbo-bar-2026-12-20";
 const PID_COOKIE = "pid";
 /** Cookie の有効期限。イベントは 1 日なので、前日のリハーサルから当日まで持てば足りる */
 const PID_COOKIE_MAX_AGE_S = 3 * 24 * 60 * 60;
 const BODY_LIMIT_BYTES = 4 * 1024;
 
-type AppEnv = { Bindings: Env; Variables: { pid: string | null } };
+type AppEnv = { Bindings: Env };
 type Ctx = Context<AppEnv>;
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -29,10 +28,16 @@ app.use(secureHeaders());
 // 別のサイトからの書き込み（CSRF）を Origin で弾く。SameSite=Lax の Cookie と二重に守る
 app.use(csrf());
 app.use(bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => fail(c, 413, "invalid-request") }));
+// 参加者ごと・刻々と変わる応答なので、途中のキャッシュに残させない
 app.use(async (c, next) => {
-  c.set("pid", await verifyPid(getCookie(c, PID_COOKIE), c.env.COOKIE_SECRET));
   await next();
+  c.header("Cache-Control", "no-store");
 });
+
+/** Cookie の参加者 ID。署名が合わなければ null。参加者を見分けるルートでだけ呼ぶ（/health は鍵の設定に左右させない） */
+function currentPid(c: Ctx): Promise<string | null> {
+  return verifyPid(getCookie(c, PID_COOKIE), c.env.COOKIE_SECRET);
+}
 
 function room(c: Ctx) {
   return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
@@ -68,33 +73,36 @@ app.post("/join", async (c) => {
   if (!body) return fail(c, 400, "invalid-request");
   const name = parseNickname(body.nickname);
   if (!name.ok) return c.json({ error: "invalid-name", reason: name.reason }, 400);
-  const result = await room(c).join(name.nickname, name.nameKey, c.var.pid);
+  const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c));
   if (!result.ok) return fail(c, 409, result.error);
   await issueCookie(c, result.pid);
   return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid) });
 });
 
-app.get("/state", async (c) => c.json(await room(c).getState(c.var.pid)));
+app.get("/state", async (c) => c.json(await room(c).getState(await currentPid(c))));
 
 app.post("/answer", async (c) => {
-  if (!c.var.pid) return fail(c, 401, "no-participant");
+  const pid = await currentPid(c);
+  if (!pid) return fail(c, 401, "no-participant");
   const body = await readBody(c, answerBody);
   if (!body) return fail(c, 400, "invalid-request");
-  const result = await room(c).answer(c.var.pid, body.qid, body.choiceIndex);
+  const result = await room(c).answer(pid, body.qid, body.choiceIndex);
   return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
 });
 
 app.post("/next", async (c) => {
-  if (!c.var.pid) return fail(c, 401, "no-participant");
+  const pid = await currentPid(c);
+  if (!pid) return fail(c, 401, "no-participant");
   const body = await readBody(c, nextBody);
   if (!body) return fail(c, 400, "invalid-request");
-  const result = await room(c).next(c.var.pid, body.step);
+  const result = await room(c).next(pid, body.step);
   return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
 });
 
 app.get("/ranking", async (c) => {
-  if (!c.var.pid) return fail(c, 401, "no-participant");
-  const result = await room(c).ranking(c.var.pid);
+  const pid = await currentPid(c);
+  if (!pid) return fail(c, 401, "no-participant");
+  const result = await room(c).ranking(pid);
   if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
   return result.value ? c.json(result.value) : fail(c, 409, "not-available");
 });
