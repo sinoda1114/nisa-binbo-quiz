@@ -18,7 +18,7 @@ export function App() {
   function scheduleTransitionRefresh(nextState: StateView) {
     if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
     transitionTimer = undefined;
-    if (nextState.nextChangeMs === null) return;
+    if (typeof nextState.nextChangeMs !== "number" || !Number.isFinite(nextState.nextChangeMs)) return;
     // サーバー時計で補正した残り時間に、判定の境界をまたぐための短い余裕を足す
     transitionTimer = window.setTimeout(() => {
       transitionTimer = undefined;

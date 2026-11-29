@@ -14,6 +14,7 @@ type RoomInternals = {
   reset(): Promise<void>;
   getState(pid: string | null): Promise<StateView & { clockNow: number }>;
   adminStats(): Promise<AdminStats>;
+  ranking(pid: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
   start(): Promise<{ ok: true; status: string } | { ok: false }>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
@@ -521,10 +522,12 @@ describe("参加", () => {
         state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
         await room.adminStats();
         const during = await room.getState(pidOf(state, "まっている"));
+        const rankingDuring = await room.ranking(pidOf(state, "まっている"));
         release();
         const answerResult = await pending;
         const after = await room.getState(pidOf(state, "まっている"));
-        return { during, answerResult, after };
+        const rankingAfter = await room.ranking(pidOf(state, "まっている"));
+        return { during, rankingDuring, answerResult, after, rankingAfter };
       } finally {
         room.orderFor = original;
       }
@@ -532,9 +535,122 @@ describe("参加", () => {
     expect(res.during.step).toBe(6);
     expect(res.during.phase).toBe("answer-wait");
     expect(res.during.ranking).toBeNull();
+    expect(res.rankingDuring).toEqual({ ok: true, value: null });
     expect(res.answerResult.ok).toBe(true);
     expect(res.after.phase).toBe("ranking");
     expect(res.after.ranking?.summary.total).toBe(2);
+    expect(res.rankingAfter).toEqual({ ok: true, value: res.after.ranking });
+  });
+
+  test("第10問の締切内回答の確定が遅れている間は、完走集計を公開しない", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("おくれる10");
+    await b.join("まっている10");
+    await startQuiz();
+    const q10 = questions[9];
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      const now = Date.now();
+      for (const nickname of ["おくれる10", "まっている10"]) {
+        const pid = pidOf(state, nickname);
+        for (let qIndex = 0; qIndex < 9; qIndex++) {
+          state.storage.sql.exec(
+            "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 30000, 1, ?)",
+            pid,
+            qIndex,
+            questions[qIndex].id,
+            now,
+          );
+        }
+      }
+      state.storage.sql.exec("UPDATE meta SET value = '12' WHERE key = 'quiz_step'");
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(now - 32_500));
+      state.storage.sql.exec("UPDATE participants SET cursor = 12, delivered_at = ?", now - 32_500);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async (pid) => {
+        if (pid === pidOf(state, "おくれる10")) await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        const pending = room.answer(pidOf(state, "おくれる10"), q10.id, q10.answerIndex);
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
+        await room.adminStats();
+        const during = await room.getState(pidOf(state, "まっている10"));
+        release();
+        const answerResult = await pending;
+        const after = await room.getState(pidOf(state, "まっている10"));
+        return { during, answerResult, after };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.during.step).toBe(13);
+    expect(res.during.phase).toBe("answer-wait");
+    expect(res.during.ranking).toBeNull();
+    expect(res.during.summary).toBeNull();
+    expect(res.answerResult.ok).toBe(true);
+    expect(res.after.phase).toBe("waiting-reveal");
+    expect(res.after.summary?.answers).toHaveLength(10);
+    expect(res.after.ranking?.summary.total).toBe(2);
+  });
+
+  test("締切後に届いた回答の処理中でも、公開済みの判定を締切待ちに戻さない", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("おくれた");
+    await b.join("みている");
+    await startQuiz();
+    const s = await a.state();
+    const qid = s.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async (pid) => {
+        if (pid === pidOf(state, "おくれた")) await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 33000 WHERE key = 'step_started_at'");
+        const before = await room.getState(pidOf(state, "みている"));
+        const pending = room.answer(pidOf(state, "おくれた"), qid, 0);
+        const during = await room.getState(pidOf(state, "みている"));
+        release();
+        const answerResult = await pending;
+        return { before, during, answerResult };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.before.phase).toBe("feedback");
+    expect(res.during.phase).toBe("feedback");
+    expect(res.during.lastResult?.timedOut).toBe(true);
+    expect(res.answerResult.ok).toBe(true);
+  });
+
+  test("旧・個別進行の本番回答が残る部屋では同期開始を拒否する", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("ふるいひと");
+    await runRoom(async (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, 0, ?, 0, 1, 1000, 0, ?)",
+        pidOf(state, "ふるいひと"),
+        questions[0].id,
+        Date.now(),
+      );
+    });
+    const res = await adminRequest("/api/admin/start", { confirm: "START" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "invalid-transition" });
   });
 
   test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {

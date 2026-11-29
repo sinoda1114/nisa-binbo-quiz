@@ -22,19 +22,29 @@ function stepLabel(step: string): string {
 }
 
 async function adminRequest<T>(path: string, token: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!res.ok) {
-    const bodyText = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(bodyText?.error ?? `HTTP ${res.status}`);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const bodyText = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(bodyText?.error ?? `HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw new Error("timeout");
+    throw err;
+  } finally {
+    window.clearTimeout(timeout);
   }
-  return (await res.json()) as T;
 }
 
 export function AdminApp() {
@@ -44,6 +54,7 @@ export function AdminApp() {
   const [error, setError] = createSignal("");
   const [errorKind, setErrorKind] = createSignal<"stats" | "action" | null>(null);
   const [busy, setBusy] = createSignal("");
+  let session = 0;
 
   function showError(kind: "stats" | "action", message: string) {
     setErrorKind(kind);
@@ -59,10 +70,14 @@ export function AdminApp() {
 
   async function refresh() {
     if (!signedIn()) return;
+    const sessionAtStart = session;
     try {
-      setStats(await adminRequest<AdminStats>("/api/admin/stats", token()));
+      const nextStats = await adminRequest<AdminStats>("/api/admin/stats", token());
+      if (sessionAtStart !== session) return;
+      setStats(nextStats);
       clearError("stats");
     } catch (err) {
+      if (sessionAtStart !== session) return;
       showError("stats", err instanceof Error && err.message === "forbidden" ? "管理トークンが違います" : "管理情報を取得できませんでした");
       if (err instanceof Error && err.message === "forbidden") setSignedIn(false);
     }
@@ -72,18 +87,25 @@ export function AdminApp() {
     if (busy()) return;
     setBusy(action);
     clearError("action");
+    let succeeded = false;
     try {
       await f();
-      await refresh();
+      succeeded = true;
     } catch (err) {
       showError("action", err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした");
     } finally {
       setBusy("");
     }
+    // 操作そのものの完了と、その後の集計取得を分ける。集計が通信不良でも、次の操作を妨げない
+    if (succeeded) void refresh();
   }
 
   function signIn(event: SubmitEvent) {
     event.preventDefault();
+    session += 1;
+    setStats(null);
+    clearError("stats");
+    clearError("action");
     setSignedIn(true);
     void refresh();
   }

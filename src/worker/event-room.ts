@@ -147,6 +147,9 @@ export class EventRoom extends DurableObject<Env> {
     }
     const status = this.store.status();
     if (status !== "open" && status !== "closed") return { ok: false };
+    // 旧・個別進行の本番回答が残る部屋を同期開始すると、古い正誤と回答時間が新しい回に混ざる。
+    // リハーサルや旧版のデータは reset で明示的に消してから始める
+    if (this.store.allParticipants().some((p) => this.store.hasMainAnswer(p.pid))) return { ok: false };
     const now = Date.now();
     this.store.setStatus("closed");
     this.store.setSyncProgress(FIRST_MAIN_STEP, now);
@@ -181,7 +184,12 @@ export class EventRoom extends DurableObject<Env> {
     const deliveredAt = isPractice ? before.deliveredAt : (syncAtReceive?.startedAt ?? null);
     // 時間切れの確定や結果発表を待たせるのは、受付時点で本番の現在の問題だった回答だけに絞る。
     // 対象外の再送や未来の問題の先読みで、部屋の進行や順位を止められないようにする
-    const shouldTrack = statusAtReceive !== "revealed" && !isPractice && wasCurrent;
+    const shouldTrack =
+      statusAtReceive !== "revealed" &&
+      !isPractice &&
+      wasCurrent &&
+      deliveredAt !== null &&
+      !isExpired(deliveredAt, receivedAt);
     const pending: PendingAnswer = { pid, promise: Promise.resolve() };
     const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
@@ -268,6 +276,9 @@ export class EventRoom extends DurableObject<Env> {
     const status = this.store.status();
     const row = this.store.participant(pid);
     if (!row) return { ok: false, error: "no-participant" };
+    const sync = this.store.syncProgress();
+    const step = stepAt(sync?.step ?? row.cursor);
+    if (status !== "revealed" && this.resultsSettling(sync, step)) return { ok: true, value: null };
     return { ok: true, value: this.rankingFor(row, status) };
   }
 
@@ -475,6 +486,11 @@ export class EventRoom extends DurableObject<Env> {
       .map((p) => ({ pid: p.pid, nickname: p.nickname, answers: answers.get(p.pid) ?? [] }));
   }
 
+  /** 締切内に受け付けた回答の確定を待つ間は、順位や完走集計を公開しない */
+  private resultsSettling(sync: { step: number; startedAt: number } | null, step: ReturnType<typeof stepAt>): boolean {
+    return sync !== null && (step.kind === "ranking" || step.kind === "done") && this.hasAnyPendingAnswers();
+  }
+
   private rankingFor(row: ParticipantRow, status: EventStatus): StateView["ranking"] {
     const sync = this.store.syncProgress();
     const step = stepAt(sync?.step ?? row.cursor);
@@ -499,7 +515,7 @@ export class EventRoom extends DurableObject<Env> {
     const qIndex = questionIndexOf(step);
     const done = sync ? step.kind === "done" : false;
     const myAnswers = status === "revealed" || done ? this.store.mainAnswersFor(row.pid) : [];
-    const rankingSettling = sync !== null && step.kind === "ranking" && this.hasAnyPendingAnswers();
+    const resultsSettling = status !== "revealed" && this.resultsSettling(sync, step);
     const base: StateView = {
       phase: "result",
       eventStatus: status,
@@ -510,7 +526,7 @@ export class EventRoom extends DurableObject<Env> {
       question: null,
       nextChangeMs: sync && status !== "revealed" ? nextSyncChangeMs(sync, step, now) : null,
       lastResult: null,
-      ranking: rankingSettling ? null : this.rankingFor(row, status),
+      ranking: resultsSettling ? null : this.rankingFor(row, status),
       summary: null,
     };
     if (status === "revealed") return { ...base, phase: "result", summary: finishSummary(myAnswers) };
@@ -522,10 +538,14 @@ export class EventRoom extends DurableObject<Env> {
     }
     if (step.kind === "ranking") {
       // 締切内に受け付けた回答の確定を待つ。先に順位を公開すると、確定後に表示中の順位が変わる
-      if (rankingSettling) return { ...base, phase: "answer-wait", questionNumber: null, ranking: null };
+      if (resultsSettling) return { ...base, phase: "answer-wait", questionNumber: null, ranking: null };
       return { ...base, phase: "ranking" };
     }
-    if (step.kind === "done") return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
+    if (step.kind === "done") {
+      // 第10問でも同じく、締切内の回答が確定するまで完走集計を出さない
+      if (resultsSettling) return { ...base, phase: "answer-wait", questionNumber: null, ranking: null, summary: null };
+      return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
+    }
     if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     const answered = this.store.answer(row.pid, qIndex);
     if (sync && now >= feedbackStartsAt(sync.startedAt) && !this.hasPendingAnswers(qIndex, exceptPending)) {
