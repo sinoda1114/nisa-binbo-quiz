@@ -19,7 +19,7 @@ import {
 
 export type JoinResult =
   | { ok: true; pid: string; rejoined: boolean }
-  | { ok: false; error: "not-open" | "name-taken" | "full" | "already-joined" };
+  | { ok: false; error: "not-open" | "name-taken" | "full" | "already-joined" | "not-found" };
 
 /** 参加者数の上限。想定は 10〜20 人。名前を変えて参加を繰り返されても、順位の計算が重くならないようにする */
 export const MAX_PARTICIPANTS = 100;
@@ -61,6 +61,8 @@ export class EventRoom extends DurableObject<Env> {
     this.settleExpired(now);
     const existing = this.store.participantByNameKey(nameKey);
     const owner = currentPid ? this.store.participant(currentPid) : null;
+    // 戻り先がないのに新しい参加者を作ると、その Cookie で元の席に戻れなくなる。打ち間違いは参加者を増やさず拒否する
+    if (allowRejoin && !existing) return { ok: false, error: "not-found" };
     // 同じ参加者の再読み込みや再送信はそのまま返す。練習の段で表記ゆれだけ直したときは、表示名も新しい表記にそろえる
     if (existing && existing.pid === currentPid) {
       if (owner && owner.cursor === 0 && owner.rejoinedAt === null && existing.nickname !== nickname) {

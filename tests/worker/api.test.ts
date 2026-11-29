@@ -71,6 +71,31 @@ describe("参加", () => {
     expect(((await intentional.json()) as { rejoined: boolean }).rejoined).toBe(true);
   });
 
+  test("再入場を明示しても該当する名前がなければ、新規参加せず 409", async () => {
+    await setStatus("open");
+    const p = new Player();
+    const res = await p.join("いない名前", JOIN_CODE, true);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "not-found" });
+    expect(p.cookie).toBeNull();
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(0);
+  });
+
+  test("完走した人への再入場と、有効な Cookie を持ったままの他人への再入場は拒否する", async () => {
+    await setStatus("open");
+    const done = new Player();
+    await done.join("かんそうした");
+    await done.play(ALL_RIGHT);
+    expect((await new Player().join("かんそうした", JOIN_CODE, true)).status).toBe(409);
+    const target = new Player();
+    await target.join("のっとりたい");
+    const other = new Player();
+    await other.join("べつのひと");
+    expect((await other.join("のっとりたい", JOIN_CODE, true)).status).toBe(409);
+    expect((await other.state()).nickname).toBe("べつのひと");
+  });
+
   test("完走した人の名前は使用中（409）", async () => {
     await setStatus("open");
     await new Player().join("はなこ").then(() => undefined);
