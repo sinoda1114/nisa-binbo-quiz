@@ -12,6 +12,8 @@ type RoomInternals = {
   setStatus(status: "open" | "revealed"): Promise<{ ok: true; status: string } | { ok: false }>;
   next(pid: string, step: number): Promise<RoomAnswer | { ok: true; value: StateView & { clockNow: number } }>;
   reset(): Promise<void>;
+  getState(pid: string | null): Promise<StateView & { clockNow: number }>;
+  adminStats(): Promise<AdminStats>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
 
@@ -347,6 +349,55 @@ describe("参加", () => {
     expect(res.stored).toBe(1);
   });
 
+
+  test("同期判定の公開前に、締切前に受け付けた回答の確定を待つ", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("おくれない");
+    await b.join("こたえない");
+    await startQuiz();
+    const s = await a.state();
+    const qid = s.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async (pid) => {
+        if (pid === pidOf(state, "おくれない")) await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        // 受付時点では通信猶予に 500ms 残し、そのあと判定公開時刻を過ぎたことにする
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
+        const pending = room.answer(pidOf(state, "おくれない"), qid, 2);
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 1000 WHERE key = 'step_started_at'");
+        await room.adminStats();
+        const beforeRows = state.storage.sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "こたえない"))
+          .one().n;
+        const before = await room.getState(pidOf(state, "こたえない"));
+        release();
+        const answerResult = await pending;
+        const after = await room.getState(pidOf(state, "こたえない"));
+        const correct = state.storage.sql
+          .exec<{ correct: number }>("SELECT correct FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "おくれない"))
+          .one().correct;
+        return { beforeRows, before, answerResult, after, correct };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.beforeRows).toBe(0);
+    expect(res.before.phase).toBe("question");
+    expect(res.before.lastResult).toBeNull();
+    expect(res.answerResult.ok).toBe(true);
+    expect(res.correct).toBe(1);
+    expect(res.after.phase).toBe("feedback");
+    expect(res.after.lastResult?.timedOut).toBe(true);
+  });
 
   test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {
     await setStatus("open");

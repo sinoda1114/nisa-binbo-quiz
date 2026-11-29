@@ -215,6 +215,8 @@ export class EventRoom extends DurableObject<Env> {
       return await execution;
     } finally {
       this.pendingAnswers.delete(execution);
+      // 受付済みの回答が全部終わるまでは同期進行を止める。ここで空になったときだけ、止めていた進行を再開する
+      if (this.pendingAnswers.size === 0) this.ensureSyncProgress(this.expiryNow(Date.now()));
     }
   }
 
@@ -354,6 +356,9 @@ export class EventRoom extends DurableObject<Env> {
   private ensureSyncProgress(now: number): void {
     let sync = this.store.syncProgress();
     if (!sync) return;
+    // 締切前に受け付けた回答が並びの計算を待っている間は、時間切れの確定と判定の公開を待つ。
+    // 先に時間切れを公開すると、その回答の確定後に表示済みの正誤や順位が変わってしまう
+    if (this.pendingAnswers.size > 0) return;
     let { step, startedAt } = sync;
     let changed = false;
     for (let guard = 0; guard < 100; guard++) {
@@ -443,7 +448,7 @@ export class EventRoom extends DurableObject<Env> {
     if (step.kind === "done") return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     const answered = this.store.answer(row.pid, qIndex);
-    if (sync && now >= feedbackStartsAt(sync.startedAt)) {
+    if (sync && now >= feedbackStartsAt(sync.startedAt) && this.pendingAnswers.size === 0) {
       const result = answered ?? timeoutAnswer(questionAt(qIndex).id);
       return { ...base, phase: "feedback", lastResult: resultView(qIndex, result) };
     }
