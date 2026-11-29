@@ -42,6 +42,10 @@ export class EventRoom extends DurableObject<Env> {
   private readonly pendingAnswers = new Set<Promise<unknown>>();
   /** 結果発表への切り替えを始めたか。true の間に届いた回答は、発表後の回答として記録しない */
   private revealClosing = false;
+  /** 結果発表への切り替えを始めた時刻。待ち時間の間に締切をまたいでも、この時刻で時間切れを判定する */
+  private revealClosingAt: number | null = null;
+  /** リセットのたびに進める世代。リセット前に始まった結果発表を新しいイベントに適用しない */
+  private generation = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -134,12 +138,12 @@ export class EventRoom extends DurableObject<Env> {
       // 並びの計算を待つ間に結果発表へ切り替わっても、受付時点では発表前だった回答は残す。
       // 結果発表は pendingAnswers が空になるまで待つので、公開済みの最終順位があとから変わらない
       if (statusAtReceive !== "revealed") {
-        // 並びの計算を待つ間に「次へ」が割り込んだ場合は、今の問題の回答として扱わない
-        const stillCurrent = questionIndexOf(stepAt(row.cursor)) === qIndex && row.deliveredAt !== null;
-        if (!stored && (!wasCurrent || !stillCurrent)) return { ok: false, error: "not-current" };
-        // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答を残す。
+        // 受付時点で今の問題だった回答は、並びの計算を待つ間に「次へ」や時間切れの確定が割り込んでも記録する。
+        // 次へ進んだ後に届いた回答は、受付時点の wasCurrent が false なのでここに入らない
+        if (!stored && !wasCurrent) return { ok: false, error: "not-current" };
+        // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答で上書きする。
         // すでに確定した時間切れに対して受付時刻も締切を過ぎている再送は、judgeAnswer が時間切れのまま返す
-        if (wasCurrent && stillCurrent && (!stored || stored.timedOut)) {
+        if (wasCurrent && (!stored || stored.timedOut)) {
           const q = questionAt(qIndex);
           const judged = judgeAnswer({
             qid,
@@ -214,17 +218,20 @@ export class EventRoom extends DurableObject<Env> {
     if (next === "revealed") {
       // 発表前に受け付けた回答が残っている間は公開を待つ。待っている間に届いた回答は revealClosing で発表後として扱う
       this.revealClosing = true;
+      this.revealClosingAt = Date.now();
+      const generationAtStart = this.generation;
       try {
         while (this.pendingAnswers.size > 0) await Promise.allSettled([...this.pendingAnswers]);
         // 待っている間にリセットや状態変更が割り込むことがある。許可されない遷移を上書きしないよう確かめ直す
         const currentNow = this.store.status();
         if (currentNow === "revealed") return { ok: true, status: currentNow };
-        if (!TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
-        // 結果発表の時点で締切を過ぎた問題を全員ぶん確定する（最終順位と正答率が、誰が画面を開いたかで変わらないように）
-        this.settleExpired(Date.now());
+        if (generationAtStart !== this.generation || !TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
+        // 結果発表の受付を止めた時点で締切を判定する。待ち時間に猶予をまたいでも時間切れを増やさない
+        this.settleExpired(this.revealClosingAt);
         this.store.setStatus(next);
       } finally {
         this.revealClosing = false;
+        this.revealClosingAt = null;
       }
     } else {
       this.store.setStatus(next);
@@ -247,6 +254,7 @@ export class EventRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.store.ensureSchema();
     this.orderCache.clear();
+    this.generation += 1;
   }
 
   /** 現在の問題を配信済みにし、締切を過ぎていれば時間切れを記録する（仕様書 §3）。結果発表後は何も書かない */
@@ -257,10 +265,15 @@ export class EventRoom extends DurableObject<Env> {
     if (qIndex === null || this.store.answer(pid, qIndex) !== null) return row;
     if (row.deliveredAt === null) {
       this.store.markDelivered(pid, now);
-    } else if (isExpired(row.deliveredAt, now)) {
+    } else if (isExpired(row.deliveredAt, this.expiryNow(now))) {
       this.store.recordAnswer(pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
     }
     return this.store.participant(pid);
+  }
+
+  /** 時間切れ判定に使う時刻。結果発表の待ち時間は、受付を止めた時刻に固定する */
+  private expiryNow(now: number): number {
+    return this.revealClosingAt === null ? now : Math.min(now, this.revealClosingAt);
   }
 
   /** 出題済みで締切（猶予を含む）を過ぎた問題を、全員ぶん時間切れとして記録する。結果発表後は記録を増やさない */
@@ -268,7 +281,7 @@ export class EventRoom extends DurableObject<Env> {
     if (this.store.status() === "revealed") return;
     for (const p of this.store.allParticipants()) {
       const qIndex = questionIndexOf(stepAt(p.cursor));
-      if (qIndex === null || p.deliveredAt === null || !isExpired(p.deliveredAt, now)) continue;
+      if (qIndex === null || p.deliveredAt === null || !isExpired(p.deliveredAt, this.expiryNow(now))) continue;
       if (this.store.answer(p.pid, qIndex) === null) {
         this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
       }

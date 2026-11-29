@@ -9,7 +9,8 @@ const ALL_RIGHT = Array(10).fill(true);
 type RoomAnswer = { ok: true; value: AnswerResponse } | { ok: false; error: "no-participant" | "not-current" };
 type RoomInternals = {
   answer(pid: string, qid: string, displayIndex: number): Promise<RoomAnswer>;
-  setStatus(status: "revealed"): Promise<{ ok: true; status: string } | { ok: false }>;
+  setStatus(status: "open" | "revealed"): Promise<{ ok: true; status: string } | { ok: false }>;
+  next(pid: string, step: number): Promise<RoomAnswer | { ok: true; value: StateView }>;
   reset(): Promise<void>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
@@ -266,6 +267,55 @@ describe("参加", () => {
     expect(res.value.result?.timedOut).toBe(false);
   });
 
+
+  test("受付済み回答の処理中に次へ進んでも、受付済み回答で時間切れを上書きする", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("こうほ");
+    const afterPractice = await p.answerCurrent(true);
+    const s = await p.next(afterPractice.step);
+    expect(s.phase).toBe("question");
+    const qid = s.question?.qid ?? "";
+    const q = questions.find((x) => x.id === qid);
+    if (!q) throw new Error("unknown question");
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const pid = pidOf(state, "こうほ");
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async () => {
+        await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        // 受付済み回答が並びを待つ間に、別の状態取得が時間切れを確定して「次へ」が進む競合を再現する
+        const pending = room.answer(pid, qid, q.answerIndex);
+        state.storage.sql.exec(
+          "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, 0, ?, NULL, 0, 30000, 1, ?)",
+          pid,
+          qid,
+          Date.now(),
+        );
+        const row = state.storage.sql.exec<{ cursor: number }>("SELECT cursor FROM participants WHERE pid = ?", pid).toArray()[0];
+        if (!row) throw new Error("participant not found");
+        const nextResult = room.next(pid, row.cursor);
+        release();
+        const answerResult = await pending;
+        await nextResult;
+        return answerResult;
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("answer failed");
+    expect(res.value.result?.correct).toBe(true);
+    expect(res.value.result?.timedOut).toBe(false);
+  });
+
   test("結果発表への切り替えと競合しても、発表前に届いた回答を記録する", async () => {
     await setStatus("open");
     const p = new Player();
@@ -332,6 +382,48 @@ describe("参加", () => {
     expect(res.lateResult).toEqual({ ok: false, error: "not-current" });
   });
 
+
+  test("結果発表の待ち時間に猶予が切れても、受付停止時点では未回答の人を時間切れにしない", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("まえぎり");
+    await b.join("まだこたえない");
+    const s1 = await a.next((await a.answerCurrent(true)).step);
+    const s2 = await b.next((await b.answerCurrent(true)).step);
+    expect(s1.phase).toBe("question");
+    expect(s2.phase).toBe("question");
+    const qid = s1.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async () => {
+        await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        // 受付停止時点では猶予に 500ms 残す。発表待ちを 700ms 取ると、完了時点では締切を過ぎる
+        state.storage.sql.exec("UPDATE participants SET delivered_at = ?", Date.now() - 32_500);
+        const pending = room.answer(pidOf(state, "まえぎり"), qid, 0);
+        const revealing = room.setStatus("revealed");
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        release();
+        await pending;
+        await revealing;
+        const rows = state.storage.sql
+          .exec<{ timed_out: number }>("SELECT timed_out FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "まだこたえない"))
+          .toArray();
+        return rows;
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res).toHaveLength(0);
+  });
+
   test("結果発表の待ち時間にリセットされても、waiting から revealed に上書きしない", async () => {
     await setStatus("open");
     const p = new Player();
@@ -354,6 +446,7 @@ describe("参加", () => {
         const pending = room.answer(pidOf(state, "りせっと"), qid, 0);
         const revealing = room.setStatus("revealed");
         await room.reset();
+        await room.setStatus("open");
         release();
         await pending;
         const revealResult = await revealing;
@@ -364,7 +457,7 @@ describe("参加", () => {
       }
     });
     expect(res.revealResult.ok).toBe(false);
-    expect(res.status).toBe("waiting");
+    expect(res.status).toBe("open");
   });
 
   test("練習中に使用中の名前へ直そうとしても、元の参加者は消えず 409", async () => {
