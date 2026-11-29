@@ -143,12 +143,16 @@ export class EventRoom extends DurableObject<Env> {
   /** 本番の同期クイズを始める。受付は同時に閉じ、全員を同じ第 1 問へ揃える */
   async start(): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
     if (this.revealClosing) return { ok: false };
-    if (this.store.syncProgress()) {
+    const existingSync = this.store.syncProgress();
+    if (existingSync) {
       const current = this.store.status();
-      return current === "revealed" ? { ok: false } : { ok: true, status: current };
+      if (current === "revealed" || stepAt(existingSync.step).kind === "done") return { ok: false };
+      return { ok: true, status: current };
     }
     const status = this.store.status();
     if (status !== "open" && status !== "closed") return { ok: false };
+    // 誤って参加登録より先に開始すると、受付へ戻せず誰も参加できない部屋になる
+    if (this.store.participantCount() === 0) return { ok: false };
     // 旧・個別進行の本番回答が残る部屋を同期開始すると、古い正誤と回答時間が新しい回に混ざる。
     // リハーサルや旧版のデータは reset で明示的に消してから始める
     if (
@@ -340,6 +344,11 @@ export class EventRoom extends DurableObject<Env> {
         if (currentNow === "revealed") return { ok: true, status: currentNow };
         if (generationAtStart !== this.generation || !TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
         this.settleExpiredPractice(closingAt);
+        const sync = this.store.syncProgress();
+        const currentStep = sync ? stepAt(sync.step) : null;
+        const qIndex = currentStep ? questionIndexOf(currentStep) : null;
+        // 第10問の受付が終わったあとの発表では、全問分の採点が確定している。完走の段へ進む前でも完走として記録する
+        if (sync && qIndex === TOTAL_QUESTIONS - 1 && closingAt >= feedbackStartsAt(sync.startedAt)) this.store.finishAll(closingAt);
         this.store.setStatus(next);
       } finally {
         // リセット後の新しいイベントでは、reset が受付停止をすでに解いている。古い発表処理が新しい状態を消さないようにする

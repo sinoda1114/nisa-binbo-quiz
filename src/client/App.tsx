@@ -98,8 +98,13 @@ export function App() {
       }
       void refresh();
     }, 1500);
+    // 開始の合図を1.5秒待たずに拾い、同時開始の公平さを保つ。要求数を抑えるため開始待ちだけの追加取得は500msにとどめる
+    const waitingTimer = setInterval(() => {
+      if (state()?.phase === "waiting-start") void refresh();
+    }, 500);
     onCleanup(() => {
       clearInterval(timer);
+      clearInterval(waitingTimer);
       if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
     });
   });
