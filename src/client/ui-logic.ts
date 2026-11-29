@@ -3,13 +3,16 @@ import type { ApiErrorCode, QuestionOutcome } from "../shared/types";
 /** 会場 QR の URL フラグメント（#c=...）から参加コードを取り出す。フラグメントはサーバーへ送られない */
 export function joinCodeFromHash(hash: string): string {
   if (!hash.startsWith("#")) return "";
-  const raw = hash.slice(1);
-  if (!raw.startsWith("c=")) return "";
-  try {
-    return decodeURIComponent(raw.slice(2));
-  } catch {
-    return raw.slice(2);
+  for (const part of hash.slice(1).split("&")) {
+    if (!part.startsWith("c=")) continue;
+    const raw = part.slice(2);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
   }
+  return "";
 }
 
 /** 残りミリ秒を画面用に秒へ直す。29.1 秒は「あと 30 秒」と見せ、0 未満にはしない */
@@ -43,5 +46,7 @@ export function outcomeLabel(outcome: QuestionOutcome): { mark: string; label: s
       return { mark: "−", label: "時間切れ" };
     case "unanswered":
       return { mark: "−", label: "未回答" };
+    default:
+      return { mark: "?", label: "不明" };
   }
 }

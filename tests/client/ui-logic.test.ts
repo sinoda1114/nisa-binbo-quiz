@@ -6,11 +6,14 @@ describe("joinCodeFromHash", () => {
     expect(joinCodeFromHash("#c=abc123")).toBe("abc123");
     expect(joinCodeFromHash("#c=abc%20123")).toBe("abc 123");
     expect(joinCodeFromHash("#c=a+b")).toBe("a+b");
+    expect(joinCodeFromHash("#c=abc123&v=2")).toBe("abc123");
+    expect(joinCodeFromHash("#v=2&c=abc123")).toBe("abc123");
   });
 
   it("参加コードがなければ空文字を返す", () => {
     expect(joinCodeFromHash("")).toBe("");
     expect(joinCodeFromHash("#other=abc")).toBe("");
+    expect(joinCodeFromHash("#x=1#c=abc")).toBe("");
   });
 });
 
@@ -38,5 +41,6 @@ describe("outcomeLabel", () => {
     expect(outcomeLabel("wrong")).toEqual({ mark: "×", label: "不正解" });
     expect(outcomeLabel("timeout")).toEqual({ mark: "−", label: "時間切れ" });
     expect(outcomeLabel("unanswered")).toEqual({ mark: "−", label: "未回答" });
+    expect(outcomeLabel("future-kind" as never)).toEqual({ mark: "?", label: "不明" });
   });
 });

@@ -19,8 +19,9 @@ export function App() {
     const started = revision;
     try {
       const nextState = await api.getState();
-      if (started === revision && (!terminalReveal || nextState.eventStatus === "revealed")) {
-        terminalReveal ||= nextState.eventStatus === "revealed";
+      const resetAfterReveal = terminalReveal && nextState.eventStatus !== "revealed" && nextState.nickname === null;
+      if (started === revision && (!terminalReveal || nextState.eventStatus === "revealed" || resetAfterReveal)) {
+        terminalReveal = nextState.eventStatus === "revealed";
         setState(nextState);
       }
       setBootError(false);
@@ -52,13 +53,7 @@ export function App() {
         const now = Date.now();
         if (now - lastResultCheck >= 15000) {
           lastResultCheck = now;
-          void api.getState().then((nextState) => {
-            if (nextState.eventStatus !== "revealed" && nextState.nickname === null) {
-              terminalReveal = false;
-              revision += 1;
-              setState(nextState);
-            }
-          }).catch(() => undefined);
+          void refresh();
         }
         return;
       }
@@ -122,14 +117,39 @@ export function App() {
   );
 }
 
+const JOIN_CODE_STORAGE_KEY = "nisa-binbo-quiz.join-code";
+
+function readStoredJoinCode(): string {
+  try {
+    return window.sessionStorage.getItem(JOIN_CODE_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberJoinCode(code: string): void {
+  if (!code) return;
+  try {
+    window.sessionStorage.setItem(JOIN_CODE_STORAGE_KEY, code);
+  } catch {
+    // 記憶できなくても、今回の参加だけは進められる
+  }
+}
+
 function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void }) {
   const [nickname, setNickname] = createSignal("");
   const [rejoin, setRejoin] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const [code, setCode] = createSignal(joinCodeFromHash(window.location.hash));
+  const [code, setCode] = createSignal(joinCodeFromHash(window.location.hash) || readStoredJoinCode());
   onMount(() => {
-    const update = () => setCode(joinCodeFromHash(window.location.hash));
+    const update = () => {
+      const fromHash = joinCodeFromHash(window.location.hash);
+      if (fromHash) {
+        rememberJoinCode(fromHash);
+        setCode(fromHash);
+      }
+    };
     window.addEventListener("hashchange", update);
     onCleanup(() => window.removeEventListener("hashchange", update));
   });
@@ -144,6 +164,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     const asRejoin = rejoin();
     try {
       const res = await api.join(nickname().trim(), code(), asRejoin);
+      rememberJoinCode(code());
       window.history.replaceState(null, "", window.location.pathname);
       props.onJoined(res.state);
     } catch (err) {
@@ -220,16 +241,26 @@ function QuestionScreen(props: {
   const isPractice = () => props.state.phase === "practice";
   const question = () => props.state.question;
   let lastQid: string | null = null;
+  let headingRef!: HTMLHeadingElement;
+
+  onMount(() => {
+    const reloadWhenVisible = () => {
+      if (document.visibilityState === "visible") void props.refresh();
+    };
+    document.addEventListener("visibilitychange", reloadWhenVisible);
+    onCleanup(() => document.removeEventListener("visibilitychange", reloadWhenVisible));
+  });
 
   createEffect(() => {
     const q = question();
     if (!q) return;
-    setSelected(null);
-    setBusy(false);
-    setError("");
     if (q.qid !== lastQid) {
       lastQid = q.qid;
+      setSelected(null);
+      setBusy(false);
+      setError("");
       window.scrollTo(0, 0);
+      headingRef?.focus();
     }
     setLeftMs(q.remainingMs);
     const startedAt = performance.now();
@@ -284,7 +315,7 @@ function QuestionScreen(props: {
       <Show when={isPractice()}>
         <p class="practice-stamp">練習です</p>
       </Show>
-      <h1 class="question-text">{question()?.text}</h1>
+      <h1 class="question-text" tabindex="-1" ref={headingRef}>{question()?.text}</h1>
       <div class="choices" aria-label="回答の選択肢">
         <For each={question()?.choices ?? []}>
           {(choice, index) => (
@@ -319,6 +350,8 @@ function FeedbackScreen(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const result = () => props.state.lastResult;
+  let stampRef!: HTMLDivElement;
+  onMount(() => stampRef?.focus());
 
   async function advance() {
     if (busy()) return;
@@ -337,7 +370,7 @@ function FeedbackScreen(props: {
   return (
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
-      <div class="stamp" classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
+      <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
       </div>
       <Show when={result()?.chosenText}>
@@ -388,6 +421,8 @@ function RankingScreen(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  let headingRef!: HTMLHeadingElement;
+  onMount(() => headingRef?.focus());
   async function advance() {
     if (busy()) return;
     setBusy(true);
@@ -404,7 +439,7 @@ function RankingScreen(props: {
   return (
     <section class="sheet">
       <p class="kicker">途中経過</p>
-      <h1 class="headline">{props.state.ranking?.checkpoint} 問目までの順位</h1>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>{props.state.ranking?.checkpoint} 問目までの順位</h1>
       <Show when={props.state.ranking?.summary}>
         {(summary) => <RankingList summary={summary()} />}
       </Show>
@@ -438,10 +473,12 @@ function AnswerOutcomes(props: { state: StateView }) {
 }
 
 function FinishedScreen(props: { state: StateView }) {
+  let headingRef!: HTMLHeadingElement;
+  onMount(() => headingRef?.focus());
   return (
     <section class="sheet">
       <p class="kicker">完走</p>
-      <h1 class="headline">お疲れさまでした</h1>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>お疲れさまでした</h1>
       <div class="score-card">
         <span class="score-label">得点</span>
         <strong>{props.state.summary?.score ?? 0}点</strong>
@@ -463,10 +500,12 @@ function FinishedScreen(props: { state: StateView }) {
 }
 
 function ResultScreen(props: { state: StateView }) {
+  let headingRef!: HTMLHeadingElement;
+  onMount(() => headingRef?.focus());
   return (
     <section class="sheet">
       <p class="kicker">最終結果</p>
-      <h1 class="headline">結果発表</h1>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>結果発表</h1>
       <div class="score-card final">
         <span class="score-label">あなたの得点</span>
         <strong>{props.state.summary?.score ?? 0}点</strong>
