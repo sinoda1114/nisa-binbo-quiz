@@ -5,7 +5,7 @@ import { CHOICES_COUNT, QUESTION_ID_PATTERN } from "./questions";
 /** 参加コードの長さの上限。JOIN_CODE はこれ以内（32〜256 文字）で設定する */
 export const JOIN_CODE_MAX = 256;
 
-export const joinBody = z.object({ nickname: z.string().max(512), code: z.string().max(JOIN_CODE_MAX) });
+export const joinBody = z.object({ nickname: z.string().max(512), code: z.string().max(JOIN_CODE_MAX), rejoin: z.boolean().optional() });
 
 export const answerBody = z.object({
   qid: z.string().regex(QUESTION_ID_PATTERN),

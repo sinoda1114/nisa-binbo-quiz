@@ -28,8 +28,8 @@ export class Player {
     return this.request(path, { method: "POST", body: JSON.stringify(body) });
   }
 
-  async join(nickname: string, code = JOIN_CODE) {
-    return this.post("/api/join", { nickname, code });
+  async join(nickname: string, code = JOIN_CODE, rejoin = false) {
+    return this.post("/api/join", { nickname, code, ...(rejoin ? { rejoin: true } : {}) });
   }
 
   async state(): Promise<StateView> {

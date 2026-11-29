@@ -51,12 +51,24 @@ describe("参加", () => {
     await first.join("Taro");
     await first.play([true, true]);
     const again = new Player();
-    const res = await again.join("ＴＡＲＯ");
+    const res = await again.join("ＴＡＲＯ", JOIN_CODE, true);
     expect(res.status).toBe(200);
     expect(((await res.json()) as { rejoined: boolean }).rejoined).toBe(true);
     const s = await again.state();
     expect(s.nickname).toBe("Taro");
     expect(s.questionNumber).toBe(3);
+  });
+
+  test("未完走の人と名前が重なっただけでは再入場せず、再入場を明示したときだけ同じ参加者になる", async () => {
+    await setStatus("open");
+    const first = new Player();
+    await first.join("かぶり");
+    const accidental = await new Player().join("かぶり");
+    expect(accidental.status).toBe(409);
+    expect(await accidental.json()).toEqual({ error: "name-taken" });
+    const intentional = await new Player().join("かぶり", JOIN_CODE, true);
+    expect(intentional.status).toBe(200);
+    expect(((await intentional.json()) as { rejoined: boolean }).rejoined).toBe(true);
   });
 
   test("完走した人の名前は使用中（409）", async () => {
@@ -77,7 +89,7 @@ describe("参加", () => {
     await setStatus("closed");
     expect((await new Player().join("さぶろう")).status).toBe(409);
     expect((await p.state()).phase).toBe("practice");
-    expect((await new Player().join("じろう")).status).toBe(200);
+    expect((await new Player().join("じろう", JOIN_CODE, true)).status).toBe(200);
   });
 
   test("Cookie を持ったまま別の名前で参加すると、その名前で参加の判定をし直す", async () => {
@@ -137,7 +149,7 @@ describe("参加", () => {
     const victim = new Player();
     await victim.join("ひ被害");
     const attacker = new Player();
-    expect((await attacker.join("ひ被害")).status).toBe(200);
+    expect((await attacker.join("ひ被害", JOIN_CODE, true)).status).toBe(200);
     const res = await attacker.join("ひ加害");
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already-joined" });

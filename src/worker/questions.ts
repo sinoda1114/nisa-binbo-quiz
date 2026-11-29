@@ -18,18 +18,18 @@ export const CHOICES_COUNT = 4;
 export const QUESTION_ID_PATTERN = /^(?:practice\d|q\d{1,2})$/;
 
 /** 問題データの形が前提と違えば、読み込んだ時点で止める（出題中に壊れるより早く気づくため） */
-function checked(qs: readonly Question[]): readonly Question[] {
+export function validateQuestions(qs: readonly Question[]): readonly Question[] {
   for (const q of qs) {
     if (!QUESTION_ID_PATTERN.test(q.id)) throw new Error(`question id ${q.id} does not match ${QUESTION_ID_PATTERN}`);
-    if (q.choices.length !== CHOICES_COUNT || !(q.answerIndex >= 0 && q.answerIndex < CHOICES_COUNT)) {
+    if (q.choices.length !== CHOICES_COUNT || !Number.isInteger(q.answerIndex) || !(q.answerIndex >= 0 && q.answerIndex < CHOICES_COUNT)) {
       throw new Error(`question ${q.id} must have ${CHOICES_COUNT} choices and a valid answerIndex`);
     }
   }
   return qs;
 }
 
-export const PRACTICE: Question = checked(practiceData)[0];
-export const QUESTIONS: readonly Question[] = checked(questionData);
+export const PRACTICE: Question = validateQuestions(practiceData)[0];
+export const QUESTIONS: readonly Question[] = validateQuestions(questionData);
 
 if (new Set([PRACTICE.id, ...QUESTIONS.map((q) => q.id)]).size !== QUESTIONS.length + 1) {
   throw new Error("question ids must be unique");

@@ -54,7 +54,7 @@ export class EventRoom extends DurableObject<Env> {
    * 違う名前のときは、持ち主がまだ練習の段にいれば（名前の打ち間違いの直しなど）同じ行の名前を直し、
    * 本番に入っていれば already-joined にする（問題を先に読んで制限時間を巻き戻したり、名前を変えて枠を使い切ったりしないように）。
    */
-  async join(nickname: string, nameKey: string, currentPid: string | null): Promise<JoinResult> {
+  async join(nickname: string, nameKey: string, currentPid: string | null, allowRejoin: boolean): Promise<JoinResult> {
     const now = Date.now();
     // 時間切れがまだ記録されていなくても、締切を過ぎた問題はここで確定する。
     // 確定前の行を「まだ答えていない」と誤って消し、別名で参加し直させない
@@ -75,6 +75,8 @@ export class EventRoom extends DurableObject<Env> {
     const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
     if (decision === "taken") return { ok: false, error: "name-taken" };
     if (existing && decision === "rejoin") {
+      // 偶然の同名と、Cookie を失った本人の再入場を分ける。画面で「戻る」を選んだときだけ同じ席に入れる
+      if (!allowRejoin) return { ok: false, error: "name-taken" };
       // 再入場は Cookie を失った人のための救済。有効な Cookie を持つ人が他人の名前を入れたときは、
       // その人の練習中の行を消して他人に乗り換えず、名前の衝突として拒否する
       if (owner) return { ok: false, error: "name-taken" };

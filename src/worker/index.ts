@@ -90,7 +90,7 @@ app.post("/join", async (c) => {
   if (!(await matchesSecret(body.code, c.env.JOIN_CODE, "JOIN_CODE"))) return fail(c, 403, "bad-code");
   const name = parseNickname(body.nickname);
   if (!name.ok) return c.json({ error: "invalid-name", reason: name.reason }, 400);
-  const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c));
+  const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c), body.rejoin === true);
   if (!result.ok) return fail(c, 409, result.error);
   await issueCookie(c, result.pid);
   return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid) });

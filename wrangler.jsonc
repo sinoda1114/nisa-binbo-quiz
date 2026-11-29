@@ -11,6 +11,7 @@
     "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventRoom"] }],
-  "observability": { "enabled": true }
-  // シークレット（wrangler secret put / .dev.vars）: COOKIE_SECRET, SHUFFLE_SECRET, ADMIN_TOKEN, JOIN_CODE（いずれも 32 文字以上）
+  "observability": { "enabled": true },
+  "secrets": { "required": ["COOKIE_SECRET", "SHUFFLE_SECRET", "ADMIN_TOKEN", "JOIN_CODE"] }
+  // シークレット（wrangler secret put / .dev.vars）: いずれも 32 文字以上。required の宣言により、未設定では deploy が失敗する
 }
