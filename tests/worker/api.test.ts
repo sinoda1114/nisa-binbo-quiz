@@ -277,8 +277,13 @@ describe("参加", () => {
       const room = instance as unknown as RoomInternals;
       const pid = pidOf(state, "はっぴょう");
       const pending = room.answer(pid, qid, 0);
-      await room.setStatus("revealed");
-      return pending;
+      const revealing = room.setStatus("revealed");
+      const row = state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'status'").toArray()[0];
+      // 発表前に受け付けた回答の保存が終わるまで、結果発表は公開されない
+      expect(row?.value).not.toBe("revealed");
+      const result = await pending;
+      await revealing;
+      return result;
     });
     expect(res.ok).toBe(true);
     if (!res.ok) throw new Error("answer failed");

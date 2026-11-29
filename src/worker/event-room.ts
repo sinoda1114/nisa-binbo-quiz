@@ -38,6 +38,10 @@ export class EventRoom extends DurableObject<Env> {
   private readonly store: RoomStore;
   /** 参加者・問題ごとの選択肢の並び。Durable Object が起き直しても、同じ種から同じ並びを計算できる */
   private readonly orderCache = new Map<string, number[]>();
+  /** 発表前に受け付け、並びの計算や描画を待っている回答。結果発表はこれらが終わるまで公開を待つ */
+  private readonly pendingAnswers = new Set<Promise<unknown>>();
+  /** 結果発表への切り替えを始めたか。true の間に届いた回答は、発表後の回答として記録しない */
+  private revealClosing = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -111,45 +115,56 @@ export class EventRoom extends DurableObject<Env> {
     const receivedAt = Date.now();
     const qIndex = qIndexOfId(qid);
     if (qIndex === null) return { ok: false, error: "not-current" };
-    // 並びの計算は非同期なので、状態を読む前に済ませる（以降は同期で読み書きし、途中に他のリクエストを挟まない）
     // 配信済みかは、並びの計算（非同期）を待つ前に確かめる。時刻の大小ではなく、
     // このリクエストの同期な処理に入った時点で配信済みだったかで決める（同じミリ秒なら拒否しない）
     const before = this.store.participant(pid);
     if (!before) return { ok: false, error: "no-participant" };
-    const statusAtReceive = this.store.status();
+    // 結果発表への切り替えが始まっていれば、ステータスがまだ変わる前でも発表後の回答として扱う
+    const statusAtReceive = this.revealClosing ? "revealed" : this.store.status();
     const wasCurrent = questionIndexOf(stepAt(before.cursor)) === qIndex && before.deliveredAt !== null;
-    const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
-    const now = Date.now();
-    const status = this.store.status();
-    const row = this.store.participant(pid);
-    if (!row) return { ok: false, error: "no-participant" };
-    // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
-    const stored = this.store.answer(pid, qIndex);
-    // 並びの計算を待つ間に結果発表へ切り替わっても、受付時点では発表前だった回答は残す
-    if (statusAtReceive !== "revealed") {
-      // 並びの計算を待つ間に「次へ」が割り込んだ場合は、今の問題の回答として扱わない
-      const stillCurrent = questionIndexOf(stepAt(row.cursor)) === qIndex && row.deliveredAt !== null;
-      if (!stored && (!wasCurrent || !stillCurrent)) return { ok: false, error: "not-current" };
-      // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答を残す。
-      // すでに確定した時間切れに対して受付時刻も締切を過ぎている再送は、judgeAnswer が時間切れのまま返す
-      if (wasCurrent && stillCurrent && (!stored || stored.timedOut)) {
-        const q = questionAt(qIndex);
-        const judged = judgeAnswer({
-          qid,
-          deliveredAt: row.deliveredAt as number,
-          receivedAt,
-          choiceIndex: order[displayIndex],
-          answerIndex: q.answerIndex,
-        });
-        this.store.recordAnswer(pid, qIndex, judged, now);
+    const execution = (async (): Promise<RoomResult<AnswerResponse>> => {
+      const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
+      const now = Date.now();
+      const status = this.store.status();
+      const row = this.store.participant(pid);
+      if (!row) return { ok: false, error: "no-participant" };
+      // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
+      const stored = this.store.answer(pid, qIndex);
+      // 並びの計算を待つ間に結果発表へ切り替わっても、受付時点では発表前だった回答は残す。
+      // 結果発表は pendingAnswers が空になるまで待つので、公開済みの最終順位があとから変わらない
+      if (statusAtReceive !== "revealed") {
+        // 並びの計算を待つ間に「次へ」が割り込んだ場合は、今の問題の回答として扱わない
+        const stillCurrent = questionIndexOf(stepAt(row.cursor)) === qIndex && row.deliveredAt !== null;
+        if (!stored && (!wasCurrent || !stillCurrent)) return { ok: false, error: "not-current" };
+        // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答を残す。
+        // すでに確定した時間切れに対して受付時刻も締切を過ぎている再送は、judgeAnswer が時間切れのまま返す
+        if (wasCurrent && stillCurrent && (!stored || stored.timedOut)) {
+          const q = questionAt(qIndex);
+          const judged = judgeAnswer({
+            qid,
+            deliveredAt: row.deliveredAt as number,
+            receivedAt,
+            choiceIndex: order[displayIndex],
+            answerIndex: q.answerIndex,
+          });
+          this.store.recordAnswer(pid, qIndex, judged, now);
+        }
       }
+      const recorded = this.store.answer(pid, qIndex);
+      const current = this.progress(pid, now, status) ?? row;
+      return {
+        ok: true,
+        value: { result: recorded ? resultView(qIndex, recorded) : null, state: await this.render(current, status, now) },
+      };
+    })();
+    // 発表前の回答だけを追跡する。発表後の回答は記録しないので、結果発表を待たせる必要はない
+    if (statusAtReceive === "revealed") return execution;
+    this.pendingAnswers.add(execution);
+    try {
+      return await execution;
+    } finally {
+      this.pendingAnswers.delete(execution);
     }
-    const recorded = this.store.answer(pid, qIndex);
-    const current = this.progress(pid, now, status) ?? row;
-    return {
-      ok: true,
-      value: { result: recorded ? resultView(qIndex, recorded) : null, state: await this.render(current, status, now) },
-    };
   }
 
   /** 判定やランキングを読み終えて次へ進む。step が今の段と違えば何もしない（二重送信で 2 段進まない） */
@@ -195,9 +210,20 @@ export class EventRoom extends DurableObject<Env> {
     const current = this.store.status();
     if (current === next) return { ok: true, status: current };
     if (!TRANSITIONS[current].includes(next)) return { ok: false };
-    // 結果発表の時点で締切を過ぎた問題を全員ぶん確定する（最終順位と正答率が、誰が画面を開いたかで変わらないように）
-    if (next === "revealed") this.settleExpired(Date.now());
-    this.store.setStatus(next);
+    if (next === "revealed") {
+      // 発表前に受け付けた回答が残っている間は公開を待つ。待っている間に届いた回答は revealClosing で発表後として扱う
+      this.revealClosing = true;
+      try {
+        while (this.pendingAnswers.size > 0) await Promise.allSettled([...this.pendingAnswers]);
+        // 結果発表の時点で締切を過ぎた問題を全員ぶん確定する（最終順位と正答率が、誰が画面を開いたかで変わらないように）
+        this.settleExpired(Date.now());
+        this.store.setStatus(next);
+      } finally {
+        this.revealClosing = false;
+      }
+    } else {
+      this.store.setStatus(next);
+    }
     return { ok: true, status: next };
   }
 
