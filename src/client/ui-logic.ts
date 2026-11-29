@@ -1,4 +1,4 @@
-import type { ApiErrorCode, QuestionOutcome } from "../shared/types";
+import type { ApiErrorCode, QuestionOutcome, StateView } from "../shared/types";
 
 /** 会場 QR の URL フラグメント（#c=...）から参加コードを取り出す。フラグメントはサーバーへ送られない */
 export function joinCodeFromHash(hash: string): string {
@@ -13,6 +13,29 @@ export function joinCodeFromHash(hash: string): string {
     }
   }
   return "";
+}
+
+
+export type StateSource = "poll" | "join" | "action";
+
+/** 状態応答を画面に採用するか。定期取得と参加応答は現在のサーバー状態なので採用し、出題・次への操作応答だけ古い巻き戻しを拒否する */
+export function stateAcceptance(
+  current: StateView | null,
+  next: StateView,
+  terminalReveal: boolean,
+  source: StateSource,
+): { accept: boolean; terminalReveal: boolean } {
+  let accept = true;
+  if (source === "action") {
+    if (terminalReveal && next.eventStatus !== "revealed") {
+      accept = false;
+    } else if (current && next.eventStatus !== "revealed" && next.step < current.step) {
+      accept = false;
+    } else if (current?.phase === "feedback" && (next.phase === "question" || next.phase === "practice") && next.step === current.step) {
+      accept = false;
+    }
+  }
+  return { accept, terminalReveal: accept ? next.eventStatus === "revealed" : terminalReveal };
 }
 
 /** 残りミリ秒を画面用に秒へ直す。29.1 秒は「あと 30 秒」と見せ、0 未満にはしない */

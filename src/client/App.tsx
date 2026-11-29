@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
-import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft } from "./ui-logic";
+import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -13,18 +13,18 @@ export function App() {
   let terminalReveal = false;
   let lastResultCheck = 0;
 
-  function acceptState(nextState: StateView) {
-    const current = state();
-    const becameAnonymous = current?.nickname !== null && nextState.nickname === null;
-    const resetAfterReveal = terminalReveal && nextState.eventStatus !== "revealed";
-    if (!becameAnonymous && !resetAfterReveal) {
-      if (current && nextState.eventStatus !== "revealed" && nextState.step < current.step) return;
-      if (current?.phase === "feedback" && (nextState.phase === "question" || nextState.phase === "practice") && nextState.step === current.step) return;
-    }
-    terminalReveal = nextState.eventStatus === "revealed";
+  function acceptState(nextState: StateView, source: StateSource) {
+    const decision = stateAcceptance(state(), nextState, terminalReveal, source);
+    if (!decision.accept) return;
+    terminalReveal = decision.terminalReveal;
     revision += 1;
     setState(nextState);
     setBootError(false);
+  }
+
+  function beginAction() {
+    // 操作を始めた時点より前に作られた定期取得の応答を捨てる
+    revision += 1;
   }
 
   async function refresh() {
@@ -33,7 +33,7 @@ export function App() {
     const started = revision;
     try {
       const nextState = await api.getState();
-      if (started === revision) acceptState(nextState);
+      if (started === revision) acceptState(nextState, "poll");
       setBootError(false);
     } catch {
       setBootError(true);
@@ -42,8 +42,12 @@ export function App() {
     }
   }
 
-  function receive(nextState: StateView) {
-    acceptState(nextState);
+  function receiveJoin(nextState: StateView) {
+    acceptState(nextState, "join");
+  }
+
+  function receiveAction(nextState: StateView) {
+    acceptState(nextState, "action");
   }
 
   onMount(() => {
@@ -89,16 +93,16 @@ export function App() {
         {(s) => (
           <Switch>
             <Match when={s().phase === "lobby" || s().phase === "closed"}>
-              <JoinScreen state={s()} onJoined={receive} />
+              <JoinScreen state={s()} onJoined={receiveJoin} beginAction={beginAction} />
             </Match>
             <Match when={s().phase === "practice" || s().phase === "question"}>
-              <QuestionScreen state={s()} onAnswered={receive} refresh={refresh} />
+              <QuestionScreen state={s()} onAnswered={receiveAction} refresh={refresh} beginAction={beginAction} />
             </Match>
             <Match when={s().phase === "feedback"}>
-              <FeedbackScreen state={s()} onNext={receive} refresh={refresh} />
+              <FeedbackScreen state={s()} onNext={receiveAction} refresh={refresh} beginAction={beginAction} />
             </Match>
             <Match when={s().phase === "ranking"}>
-              <RankingScreen state={s()} onNext={receive} refresh={refresh} />
+              <RankingScreen state={s()} onNext={receiveAction} refresh={refresh} beginAction={beginAction} />
             </Match>
             <Match when={s().phase === "waiting-reveal"}>
               <FinishedScreen state={s()} />
@@ -132,7 +136,7 @@ function rememberJoinCode(code: string): void {
   }
 }
 
-function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void }) {
+function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void; beginAction: () => void }) {
   const [nickname, setNickname] = createSignal("");
   const [rejoin, setRejoin] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -161,6 +165,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     setBusy(true);
     setError("");
     const asRejoin = rejoin();
+    props.beginAction();
     try {
       const res = await api.join(nickname().trim(), code(), asRejoin);
       rememberJoinCode(code());
@@ -232,6 +237,7 @@ function QuestionScreen(props: {
   state: StateView;
   onAnswered: (state: StateView) => void;
   refresh: () => Promise<void>;
+  beginAction: () => void;
 }) {
   const [leftMs, setLeftMs] = createSignal(props.state.question?.remainingMs ?? 0);
   const [selected, setSelected] = createSignal<number | null>(null);
@@ -240,6 +246,7 @@ function QuestionScreen(props: {
   const isPractice = () => props.state.phase === "practice";
   const question = () => props.state.question;
   let lastQid: string | null = null;
+  let deadlineAt = 0;
   let headingRef!: HTMLHeadingElement;
 
   onMount(() => {
@@ -253,6 +260,7 @@ function QuestionScreen(props: {
   createEffect(() => {
     const q = question();
     if (!q) return;
+    const previousQid = lastQid;
     if (q.qid !== lastQid) {
       lastQid = q.qid;
       setSelected(null);
@@ -261,23 +269,13 @@ function QuestionScreen(props: {
       window.scrollTo(0, 0);
       headingRef?.focus();
     }
-    setLeftMs(q.remainingMs);
-    const startedAt = performance.now();
-    let asked = false;
-    let retry: ReturnType<typeof setInterval> | undefined;
+    const now = performance.now();
+    deadlineAt = q.qid !== previousQid ? now + q.remainingMs : Math.min(deadlineAt, now + q.remainingMs);
     const interval = setInterval(() => {
-      const rest = Math.max(0, q.remainingMs - (performance.now() - startedAt));
-      setLeftMs(rest);
-      if (rest === 0 && !asked) {
-        asked = true;
-        // サーバーには通信遅れの 3 秒猶予がある。判定へ進むまで、通信が戻るのを待ち続ける
-        retry = setInterval(() => void props.refresh(), 3400);
-      }
+      setLeftMs(Math.max(0, deadlineAt - performance.now()));
     }, 100);
-    onCleanup(() => {
-      clearInterval(interval);
-      if (retry !== undefined) clearInterval(retry);
-    });
+    setLeftMs(Math.max(0, deadlineAt - now));
+    onCleanup(() => clearInterval(interval));
   });
 
   async function choose(index: number) {
@@ -285,6 +283,7 @@ function QuestionScreen(props: {
     if (!q || busy() || leftMs() === 0) return;
     setSelected(index);
     setBusy(true);
+    props.beginAction();
     setError("");
     try {
       const res = await api.answer(q.qid, index);
@@ -345,6 +344,7 @@ function FeedbackScreen(props: {
   state: StateView;
   onNext: (state: StateView) => void;
   refresh: () => Promise<void>;
+  beginAction: () => void;
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -356,6 +356,7 @@ function FeedbackScreen(props: {
     if (busy()) return;
     setBusy(true);
     setError("");
+    props.beginAction();
     try {
       props.onNext(await api.next(props.state.step));
     } catch {
@@ -417,6 +418,7 @@ function RankingScreen(props: {
   state: StateView;
   onNext: (state: StateView) => void;
   refresh: () => Promise<void>;
+  beginAction: () => void;
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -426,6 +428,7 @@ function RankingScreen(props: {
     if (busy()) return;
     setBusy(true);
     setError("");
+    props.beginAction();
     try {
       props.onNext(await api.next(props.state.step));
     } catch {

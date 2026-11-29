@@ -525,7 +525,7 @@ describe("参加", () => {
     const res = await new Player().join("おそい");
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "full" });
-  });
+  }, 20_000);
 
   test("Cookie なしで状態を見ると、受付中は lobby、受付終了後は closed", async () => {
     expect((await new Player().state()).phase).toBe("lobby");

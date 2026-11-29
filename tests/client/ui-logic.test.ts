@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft } from "../../src/client/ui-logic";
+import type { StateView } from "../../src/shared/types";
+import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft, stateAcceptance } from "../../src/client/ui-logic";
 
 describe("joinCodeFromHash", () => {
   it("QR のフラグメントから参加コードを取り出す", () => {
@@ -42,5 +43,49 @@ describe("outcomeLabel", () => {
     expect(outcomeLabel("timeout")).toEqual({ mark: "−", label: "時間切れ" });
     expect(outcomeLabel("unanswered")).toEqual({ mark: "−", label: "未回答" });
     expect(outcomeLabel("future-kind" as never)).toEqual({ mark: "?", label: "不明" });
+  });
+});
+
+function state(overrides: Partial<StateView>): StateView {
+  return {
+    phase: "question",
+    eventStatus: "open",
+    nickname: "たろう",
+    step: 5,
+    questionNumber: 3,
+    totalQuestions: 10,
+    question: null,
+    lastResult: null,
+    ranking: null,
+    summary: null,
+    ...overrides,
+  };
+}
+
+describe("stateAcceptance", () => {
+  it("定期取得と参加応答は、リセット後の巻き戻しでも採用する", () => {
+    const current = state({ step: 5, nickname: "たろう" });
+    const reset = state({ phase: "practice", step: 0, questionNumber: null });
+    expect(stateAcceptance(current, reset, false, "poll")).toEqual({ accept: true, terminalReveal: false });
+    expect(stateAcceptance(current, reset, false, "join").accept).toBe(true);
+  });
+
+  it("出題・次への操作応答では、古い段への巻き戻しを拒否する", () => {
+    const current = state({ step: 5 });
+    const old = state({ step: 2 });
+    expect(stateAcceptance(current, old, false, "action").accept).toBe(false);
+  });
+
+  it("結果発表後に届いた発表前の操作応答を拒否し、定期取得のリセットは採用する", () => {
+    const current = state({ phase: "result", eventStatus: "revealed", step: 20 });
+    const beforeReveal = state({ eventStatus: "closed", step: 5 });
+    expect(stateAcceptance(current, beforeReveal, true, "action").accept).toBe(false);
+    expect(stateAcceptance(current, state({ phase: "lobby", eventStatus: "waiting", nickname: null, step: 0 }), true, "poll")).toEqual({ accept: true, terminalReveal: false });
+  });
+
+  it("判定から同じ段の出題へ戻る操作応答を拒否する", () => {
+    const current = state({ phase: "feedback", step: 4 });
+    const old = state({ phase: "question", step: 4 });
+    expect(stateAcceptance(current, old, false, "action").accept).toBe(false);
   });
 });
