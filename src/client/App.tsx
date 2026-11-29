@@ -18,7 +18,7 @@ export function App() {
     const decision = stateAcceptance(state(), nextState, terminalReveal, source);
     if (!decision.accept) return;
     terminalReveal = decision.terminalReveal;
-    revision += 1;
+    if (decision.progressed) revision += 1;
     setState(nextState);
     setBootError(false);
   }

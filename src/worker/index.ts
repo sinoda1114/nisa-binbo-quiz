@@ -29,6 +29,8 @@ app.use(secureHeaders());
 app.use(async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
+  // 画面が通信遅延を差し引いて締切を計算できるようにする。時刻そのものは秘密ではない
+  c.header("X-Server-Now", String(Date.now()));
 });
 // 別のサイトからの書き込み（CSRF）を Origin / Sec-Fetch-Site で弾く。SameSite=Lax の Cookie と二重に守る。
 // API はエラーを JSON で返す決まりなので、Hono の csrf() のプレーンテキスト応答は使わない

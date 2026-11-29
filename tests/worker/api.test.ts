@@ -542,6 +542,16 @@ describe("参加", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 
+  test("API 応答にはサーバー時刻のヘッダが付く", async () => {
+    const before = Date.now();
+    const res = await new Player().request("/api/state");
+    const after = Date.now();
+    const serverNow = Number(res.headers.get("X-Server-Now"));
+    expect(Number.isFinite(serverNow)).toBe(true);
+    expect(serverNow).toBeGreaterThanOrEqual(before - 1_000);
+    expect(serverNow).toBeLessThanOrEqual(after + 1_000);
+  });
+
   test("改ざんした Cookie は参加者として扱わない", async () => {
     await setStatus("open");
     const p = new Player();

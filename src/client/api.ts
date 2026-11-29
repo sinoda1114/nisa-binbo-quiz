@@ -1,4 +1,5 @@
 import type { AnswerResponse, StateView } from "../shared/types";
+import { remainingAtArrival, serverClockOffset } from "./ui-logic";
 
 export class ApiError extends Error {
   constructor(
@@ -12,6 +13,23 @@ export class ApiError extends Error {
   }
 }
 
+let clockOffset: number | null = null;
+
+function adjustRemainingWithServerClock(value: unknown, serverNow: number, clientNow: number): void {
+  if (clockOffset === null) return;
+  const offset = clockOffset;
+  const adjust = (state: unknown) => {
+    if (!state || typeof state !== "object") return;
+    const question = (state as { question?: unknown }).question;
+    if (!question || typeof question !== "object") return;
+    const remaining = (question as { remainingMs?: unknown }).remainingMs;
+    if (typeof remaining !== "number") return;
+    (question as { remainingMs: number }).remainingMs = remainingAtArrival(serverNow, remaining, clientNow, offset);
+  };
+  adjust(value);
+  adjust((value as { state?: unknown } | null)?.state);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
@@ -21,7 +39,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
       throw new ApiError(res.status, body?.error ?? "internal", body?.reason);
     }
-    return (await res.json()) as T;
+    const body = (await res.json()) as T;
+    const serverNow = Number(res.headers.get("X-Server-Now"));
+    if (Number.isFinite(serverNow)) {
+      const clientNow = Date.now();
+      clockOffset = serverClockOffset(clockOffset, serverNow, clientNow);
+      adjustRemainingWithServerClock(body, serverNow, clientNow);
+    }
+    return body;
   } finally {
     clearTimeout(timeout);
   }

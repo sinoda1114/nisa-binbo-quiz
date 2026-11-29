@@ -15,7 +15,6 @@ export function joinCodeFromHash(hash: string): string {
   return "";
 }
 
-
 export type StateSource = "poll" | "join" | "action";
 
 /** 状態応答を画面に採用するか。定期取得はリセット後の状態も採用し、参加・出題・次への応答は古い巻き戻しを拒否する */
@@ -24,7 +23,7 @@ export function stateAcceptance(
   next: StateView,
   terminalReveal: boolean,
   source: StateSource,
-): { accept: boolean; terminalReveal: boolean } {
+): { accept: boolean; terminalReveal: boolean; progressed: boolean } {
   let accept = true;
   if (source !== "poll") {
     if (terminalReveal && next.eventStatus !== "revealed") {
@@ -35,11 +34,28 @@ export function stateAcceptance(
       accept = false;
     }
   }
-  return { accept, terminalReveal: accept ? next.eventStatus === "revealed" : terminalReveal };
+  const progressed = accept && (!current ||
+    current.phase !== next.phase ||
+    current.eventStatus !== next.eventStatus ||
+    current.nickname !== next.nickname ||
+    current.step !== next.step ||
+    (current.question?.qid ?? null) !== (next.question?.qid ?? null) ||
+    (current.lastResult?.qid ?? null) !== (next.lastResult?.qid ?? null));
+  return { accept, terminalReveal: accept ? next.eventStatus === "revealed" : terminalReveal, progressed };
 }
 
+/** サーバー時刻と端末時刻の差。遅れの少ない応答ほど値が大きいので、大きい方を残す */
+export function serverClockOffset(currentOffset: number | null, serverNow: number, clientNow: number): number {
+  const observed = serverNow - clientNow;
+  return currentOffset === null ? observed : Math.max(currentOffset, observed);
+}
 
-/** 同じ問題の締切見積もり。remainingMs は補正していないサーバーの値なので、通信遅延ぶんだけ本当の締切より後ろにずれる。小さい見積もりほど遅延が小さく、本当の締切を前倒ししない */
+/** サーバーが remainingMs を作った時刻から、端末へ届いた時点までの残り時間を推定する */
+export function remainingAtArrival(serverNow: number, remainingMs: number, clientNow: number, clockOffset: number): number {
+  return Math.max(0, serverNow + remainingMs - (clientNow + clockOffset));
+}
+
+/** 同じ問題の締切見積もり。remainingMs はサーバー時計で補正した値なので、誤差があっても本当の締切より前には出ない。小さい見積もりほど遅延が小さい */
 export function questionDeadlineAt(previousDeadlineAt: number, now: number, remainingMs: number, isNewQuestion: boolean): number {
   const estimate = now + remainingMs;
   return isNewQuestion ? estimate : Math.min(previousDeadlineAt, estimate);
