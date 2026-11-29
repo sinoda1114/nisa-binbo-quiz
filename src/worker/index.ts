@@ -19,7 +19,7 @@ const PID_COOKIE = "__Host-pid";
 const PID_COOKIE_MAX_AGE_S = 3 * 24 * 60 * 60;
 const BODY_LIMIT_BYTES = 4 * 1024;
 
-type AppEnv = { Bindings: Env };
+type AppEnv = { Bindings: Env; Variables: { serverNow: number } };
 type Ctx = Context<AppEnv>;
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -27,10 +27,11 @@ const app = new Hono<AppEnv>().basePath("/api");
 app.use(secureHeaders());
 // 参加者ごと・刻々と変わる応答なので、途中のキャッシュに残させない。エラー応答にも付くよう先に置く
 app.use(async (c, next) => {
+  c.set("serverNow", Date.now());
   await next();
   c.header("Cache-Control", "no-store");
   // 画面が通信遅延を差し引いて締切を計算できるようにする。時刻そのものは秘密ではない
-  c.header("X-Server-Now", String(Date.now()));
+  c.header("X-Server-Now", String(c.get("serverNow")));
 });
 // 別のサイトからの書き込み（CSRF）を Origin / Sec-Fetch-Site で弾く。SameSite=Lax の Cookie と二重に守る。
 // API はエラーを JSON で返す決まりなので、Hono の csrf() のプレーンテキスト応答は使わない
@@ -95,17 +96,17 @@ app.post("/join", async (c) => {
   const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c), body.rejoin === true);
   if (!result.ok) return fail(c, 409, result.error);
   await issueCookie(c, result.pid);
-  return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid) });
+  return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid, c.get("serverNow")) });
 });
 
-app.get("/state", async (c) => c.json(await room(c).getState(await currentPid(c))));
+app.get("/state", async (c) => c.json(await room(c).getState(await currentPid(c), c.get("serverNow"))));
 
 app.post("/answer", async (c) => {
   const pid = await currentPid(c);
   if (!pid) return fail(c, 401, "no-participant");
   const body = await readBody(c, answerBody);
   if (!body) return fail(c, 400, "invalid-request");
-  const result = await room(c).answer(pid, body.qid, body.choiceIndex);
+  const result = await room(c).answer(pid, body.qid, body.choiceIndex, c.get("serverNow"));
   return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
 });
 
@@ -114,7 +115,7 @@ app.post("/next", async (c) => {
   if (!pid) return fail(c, 401, "no-participant");
   const body = await readBody(c, nextBody);
   if (!body) return fail(c, 400, "invalid-request");
-  const result = await room(c).next(pid, body.step);
+  const result = await room(c).next(pid, body.step, c.get("serverNow"));
   return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
 });
 

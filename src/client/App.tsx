@@ -186,7 +186,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
     const asRejoin = rejoin();
     const actionRevision = props.beginAction();
     try {
-      const res = await api.join(nickname().trim(), code(), asRejoin);
+      const res = await api.join(nickname(), code(), asRejoin);
       rememberJoinCode(code());
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       props.onJoined(res.state, actionRevision);

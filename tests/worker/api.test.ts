@@ -552,6 +552,21 @@ describe("参加", () => {
     expect(serverNow).toBeLessThanOrEqual(after + 1_000);
   });
 
+  test("同じ出題では、サーバー時刻と残り時間を足した締切が変わらない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("たろう");
+    const firstRes = await p.request("/api/state");
+    const first = (await firstRes.json()) as StateView;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const secondRes = await p.request("/api/state");
+    const second = (await secondRes.json()) as StateView;
+    const deadline = (res: Response, state: StateView) => Number(res.headers.get("X-Server-Now")) + (state.question?.remainingMs ?? -1);
+    expect(first.question).not.toBeNull();
+    expect(second.question?.qid).toBe(first.question?.qid);
+    expect(deadline(secondRes, second)).toBe(deadline(firstRes, first));
+  });
+
   test("改ざんした Cookie は参加者として扱わない", async () => {
     await setStatus("open");
     const p = new Player();

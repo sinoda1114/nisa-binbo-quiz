@@ -42,7 +42,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = (await res.json()) as T;
     const serverNow = Number(res.headers.get("X-Server-Now"));
     if (Number.isFinite(serverNow)) {
-      const clientNow = Date.now();
+      const clientNow = performance.now();
       clockOffset = serverClockOffset(clockOffset, serverNow, clientNow);
       adjustRemainingWithServerClock(body, serverNow, clientNow);
     }
