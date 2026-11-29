@@ -18,7 +18,10 @@ export function App() {
     const started = revision;
     try {
       const nextState = await api.getState();
-      if (started === revision && (!terminalReveal || nextState.eventStatus === "revealed")) setState(nextState);
+      if (started === revision && (!terminalReveal || nextState.eventStatus === "revealed")) {
+        terminalReveal ||= nextState.eventStatus === "revealed";
+        setState(nextState);
+      }
       setBootError(false);
     } catch {
       setBootError(true);
@@ -29,6 +32,8 @@ export function App() {
 
   function receive(nextState: StateView) {
     if (terminalReveal && nextState.eventStatus !== "revealed") return;
+    const current = state();
+    if (current && nextState.eventStatus !== "revealed" && nextState.step < current.step) return;
     terminalReveal ||= nextState.eventStatus === "revealed";
     revision += 1;
     setState(nextState);
@@ -129,9 +134,10 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     setError("");
     try {
       const res = await api.join(nickname().trim(), code(), rejoin());
+      window.history.replaceState(null, "", window.location.pathname);
       props.onJoined(res.state);
     } catch (err) {
-      setError(err instanceof api.ApiError ? joinErrorMessage(err.code, err.reason) : joinErrorMessage("internal"));
+      setError(err instanceof api.ApiError ? joinErrorMessage(err.code, err.reason, rejoin()) : joinErrorMessage("internal"));
     } finally {
       setBusy(false);
     }
@@ -170,7 +176,6 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
             <input
               value={nickname()}
               onInput={(e) => setNickname(e.currentTarget.value)}
-              maxlength={64}
               autocomplete="nickname"
               required
               disabled={busy() || (!rejoin() && !open())}
@@ -204,6 +209,7 @@ function QuestionScreen(props: {
   const [error, setError] = createSignal("");
   const isPractice = () => props.state.phase === "practice";
   const question = () => props.state.question;
+  let lastQid: string | null = null;
 
   createEffect(() => {
     const q = question();
@@ -211,6 +217,10 @@ function QuestionScreen(props: {
     setSelected(null);
     setBusy(false);
     setError("");
+    if (q.qid !== lastQid) {
+      lastQid = q.qid;
+      window.scrollTo(0, 0);
+    }
     setLeftMs(q.remainingMs);
     const deadline = Date.now() + q.remainingMs;
     let asked = false;

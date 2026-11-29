@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(path, { ...init, signal: AbortSignal.timeout(8000) });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
     throw new ApiError(res.status, body?.error ?? "internal", body?.reason);

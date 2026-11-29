@@ -27,8 +27,9 @@ const JOIN_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   "invalid-name": "ニックネームは 1〜12 文字で入力してください",
 };
 
-export function joinErrorMessage(code: string, reason?: string): string {
+export function joinErrorMessage(code: string, reason?: string, rejoin = false): string {
   if (code === "invalid-name" && reason === "invalid-char") return "使えない文字が含まれています。別の名前を入力してください";
+  if (code === "name-taken" && rejoin) return "その名前はすでに完走しています。会場のスタッフにお声がけください";
   return JOIN_MESSAGES[code as ApiErrorCode] ?? "参加できませんでした。通信を確かめて、もう一度お試しください";
 }
 
