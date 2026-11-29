@@ -9,7 +9,8 @@ const ALL_RIGHT = Array(10).fill(true);
 type RoomAnswer = { ok: true; value: AnswerResponse } | { ok: false; error: "no-participant" | "not-current" };
 type RoomInternals = {
   answer(pid: string, qid: string, displayIndex: number): Promise<RoomAnswer>;
-  setStatus(status: "revealed"): Promise<unknown>;
+  setStatus(status: "revealed"): Promise<{ ok: true; status: string } | { ok: false }>;
+  reset(): Promise<void>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
 
@@ -288,6 +289,82 @@ describe("参加", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) throw new Error("answer failed");
     expect(res.value.result).not.toBeNull();
+  });
+
+
+  test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {
+    await setStatus("open");
+    const [before, during] = [new Player(), new Player()];
+    await before.join("まえのひと");
+    await during.join("あとのひと");
+    const s1 = await before.next((await before.answerCurrent(true)).step);
+    const s2 = await during.next((await during.answerCurrent(true)).step);
+    expect(s1.phase).toBe("question");
+    expect(s2.phase).toBe("question");
+    const qid = s1.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async () => {
+        await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        const first = room.answer(pidOf(state, "まえのひと"), qid, 0);
+        const revealing = room.setStatus("revealed");
+        const late = room.answer(pidOf(state, "あとのひと"), qid, 1);
+        release();
+        const firstResult = await first;
+        const lateResult = await late;
+        await revealing;
+        return { firstResult, lateResult };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.firstResult.ok).toBe(true);
+    if (!res.firstResult.ok) throw new Error("answer failed");
+    expect(res.firstResult.value.result).not.toBeNull();
+    expect(res.lateResult).toEqual({ ok: false, error: "not-current" });
+  });
+
+  test("結果発表の待ち時間にリセットされても、waiting から revealed に上書きしない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("りせっと");
+    const s = await p.next((await p.answerCurrent(true)).step);
+    expect(s.phase).toBe("question");
+    const qid = s.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async () => {
+        await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        const pending = room.answer(pidOf(state, "りせっと"), qid, 0);
+        const revealing = room.setStatus("revealed");
+        await room.reset();
+        release();
+        await pending;
+        const revealResult = await revealing;
+        const row = state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'status'").toArray()[0];
+        return { revealResult, status: row?.value ?? "waiting" };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.revealResult.ok).toBe(false);
+    expect(res.status).toBe("waiting");
   });
 
   test("練習中に使用中の名前へ直そうとしても、元の参加者は消えず 409", async () => {

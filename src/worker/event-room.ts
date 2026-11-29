@@ -119,8 +119,9 @@ export class EventRoom extends DurableObject<Env> {
     // このリクエストの同期な処理に入った時点で配信済みだったかで決める（同じミリ秒なら拒否しない）
     const before = this.store.participant(pid);
     if (!before) return { ok: false, error: "no-participant" };
-    // 結果発表への切り替えが始まっていれば、ステータスがまだ変わる前でも発表後の回答として扱う
-    const statusAtReceive = this.revealClosing ? "revealed" : this.store.status();
+    // 結果発表への切り替えが始まっていれば、公開前でも新しい回答は受け付けない
+    if (this.revealClosing) return { ok: false, error: "not-current" };
+    const statusAtReceive = this.store.status();
     const wasCurrent = questionIndexOf(stepAt(before.cursor)) === qIndex && before.deliveredAt !== null;
     const execution = (async (): Promise<RoomResult<AnswerResponse>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
@@ -215,6 +216,10 @@ export class EventRoom extends DurableObject<Env> {
       this.revealClosing = true;
       try {
         while (this.pendingAnswers.size > 0) await Promise.allSettled([...this.pendingAnswers]);
+        // 待っている間にリセットや状態変更が割り込むことがある。許可されない遷移を上書きしないよう確かめ直す
+        const currentNow = this.store.status();
+        if (currentNow === "revealed") return { ok: true, status: currentNow };
+        if (!TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
         // 結果発表の時点で締切を過ぎた問題を全員ぶん確定する（最終順位と正答率が、誰が画面を開いたかで変わらないように）
         this.settleExpired(Date.now());
         this.store.setStatus(next);
