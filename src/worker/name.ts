@@ -109,7 +109,7 @@ export type JoinDecision = "new" | "rejoin" | "taken";
 
 /**
  * 同じ名前の参加者がいれば、その人が完走しているかで再入場か使用中かを決める（F-01, F-12）。
- * 名前だけで再入場できるので、名前を知っている他人も入れる。身内のイベントなので割り切る（2026-11-28 運営判断）。
+ * 再入場を明示すれば名前だけで入れるので、名前を知っている他人も入れる。身内のイベントなので割り切る（2026-11-28 運営判断）。
  */
 export function decideJoin(existing: { finished: boolean } | undefined): JoinDecision {
   if (!existing) return "new";

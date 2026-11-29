@@ -1,0 +1,73 @@
+import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
+import { type Question, PRACTICE, QUESTIONS } from "./questions";
+import { rankAtCheckpoint, rankFinal, rankProvisional, summarize, type RankInput } from "./ranking";
+import { PRACTICE_INDEX } from "./room-store";
+import { TIME_LIMIT_MS, scoreOf, totalTimeMs } from "./scoring";
+import { type Step, TOTAL_QUESTIONS } from "./steps";
+
+/** 段が問題なら、その q_index（練習は -1、本番は 0〜9）。問題でなければ null */
+export function questionIndexOf(step: Step): number | null {
+  if (step.kind === "practice") return PRACTICE_INDEX;
+  if (step.kind === "question") return step.index;
+  return null;
+}
+
+export function questionAt(qIndex: number): Question {
+  return qIndex === PRACTICE_INDEX ? PRACTICE : QUESTIONS[qIndex];
+}
+
+/** 問題 ID から q_index を引く。知らない ID は null */
+export function qIndexOfId(qid: string): number | null {
+  if (qid === PRACTICE.id) return PRACTICE_INDEX;
+  const i = QUESTIONS.findIndex((q) => q.id === qid);
+  return i === -1 ? null : i;
+}
+
+export function resultView(qIndex: number, a: Answer): ResultView {
+  const q = questionAt(qIndex);
+  return {
+    qid: q.id,
+    isPractice: qIndex === PRACTICE_INDEX,
+    correct: a.correct,
+    timedOut: a.timedOut,
+    chosenText: a.choiceIndex === null ? null : (q.choices[a.choiceIndex] ?? null),
+    correctText: q.choices[q.answerIndex],
+    explanation: q.explanation,
+  };
+}
+
+function outcomeOf(a: Answer | undefined): QuestionOutcome {
+  if (!a) return "unanswered";
+  if (a.timedOut) return "timeout";
+  return a.correct ? "correct" : "wrong";
+}
+
+/** 得点と、本番の全問の結果（答えていない問題は unanswered） */
+export function finishSummary(answers: readonly Answer[]): FinishSummary {
+  const byQid = new Map(answers.map((a) => [a.qid, a]));
+  const unanswered = Math.max(QUESTIONS.length - answers.length, 0);
+  return {
+    score: scoreOf(answers),
+    // 最終順位と同じ数え方にする。未回答の問題は 0 点・30 秒（仕様書 §3）
+    totalTimeMs: totalTimeMs(answers) + unanswered * TIME_LIMIT_MS,
+    answers: QUESTIONS.map((q) => ({ qid: q.id, outcome: outcomeOf(byQid.get(q.id)) })),
+  };
+}
+
+export type RankingKind = { kind: "checkpoint"; checkpoint: number } | { kind: "provisional" } | { kind: "final" };
+
+export function rankingView(kind: RankingKind, participants: readonly RankInput[], pid: string): RankingView {
+  if (kind.kind === "checkpoint") {
+    const summary = summarize(rankAtCheckpoint(participants, kind.checkpoint), pid);
+    return { checkpoint: kind.checkpoint, final: false, summary };
+  }
+  // 最終順位は、本番を 1 問も答えていない人（名前を変えて参加し直す前の行など）を外す
+  const ranked =
+    kind.kind === "final"
+      ? rankFinal(
+          participants.filter((p) => p.answers.length > 0),
+          TOTAL_QUESTIONS,
+        )
+      : rankProvisional(participants, TOTAL_QUESTIONS);
+  return { checkpoint: null, final: kind.kind === "final", summary: summarize(ranked, pid) };
+}

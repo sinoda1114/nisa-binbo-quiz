@@ -1,9 +1,24 @@
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// 単体テスト（純粋ロジック）。Worker + Durable Object の結合テストは別設定で追加する。
+/** 結合テスト専用の秘密の値（本物の値は .dev.vars と Cloudflare のシークレットに置き、ここには書かない） */
+const TEST_SECRETS = {
+  COOKIE_SECRET: "test-cookie-secret-0123456789abcdef",
+  SHUFFLE_SECRET: "test-shuffle-secret-0123456789abcdef",
+  ADMIN_TOKEN: "test-admin-token-0123456789abcdef",
+  JOIN_CODE: "test-join-code-0123456789abcdefgh",
+};
+
 export default defineConfig({
   test: {
-    include: ["tests/unit/**/*.test.ts"],
-    environment: "node",
+    projects: [
+      // 純粋ロジックの単体テスト（Node で動かす）
+      { test: { name: "unit", include: ["tests/unit/**/*.test.ts"], environment: "node" } },
+      // Worker と Durable Object の結合テスト（Workers のランタイムで動かす）
+      {
+        plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: TEST_SECRETS } })],
+        test: { name: "worker", include: ["tests/worker/**/*.test.ts"] },
+      },
+    ],
   },
 });

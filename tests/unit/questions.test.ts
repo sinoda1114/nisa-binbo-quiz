@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import practice from "../../src/questions/practice.json";
 import questions from "../../src/questions/questions.json";
+import { validateQuestions } from "../../src/worker/questions";
 
 type Q = { id: string; level: number; text: string; choices: string[]; answerIndex: number; explanation: string };
 const all: Q[] = [...practice, ...questions];
@@ -36,5 +37,12 @@ describe("問題データ", () => {
 
   test("解説は記号ではなく答えの文面で示す（「A です」などを含まない）", () => {
     for (const q of all) expect(q.explanation).not.toMatch(/(^|[^A-Za-z])[A-D]\s*(です|が正解)/);
+  });
+});
+
+describe("validateQuestions", () => {
+  test("answerIndex が整数でない問題データは読み込み時に弾く", () => {
+    const broken = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 1.5, explanation: "x" }];
+    expect(() => validateQuestions(broken)).toThrow();
   });
 });

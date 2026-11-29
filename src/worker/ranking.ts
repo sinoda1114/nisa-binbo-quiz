@@ -17,9 +17,12 @@ interface Scored {
 /** 得点の高い順、同点は時間の短い順。得点も時間も同じなら同順位（1, 1, 3）。 */
 function assignRanks(scored: readonly Scored[]): RankedEntry[] {
   const sorted = [...scored].sort((a, b) => b.score - a.score || a.totalTimeMs - b.totalTimeMs);
+  // 並べ替えた後に 1 回だけ走査する。直前と同じ成績なら直前の順位を引き継ぐ
+  let prev: RankedEntry | undefined;
   return sorted.map((e, i) => {
-    const firstSame = sorted.findIndex((o) => o.score === e.score && o.totalTimeMs === e.totalTimeMs);
-    return { ...e, rank: (firstSame === -1 ? i : firstSame) + 1 };
+    const same = prev !== undefined && prev.score === e.score && prev.totalTimeMs === e.totalTimeMs;
+    prev = { ...e, rank: same && prev ? prev.rank : i + 1 };
+    return prev;
   });
 }
 
