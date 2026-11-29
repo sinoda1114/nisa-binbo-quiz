@@ -172,6 +172,17 @@ export class RoomStore {
     }
   }
 
+  /** 参加者と、その人の回答をすべて消す */
+  deleteParticipant(pid: string): void {
+    this.sql.exec("DELETE FROM answers WHERE pid = ?", pid);
+    this.sql.exec("DELETE FROM participants WHERE pid = ?", pid);
+  }
+
+  /** 本番の問題を 1 問でも答えたか */
+  hasMainAnswer(pid: string): boolean {
+    return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index >= 0", pid).one().n > 0;
+  }
+
   participantCount(): number {
     return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM participants").one().n;
   }

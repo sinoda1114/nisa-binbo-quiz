@@ -16,7 +16,7 @@ export class Player {
   async request(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (this.cookie) headers.set("Cookie", this.cookie);
-    if (init.body) headers.set("Content-Type", "application/json");
+    if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     headers.set("Origin", ORIGIN);
     const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }));
     const setCookie = res.headers.get("Set-Cookie");

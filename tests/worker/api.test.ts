@@ -93,6 +93,19 @@ describe("参加", () => {
     const other = await p.join("にろう");
     expect(other.status).toBe(200);
     expect((await p.state()).nickname).toBe("にろう");
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(2);
+  });
+
+  test("本番を 1 問でも答えた端末から、別の名前では参加できない（409 already-joined）", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("ごろう");
+    await p.play([true]);
+    const res = await p.join("ろくろう");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already-joined" });
+    expect((await p.state()).nickname).toBe("ごろう");
   });
 
   test("参加者数が上限に達すると、新規参加は 409（full）", async () => {
@@ -318,7 +331,7 @@ describe("ランキング", () => {
     const done = await a.play([true, true, false, true, true, true, true, true, true, true]);
     expect(done.phase).toBe("waiting-reveal");
     expect(done.summary?.score).toBe(90);
-    expect(done.summary?.answers.map((x) => x.correct)[2]).toBe(false);
+    expect(done.summary?.answers[2]).toEqual({ qid: "q3", outcome: "wrong" });
     expect(done.ranking).toMatchObject({ checkpoint: null, final: false });
     expect(done.ranking?.summary.total).toBe(1);
     await b.play([true, true]);
@@ -340,7 +353,8 @@ describe("ランキング", () => {
     const after = await p.answerJson(s.question?.qid ?? "", 0);
     expect(after.result).toBeNull();
     expect(after.state.phase).toBe("result");
-    expect(after.state.summary?.answers).toHaveLength(0);
+    expect(after.state.summary?.answers).toHaveLength(10);
+    expect(after.state.summary?.answers.every((a) => a.outcome === "unanswered")).toBe(true);
   });
 });
 
@@ -358,6 +372,29 @@ describe("集計と最終順位", () => {
     await rewindDelivery(34_000);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.questions[0]).toEqual({ qid: "q1", answered: 2, correct: 1 });
+  });
+
+  test("結果発表の時点で締切を過ぎた問題は、本人が開き直さなくても時間切れとして最終順位に入る", async () => {
+    const [a, b] = [new Player(), new Player()];
+    await a.join("M");
+    await b.join("N");
+    await a.play([true]);
+    await b.next((await b.answerCurrent(true)).step);
+    await rewindDelivery(34_000);
+    await setStatus("revealed");
+    const s = await a.state();
+    expect(s.ranking?.summary.total).toBe(2);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.questions[0]).toEqual({ qid: "q1", answered: 2, correct: 1 });
+  });
+
+  test("最終結果の内訳には、答えていない問題も unanswered として全問ぶん入る", async () => {
+    const p = new Player();
+    await p.join("O");
+    await p.play([true, false]);
+    await setStatus("revealed");
+    const s = await p.state();
+    expect(s.summary?.answers.map((a) => a.outcome).slice(0, 4)).toEqual(["correct", "wrong", "unanswered", "unanswered"]);
   });
 
   test("名前を変えて参加し直す前の、本番を 1 問も答えていない行は最終順位に出ない", async () => {
@@ -405,6 +442,15 @@ describe("管理", () => {
     expect((await adminRequest("/api/admin/status", { status: "open" })).status).toBe(409);
   });
 
+  test("名前を指定して参加者を 1 人消せる。いなければ 404", async () => {
+    await setStatus("open");
+    await new Player().join("あらし");
+    expect((await adminRequest("/api/admin/remove", { nickname: "アラシ" })).status).toBe(404);
+    expect((await adminRequest("/api/admin/remove", { nickname: "あらし" })).status).toBe(200);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(0);
+  });
+
   test("リセットは確認の文字列がないと受け付けず、あれば参加者も状態も消える", async () => {
     await setStatus("open");
     await new Player().join("J");
@@ -416,6 +462,22 @@ describe("管理", () => {
 });
 
 describe("書き込みの保護", () => {
+  test("同じサイトからでも、JSON 以外の形式の本文は 400", async () => {
+    const p = new Player();
+    const res = await p.request("/api/join", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ nickname: "x", code: "y" }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test("Cookie の名前は __Host-pid", async () => {
+    await setStatus("open");
+    const res = await new Player().join("Q");
+    expect(res.headers.get("Set-Cookie")).toMatch(/^__Host-pid=/);
+  });
+
   test("API の応答はキャッシュさせない", async () => {
     const res = await new Player().request("/api/state");
     expect(res.headers.get("Cache-Control")).toBe("no-store");

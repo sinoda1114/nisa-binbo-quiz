@@ -1,4 +1,4 @@
-import type { Answer, FinishSummary, RankingView, ResultView } from "../shared/types";
+import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
 import { type Question, PRACTICE, QUESTIONS } from "./questions";
 import { rankAtCheckpoint, rankFinal, rankProvisional, summarize, type RankInput } from "./ranking";
 import { PRACTICE_INDEX } from "./room-store";
@@ -36,11 +36,19 @@ export function resultView(qIndex: number, a: Answer): ResultView {
   };
 }
 
+function outcomeOf(a: Answer | undefined): QuestionOutcome {
+  if (!a) return "unanswered";
+  if (a.timedOut) return "timeout";
+  return a.correct ? "correct" : "wrong";
+}
+
+/** 得点と、本番の全問の結果（答えていない問題は unanswered） */
 export function finishSummary(answers: readonly Answer[]): FinishSummary {
+  const byQid = new Map(answers.map((a) => [a.qid, a]));
   return {
     score: scoreOf(answers),
     totalTimeMs: totalTimeMs(answers),
-    answers: answers.map((a) => ({ qid: a.qid, correct: a.correct, timedOut: a.timedOut })),
+    answers: QUESTIONS.map((q) => ({ qid: q.id, outcome: outcomeOf(byQid.get(q.id)) })),
   };
 }
 

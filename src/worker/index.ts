@@ -10,11 +10,12 @@ import type { Env } from "./env";
 import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
 import { matchesSecret } from "./secret-match";
-import { answerBody, joinBody, nextBody, resetBody, statusBody } from "./schemas";
+import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
 
-const PID_COOKIE = "pid";
+/** __Host- を付けると、ほかのサブドメインから同じ名前の Cookie を上書きされない（Secure・Path=/・Domain なしが条件） */
+const PID_COOKIE = "__Host-pid";
 /** Cookie の有効期限。イベントは 1 日なので、前日のリハーサルから当日まで持てば足りる */
 const PID_COOKIE_MAX_AGE_S = 3 * 24 * 60 * 60;
 const BODY_LIMIT_BYTES = 4 * 1024;
@@ -43,12 +44,14 @@ function room(c: Ctx) {
   return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
 }
 
-function fail(c: Context, status: 400 | 401 | 403 | 409 | 413, error: ApiErrorCode) {
+function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413, error: ApiErrorCode) {
   return c.json({ error }, status);
 }
 
 /** JSON の本文を schema で検証する。壊れた JSON も形の違いも、同じ invalid-request にする */
 async function readBody<T extends z.ZodType>(c: Ctx, schema: T): Promise<z.infer<T> | null> {
+  // JSON 以外の形式は読まない（フォーム送信など、事前確認なしに別のサイトから送れる形式を通さない）
+  if (!c.req.header("Content-Type")?.toLowerCase().startsWith("application/json")) return null;
   const raw = await c.req.json().catch(() => undefined);
   const parsed = schema.safeParse(raw);
   return parsed.success ? parsed.data : null;
@@ -72,6 +75,7 @@ app.post("/join", async (c) => {
   const body = await readBody(c, joinBody);
   if (!body) return fail(c, 400, "invalid-request");
   // 会場の QR コードを読んだ人だけが参加できる（URL を知っただけの外部の人に、参加者の枠を使い切らせない）
+  if (c.env.JOIN_CODE.length > JOIN_CODE_MAX) throw new Error(`JOIN_CODE must be at most ${JOIN_CODE_MAX} characters`);
   if (!(await matchesSecret(body.code, c.env.JOIN_CODE, "JOIN_CODE"))) return fail(c, 403, "bad-code");
   const name = parseNickname(body.nickname);
   if (!name.ok) return c.json({ error: "invalid-name", reason: name.reason }, 400);
@@ -126,6 +130,14 @@ admin.post("/status", async (c) => {
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).setStatus(body.status);
   return result.ok ? c.json({ eventStatus: result.status }) : fail(c, 409, "invalid-transition");
+});
+
+admin.post("/remove", async (c) => {
+  const body = await readBody(c, removeBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  const name = parseNickname(body.nickname);
+  if (!name.ok) return fail(c, 400, "invalid-name");
+  return (await room(c).removeParticipant(name.nameKey)) ? c.json({ ok: true }) : fail(c, 404, "not-found");
 });
 
 admin.post("/reset", async (c) => {

@@ -19,7 +19,7 @@ import {
 
 export type JoinResult =
   | { ok: true; pid: string; rejoined: boolean }
-  | { ok: false; error: "not-open" | "name-taken" | "full" };
+  | { ok: false; error: "not-open" | "name-taken" | "full" | "already-joined" };
 
 /** 参加者数の上限。想定は 10〜20 人。名前を変えて参加を繰り返されても、順位の計算が重くならないようにする */
 export const MAX_PARTICIPANTS = 100;
@@ -47,14 +47,24 @@ export class EventRoom extends DurableObject<Env> {
     return this.store.status();
   }
 
+  /**
+   * 1 つの端末（Cookie）では 1 人だけ参加できる。Cookie の持ち主と同じ名前ならそのまま続ける。
+   * 違う名前のときは、持ち主が本番をまだ 1 問も答えていなければ（名前の打ち間違いの直しなど）前の行を消して参加し直し、
+   * 答えていれば already-joined にする（1 人が名前を変えて何度も参加し、枠を使い切ったり正解を下見したりしないように）。
+   */
   async join(nickname: string, nameKey: string, currentPid: string | null): Promise<JoinResult> {
     const existing = this.store.participantByNameKey(nameKey);
-    // Cookie の持ち主と同じ名前なら、そのまま続ける。違う名前なら、その名前で参加の判定をし直す（共有の端末など）
     if (existing && existing.pid === currentPid) return { ok: true, pid: existing.pid, rejoined: false };
+    const owner = currentPid ? this.store.participant(currentPid) : null;
+    if (owner && this.store.hasMainAnswer(owner.pid)) return { ok: false, error: "already-joined" };
     const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
     if (decision === "taken") return { ok: false, error: "name-taken" };
-    if (existing && decision === "rejoin") return { ok: true, pid: existing.pid, rejoined: true };
+    if (existing && decision === "rejoin") {
+      if (owner) this.store.deleteParticipant(owner.pid);
+      return { ok: true, pid: existing.pid, rejoined: true };
+    }
     if (this.store.status() !== "open") return { ok: false, error: "not-open" };
+    if (owner) this.store.deleteParticipant(owner.pid);
     if (this.store.participantCount() >= MAX_PARTICIPANTS) return { ok: false, error: "full" };
     const pid = crypto.randomUUID();
     this.store.insertParticipant(pid, nickname, nameKey, Date.now());
@@ -83,7 +93,8 @@ export class EventRoom extends DurableObject<Env> {
     // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
     const stored = this.store.answer(pid, qIndex);
     if (!stored && status !== "revealed") {
-      if (questionIndexOf(stepAt(row.cursor)) !== qIndex || row.deliveredAt === null) {
+      // 配信より前に受け付けた回答（並びの計算を待つ間に「次へ」が割り込んだ場合）は、今の問題の回答として扱わない
+      if (questionIndexOf(stepAt(row.cursor)) !== qIndex || row.deliveredAt === null || receivedAt < row.deliveredAt) {
         return { ok: false, error: "not-current" };
       }
       const q = questionAt(qIndex);
@@ -147,8 +158,18 @@ export class EventRoom extends DurableObject<Env> {
     const current = this.store.status();
     if (current === next) return { ok: true, status: current };
     if (!TRANSITIONS[current].includes(next)) return { ok: false };
+    // 結果発表の時点で締切を過ぎた問題を全員ぶん確定する（最終順位と正答率が、誰が画面を開いたかで変わらないように）
+    if (next === "revealed") this.settleExpired(Date.now());
     this.store.setStatus(next);
     return { ok: true, status: next };
+  }
+
+  /** 荒らしの参加者などを、名前の照合キーで 1 人消す。回答も消える */
+  async removeParticipant(nameKey: string): Promise<boolean> {
+    const p = this.store.participantByNameKey(nameKey);
+    if (!p) return false;
+    this.store.deleteParticipant(p.pid);
+    return true;
   }
 
   /** リハーサルの後や、イベント終了後に、参加者・回答・イベント状態をすべて消す（仕様書 §7） */

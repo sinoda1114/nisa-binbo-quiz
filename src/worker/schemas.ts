@@ -2,7 +2,10 @@ import { z } from "zod";
 import { CHOICES_COUNT, QUESTION_ID_PATTERN } from "./questions";
 
 /** ニックネームの中身の検査は parseNickname が受け持つ。ここでは型と、極端な長さだけを弾く */
-export const joinBody = z.object({ nickname: z.string().max(512), code: z.string().max(256) });
+/** 参加コードの長さの上限。JOIN_CODE はこれ以内（32〜256 文字）で設定する */
+export const JOIN_CODE_MAX = 256;
+
+export const joinBody = z.object({ nickname: z.string().max(512), code: z.string().max(JOIN_CODE_MAX) });
 
 export const answerBody = z.object({
   qid: z.string().regex(QUESTION_ID_PATTERN),
@@ -10,6 +13,8 @@ export const answerBody = z.object({
 });
 
 export const nextBody = z.object({ step: z.number().int().min(0).max(100) });
+
+export const removeBody = z.object({ nickname: z.string().max(512) });
 
 export const statusBody = z.object({ status: z.enum(["open", "closed", "revealed"]) });
 

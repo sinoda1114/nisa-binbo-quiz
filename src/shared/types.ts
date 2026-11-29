@@ -72,10 +72,14 @@ export interface RankingView {
   summary: RankingSummary;
 }
 
+/** 1 問ぶんの結果。未回答（結果発表の時点で配信前）と時間切れを区別する */
+export type QuestionOutcome = "correct" | "wrong" | "timeout" | "unanswered";
+
 export interface FinishSummary {
   score: number;
   totalTimeMs: number;
-  answers: { qid: string; correct: boolean; timedOut: boolean }[];
+  /** 本番の全問ぶん、問題の順に並ぶ */
+  answers: { qid: string; outcome: QuestionOutcome }[];
 }
 
 export interface StateView {
@@ -111,6 +115,8 @@ export interface AdminStats {
 
 export type ApiErrorCode =
   | "not-open"
+  | "already-joined"
+  | "not-found"
   | "bad-code"
   | "full"
   | "name-taken"

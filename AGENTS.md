@@ -18,7 +18,7 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 | 目的 | 2026-12-20 開催「NISA貧乏バー」（10〜20 人）で使う 4 択クイズ |
 | 文書 | `docs/01_REQUIREMENTS.md`（要件）、`02_SPECIFICATION.md`（仕様）、`03_STRUCTURE.md`（構成と日程）。問題の正本は `06_QUESTIONS_SELECTED.md`（`04` は旧案） |
 | 技術スタック | SolidJS + Tailwind（`src/client`）、Hono on Cloudflare Workers（`src/worker`）、Durable Object `EventRoom`（SQLite 内蔵ストレージ） |
-| デプロイ先 | Cloudflare Workers（`wrangler.jsonc`）。シークレット: `COOKIE_SECRET`, `SHUFFLE_SECRET`, `ADMIN_TOKEN`, `JOIN_CODE`（会場の QR コードの URL に `?c=<コード>` として入れる参加コード。すべて 32 文字以上。ローカルは `.dev.vars`、コミットしない） |
+| デプロイ先 | Cloudflare Workers（`wrangler.jsonc`）。シークレット: `COOKIE_SECRET`, `SHUFFLE_SECRET`, `ADMIN_TOKEN`, `JOIN_CODE`（会場の QR コードの URL に `?c=<コード>` として入れる参加コード。すべて 32 文字以上で、`JOIN_CODE` は 256 文字以内。`openssl rand -hex 24` などで乱数から作る。ローカルは `.dev.vars`、コミットしない） |
 | デザイン | `nisa-binbo-shindan` に合わせる |
 | コマンド | `npm run dev` / `npm test` / `npm run typecheck` / `npm run build` |
 
