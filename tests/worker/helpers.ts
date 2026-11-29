@@ -1,9 +1,10 @@
 import { exports } from "cloudflare:workers";
 import practice from "../../src/questions/practice.json";
 import questions from "../../src/questions/questions.json";
-import type { StateView } from "../../src/shared/types";
+import type { AnswerResponse, StateView } from "../../src/shared/types";
 
 export const ADMIN_TOKEN = "test-admin-token-0123456789abcdef";
+export const JOIN_CODE = "test-join-code-0123456789abcdefgh";
 const ORIGIN = "https://quiz.example";
 
 const ALL = [...practice, ...questions];
@@ -27,8 +28,8 @@ export class Player {
     return this.request(path, { method: "POST", body: JSON.stringify(body) });
   }
 
-  async join(nickname: string) {
-    return this.post("/api/join", { nickname });
+  async join(nickname: string, code = JOIN_CODE) {
+    return this.post("/api/join", { nickname, code });
   }
 
   async state(): Promise<StateView> {
@@ -37,6 +38,10 @@ export class Player {
 
   async answer(qid: string, choiceIndex: number) {
     return this.post("/api/answer", { qid, choiceIndex });
+  }
+
+  async answerJson(qid: string, choiceIndex: number): Promise<AnswerResponse> {
+    return (await (await this.answer(qid, choiceIndex)).json()) as AnswerResponse;
   }
 
   async next(step: number): Promise<StateView> {
@@ -51,7 +56,7 @@ export class Player {
     if (!q) throw new Error("unknown question");
     const right = s.question.choices.indexOf(q.choices[q.answerIndex]);
     const index = correct ? right : (right + 1) % 4;
-    return (await (await this.answer(s.question.qid, index)).json()) as StateView;
+    return (await this.answerJson(s.question.qid, index)).state;
   }
 
   /** 練習を終え、本番を correctFlags のとおりに答え、ランキングも読み進める。答え終えた後のランキングでは止まる */

@@ -51,7 +51,13 @@ export function rankingView(kind: RankingKind, participants: readonly RankInput[
     const summary = summarize(rankAtCheckpoint(participants, kind.checkpoint), pid);
     return { checkpoint: kind.checkpoint, final: false, summary };
   }
+  // 最終順位は、本番を 1 問も答えていない人（名前を変えて参加し直す前の行など）を外す
   const ranked =
-    kind.kind === "final" ? rankFinal(participants, TOTAL_QUESTIONS) : rankProvisional(participants, TOTAL_QUESTIONS);
+    kind.kind === "final"
+      ? rankFinal(
+          participants.filter((p) => p.answers.length > 0),
+          TOTAL_QUESTIONS,
+        )
+      : rankProvisional(participants, TOTAL_QUESTIONS);
   return { checkpoint: null, final: kind.kind === "final", summary: summarize(ranked, pid) };
 }

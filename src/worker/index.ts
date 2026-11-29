@@ -5,11 +5,11 @@ import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
 import type { ApiErrorCode } from "../shared/types";
-import { isAdminToken } from "./admin-auth";
 import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
 import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
+import { matchesSecret } from "./secret-match";
 import { answerBody, joinBody, nextBody, resetBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
@@ -71,6 +71,8 @@ app.get("/health", async (c) => c.json({ ok: true, eventStatus: await room(c).ge
 app.post("/join", async (c) => {
   const body = await readBody(c, joinBody);
   if (!body) return fail(c, 400, "invalid-request");
+  // 会場の QR コードを読んだ人だけが参加できる（URL を知っただけの外部の人に、参加者の枠を使い切らせない）
+  if (!(await matchesSecret(body.code, c.env.JOIN_CODE, "JOIN_CODE"))) return fail(c, 403, "bad-code");
   const name = parseNickname(body.nickname);
   if (!name.ok) return c.json({ error: "invalid-name", reason: name.reason }, 400);
   const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c));
@@ -113,7 +115,7 @@ const admin = new Hono<AppEnv>();
 admin.use(async (c, next) => {
   const header = c.req.header("Authorization");
   const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
-  if (!(await isAdminToken(token, c.env.ADMIN_TOKEN))) return fail(c, 403, "forbidden");
+  if (!(await matchesSecret(token, c.env.ADMIN_TOKEN, "ADMIN_TOKEN"))) return fail(c, 403, "forbidden");
   await next();
 });
 

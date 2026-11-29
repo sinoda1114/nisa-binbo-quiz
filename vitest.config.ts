@@ -6,6 +6,7 @@ const TEST_SECRETS = {
   COOKIE_SECRET: "test-cookie-secret-0123456789abcdef",
   SHUFFLE_SECRET: "test-shuffle-secret-0123456789abcdef",
   ADMIN_TOKEN: "test-admin-token-0123456789abcdef",
+  JOIN_CODE: "test-join-code-0123456789abcdefgh",
 };
 
 export default defineConfig({

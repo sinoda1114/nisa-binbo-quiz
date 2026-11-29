@@ -93,6 +93,12 @@ export interface StateView {
   summary: FinishSummary | null;
 }
 
+/** POST /api/answer の応答。result は送った問題の判定（再送でも同じ）、state は今の進行状態 */
+export interface AnswerResponse {
+  result: ResultView | null;
+  state: StateView;
+}
+
 export interface AdminStats {
   eventStatus: EventStatus;
   participants: number;
@@ -105,6 +111,7 @@ export interface AdminStats {
 
 export type ApiErrorCode =
   | "not-open"
+  | "bad-code"
   | "full"
   | "name-taken"
   | "invalid-name"

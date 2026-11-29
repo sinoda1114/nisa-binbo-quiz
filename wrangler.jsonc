@@ -12,5 +12,5 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventRoom"] }],
   "observability": { "enabled": true }
-  // シークレット（wrangler secret put / .dev.vars）: COOKIE_SECRET, SHUFFLE_SECRET, ADMIN_TOKEN（いずれも 32 文字以上）
+  // シークレット（wrangler secret put / .dev.vars）: COOKIE_SECRET, SHUFFLE_SECRET, ADMIN_TOKEN, JOIN_CODE（いずれも 32 文字以上）
 }

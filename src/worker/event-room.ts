@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { AdminStats, EventStatus, Phase, QuestionView, StateView } from "../shared/types";
+import type { AdminStats, AnswerResponse, EventStatus, Phase, QuestionView, StateView } from "../shared/types";
 import type { Env } from "./env";
 import { decideJoin } from "./name";
 import type { RankInput } from "./ranking";
@@ -69,22 +69,20 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** displayIndex は画面上の番号（0〜3）。参加者ごとの並びから元の番号に戻して採点する */
-  async answer(pid: string, qid: string, displayIndex: number): Promise<RoomResult<StateView>> {
+  async answer(pid: string, qid: string, displayIndex: number): Promise<RoomResult<AnswerResponse>> {
+    // 締切と回答時間は、回答を受け付けた時刻で決める（並びの計算を待つ時間を含めない）
+    const receivedAt = Date.now();
     const qIndex = qIndexOfId(qid);
     if (qIndex === null) return { ok: false, error: "not-current" };
     // 並びの計算は非同期なので、状態を読む前に済ませる（以降は同期で読み書きし、途中に他のリクエストを挟まない）
     const order = await shuffleOrder(this.env.SHUFFLE_SECRET, pid, qid, questionAt(qIndex).choices.length);
     const now = Date.now();
     const status = this.store.status();
-    const row = this.progress(pid, now, status);
+    const row = this.store.participant(pid);
     if (!row) return { ok: false, error: "no-participant" };
+    // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
     const stored = this.store.answer(pid, qIndex);
-    if (stored) {
-      // 同じ問題への再送は、今の段とは別に、その問題の判定を返す（仕様書 §4。別のタブで先に進んだ後でも同じ）
-      const state = await this.render(row, status, now);
-      return { ok: true, value: { ...state, lastResult: resultView(qIndex, stored) } };
-    }
-    if (status !== "revealed") {
+    if (!stored && status !== "revealed") {
       if (questionIndexOf(stepAt(row.cursor)) !== qIndex || row.deliveredAt === null) {
         return { ok: false, error: "not-current" };
       }
@@ -92,13 +90,18 @@ export class EventRoom extends DurableObject<Env> {
       const judged = judgeAnswer({
         qid,
         deliveredAt: row.deliveredAt,
-        receivedAt: now,
+        receivedAt,
         choiceIndex: order[displayIndex],
         answerIndex: q.answerIndex,
       });
       this.store.recordAnswer(pid, qIndex, judged, now);
     }
-    return { ok: true, value: await this.render(this.store.participant(pid) ?? row, status, now) };
+    const recorded = stored ?? this.store.answer(pid, qIndex);
+    const current = this.progress(pid, now, status) ?? row;
+    return {
+      ok: true,
+      value: { result: recorded ? resultView(qIndex, recorded) : null, state: await this.render(current, status, now) },
+    };
   }
 
   /** 判定やランキングを読み終えて次へ進む。step が今の段と違えば何もしない（二重送信で 2 段進まない） */
@@ -123,6 +126,8 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   async adminStats(): Promise<AdminStats> {
+    // 画面を開き直していない人の時間切れも確定してから数える（正答率が再読み込みの有無で変わらないように）
+    this.settleExpired(Date.now());
     const participants = this.store.allParticipants();
     const byStep: Record<string, number> = Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0]));
     for (const p of participants) {
@@ -164,6 +169,18 @@ export class EventRoom extends DurableObject<Env> {
       this.store.recordAnswer(pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
     }
     return this.store.participant(pid);
+  }
+
+  /** 出題済みで締切（猶予を含む）を過ぎた問題を、全員ぶん時間切れとして記録する。結果発表後は記録を増やさない */
+  private settleExpired(now: number): void {
+    if (this.store.status() === "revealed") return;
+    for (const p of this.store.allParticipants()) {
+      const qIndex = questionIndexOf(stepAt(p.cursor));
+      if (qIndex === null || p.deliveredAt === null || !isExpired(p.deliveredAt, now)) continue;
+      if (this.store.answer(p.pid, qIndex) === null) {
+        this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
+      }
+    }
   }
 
   private questionCounts(): AdminStats["questions"] {

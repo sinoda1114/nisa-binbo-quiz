@@ -28,6 +28,15 @@ describe("参加", () => {
     expect(s.question?.remainingMs).toBeGreaterThan(29_000);
   });
 
+  test("参加コードがない・違うと 403", async () => {
+    await setStatus("open");
+    expect((await new Player().join("たろう", "")).status).toBe(403);
+    const res = await new Player().join("たろう", "wrong-code-0123456789abcdefghijk");
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "bad-code" });
+    expect((await new Player().post("/api/join", { nickname: "たろう" })).status).toBe(400);
+  });
+
   test("使えない名前は 400", async () => {
     await setStatus("open");
     const res = await new Player().join("ta​ro");
@@ -171,21 +180,24 @@ describe("出題と回答", () => {
     const p = new Player();
     await p.join("りく");
     const s = await p.state();
-    const first = (await (await p.answer(s.question?.qid ?? "", 0)).json()) as StateView;
-    const second = (await (await p.answer(s.question?.qid ?? "", 1)).json()) as StateView;
-    expect(second.lastResult).toEqual(first.lastResult);
+    const first = await p.answerJson(s.question?.qid ?? "", 0);
+    const second = await p.answerJson(s.question?.qid ?? "", 1);
+    expect(second.result).toEqual(first.result);
+    expect(second.state.lastResult).toEqual(first.state.lastResult);
   });
 
   test("次へ進んだ後に前の問題の回答が再送されても、その問題の判定を返す", async () => {
     const p = new Player();
     await p.join("さき");
     const s = await p.state();
-    const fb = (await (await p.answer(s.question?.qid ?? "", 0)).json()) as StateView;
-    await p.next(fb.step);
-    await p.answerCurrent(true);
-    const again = (await (await p.answer("practice1", 2)).json()) as StateView;
-    expect(again.lastResult).toEqual(fb.lastResult);
-    expect(again.questionNumber).toBe(1);
+    const fb = await p.answerJson(s.question?.qid ?? "", 0);
+    await p.next(fb.state.step);
+    const q1 = await p.answerCurrent(true);
+    const again = await p.answerJson("practice1", 2);
+    expect(again.result).toEqual(fb.result);
+    expect(again.result?.qid).toBe("practice1");
+    expect(again.state.lastResult).toEqual(q1.lastResult);
+    expect(again.state.lastResult?.qid).toBe("q1");
   });
 
   test("「次へ」を 2 回送っても 1 段しか進まない", async () => {
@@ -245,8 +257,8 @@ describe("出題と回答", () => {
     await p.join("つむぎ");
     const s = await p.state();
     await rewindDelivery(34_000);
-    const fb = (await (await p.answer(s.question?.qid ?? "", 0)).json()) as StateView;
-    expect(fb.lastResult).toMatchObject({ timedOut: true, correct: false });
+    const fb = await p.answerJson(s.question?.qid ?? "", 0);
+    expect(fb.result).toMatchObject({ timedOut: true, correct: false });
   });
 
   test("再開すると、残り時間は流れ続けている", async () => {
@@ -325,9 +337,38 @@ describe("ランキング", () => {
     await p.join("G");
     const s = await p.state();
     await setStatus("revealed");
-    const after = (await (await p.answer(s.question?.qid ?? "", 0)).json()) as StateView;
-    expect(after.phase).toBe("result");
-    expect(after.summary?.answers).toHaveLength(0);
+    const after = await p.answerJson(s.question?.qid ?? "", 0);
+    expect(after.result).toBeNull();
+    expect(after.state.phase).toBe("result");
+    expect(after.state.summary?.answers).toHaveLength(0);
+  });
+});
+
+describe("集計と最終順位", () => {
+  beforeEach(async () => {
+    await setStatus("open");
+  });
+
+  test("正答率の集計は、画面を開き直していない人の時間切れも数える", async () => {
+    const [a, b] = [new Player(), new Player()];
+    await a.join("K");
+    await b.join("L");
+    await a.play([true]);
+    await b.next((await b.answerCurrent(true)).step);
+    await rewindDelivery(34_000);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.questions[0]).toEqual({ qid: "q1", answered: 2, correct: 1 });
+  });
+
+  test("名前を変えて参加し直す前の、本番を 1 問も答えていない行は最終順位に出ない", async () => {
+    const p = new Player();
+    await p.join("まちがい");
+    await p.join("ただしい");
+    await p.play([true]);
+    await setStatus("revealed");
+    const s = await p.state();
+    expect(s.ranking?.summary.total).toBe(1);
+    expect(s.ranking?.summary.top.map((e) => e.nickname)).toEqual(["ただしい"]);
   });
 });
 

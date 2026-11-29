@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { CHOICES_COUNT } from "./questions";
+import { CHOICES_COUNT, QUESTION_ID_PATTERN } from "./questions";
 
 /** ニックネームの中身の検査は parseNickname が受け持つ。ここでは型と、極端な長さだけを弾く */
-export const joinBody = z.object({ nickname: z.string().max(512) });
+export const joinBody = z.object({ nickname: z.string().max(512), code: z.string().max(256) });
 
 export const answerBody = z.object({
-  qid: z.string().regex(/^(?:practice\d|q\d{1,2})$/),
+  qid: z.string().regex(QUESTION_ID_PATTERN),
   choiceIndex: z.number().int().min(0).max(CHOICES_COUNT - 1),
 });
 
