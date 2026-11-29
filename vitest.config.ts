@@ -13,7 +13,7 @@ export default defineConfig({
   test: {
     projects: [
       // 純粋ロジックの単体テスト（Node で動かす）
-      { test: { name: "unit", include: ["tests/unit/**/*.test.ts"], environment: "node" } },
+      { test: { name: "unit", include: ["tests/unit/**/*.test.ts", "tests/client/**/*.test.ts"], environment: "node" } },
       // Worker と Durable Object の結合テスト（Workers のランタイムで動かす）
       {
         plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: TEST_SECRETS } })],

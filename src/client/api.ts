@@ -1,0 +1,78 @@
+import type { AnswerResponse, StateView } from "../shared/types";
+import { remainingAtArrival, serverClockOffset } from "./ui-logic";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly reason?: string,
+    message = "API request failed",
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+let clockOffset: number | null = null;
+
+function adjustRemainingWithServerClock(value: unknown, serverNow: number, clientNow: number): void {
+  if (clockOffset === null) return;
+  const offset = clockOffset;
+  const adjust = (state: unknown) => {
+    if (!state || typeof state !== "object") return;
+    const question = (state as { question?: unknown }).question;
+    if (!question || typeof question !== "object") return;
+    const remaining = (question as { remainingMs?: unknown }).remainingMs;
+    if (typeof remaining !== "number") return;
+    (question as { remainingMs: number }).remainingMs = remainingAtArrival(serverNow, remaining, clientNow, offset);
+  };
+  adjust(value);
+  adjust((value as { state?: unknown } | null)?.state);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(path, { ...init, signal: controller.signal });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
+      throw new ApiError(res.status, body?.error ?? "internal", body?.reason);
+    }
+    const body = (await res.json()) as T;
+    const serverNowHeader = res.headers.get("X-Server-Now");
+    const serverNow = serverNowHeader === null || serverNowHeader.trim() === "" ? Number.NaN : Number(serverNowHeader);
+    if (Number.isFinite(serverNow)) {
+      const clientNow = performance.now();
+      clockOffset = serverClockOffset(clockOffset, serverNow, clientNow);
+      adjustRemainingWithServerClock(body, serverNow, clientNow);
+    }
+    return body;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function getState(): Promise<StateView> {
+  return request<StateView>("/api/state");
+}
+
+export function join(nickname: string, code: string, rejoin: boolean): Promise<{ rejoined: boolean; state: StateView }> {
+  return post("/api/join", { nickname, code, rejoin });
+}
+
+export function answer(qid: string, choiceIndex: number): Promise<AnswerResponse> {
+  return post("/api/answer", { qid, choiceIndex });
+}
+
+export function next(step: number): Promise<StateView> {
+  return post("/api/next", { step });
+}

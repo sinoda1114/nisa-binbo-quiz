@@ -3,11 +3,12 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
-import type { ApiErrorCode } from "../shared/types";
+import type { ApiErrorCode, StateView } from "../shared/types";
 import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
 import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
+import { normalizeRoomState } from "./room-state";
 import { matchesSecret } from "./secret-match";
 import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, statusBody } from "./schemas";
 
@@ -19,7 +20,7 @@ const PID_COOKIE = "__Host-pid";
 const PID_COOKIE_MAX_AGE_S = 3 * 24 * 60 * 60;
 const BODY_LIMIT_BYTES = 4 * 1024;
 
-type AppEnv = { Bindings: Env };
+type AppEnv = { Bindings: Env; Variables: { serverNow: number } };
 type Ctx = Context<AppEnv>;
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -27,8 +28,11 @@ const app = new Hono<AppEnv>().basePath("/api");
 app.use(secureHeaders());
 // 参加者ごと・刻々と変わる応答なので、途中のキャッシュに残させない。エラー応答にも付くよう先に置く
 app.use(async (c, next) => {
+  c.set("serverNow", Date.now());
   await next();
   c.header("Cache-Control", "no-store");
+  // 画面が通信遅延を差し引いて締切を計算できるようにする。時刻そのものは秘密ではない
+  c.header("X-Server-Now", String(c.get("serverNow")));
 });
 // 別のサイトからの書き込み（CSRF）を Origin / Sec-Fetch-Site で弾く。SameSite=Lax の Cookie と二重に守る。
 // API はエラーを JSON で返す決まりなので、Hono の csrf() のプレーンテキスト応答は使わない
@@ -52,6 +56,13 @@ function currentPid(c: Ctx): Promise<string | null> {
 
 function room(c: Ctx) {
   return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
+}
+
+/** デプロイ直後の旧 Durable Object は clockNow を返さない。新しい形も古い形も StateView にそろえる */
+function stateFromRoom(c: Ctx, value: unknown): StateView {
+  const normalized = normalizeRoomState(value, Date.now());
+  c.set("serverNow", normalized.clockNow);
+  return normalized.state;
 }
 
 function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413 | 500, error: ApiErrorCode) {
@@ -93,10 +104,11 @@ app.post("/join", async (c) => {
   const result = await room(c).join(name.nickname, name.nameKey, await currentPid(c), body.rejoin === true);
   if (!result.ok) return fail(c, 409, result.error);
   await issueCookie(c, result.pid);
-  return c.json({ rejoined: result.rejoined, state: await room(c).getState(result.pid) });
+  const state = stateFromRoom(c, await room(c).getState(result.pid));
+  return c.json({ rejoined: result.rejoined, state });
 });
 
-app.get("/state", async (c) => c.json(await room(c).getState(await currentPid(c))));
+app.get("/state", async (c) => c.json(stateFromRoom(c, await room(c).getState(await currentPid(c)))));
 
 app.post("/answer", async (c) => {
   const pid = await currentPid(c);
@@ -104,7 +116,11 @@ app.post("/answer", async (c) => {
   const body = await readBody(c, answerBody);
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).answer(pid, body.qid, body.choiceIndex);
-  return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  const value = result.value as typeof result.value & { clockNow?: unknown };
+  const { clockNow, ...response } = value;
+  c.set("serverNow", typeof clockNow === "number" ? clockNow : Date.now());
+  return c.json(response);
 });
 
 app.post("/next", async (c) => {
@@ -113,7 +129,8 @@ app.post("/next", async (c) => {
   const body = await readBody(c, nextBody);
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).next(pid, body.step);
-  return result.ok ? c.json(result.value) : fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  if (!result.ok) return fail(c, ROOM_ERROR_STATUS[result.error], result.error);
+  return c.json(stateFromRoom(c, result.value));
 });
 
 app.get("/ranking", async (c) => {

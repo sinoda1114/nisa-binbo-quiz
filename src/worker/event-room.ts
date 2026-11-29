@@ -21,6 +21,10 @@ export type JoinResult =
   | { ok: true; pid: string; rejoined: boolean }
   | { ok: false; error: "not-open" | "name-taken" | "full" | "already-joined" | "not-found" };
 
+/** Worker へ返す内部形。clockNow は HTTP 本文に出さず、X-Server-Now にだけ使う */
+type ClockedState = StateView & { clockNow: number };
+type ClockedAnswer = AnswerResponse & { clockNow: number };
+
 /** 参加者数の上限。想定は 10〜20 人。名前を変えて参加を繰り返されても、順位の計算が重くならないようにする */
 export const MAX_PARTICIPANTS = 100;
 export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: "no-participant" | "not-current" };
@@ -108,15 +112,16 @@ export class EventRoom extends DurableObject<Env> {
     return { ok: true, pid, rejoined: false };
   }
 
-  async getState(pid: string | null): Promise<StateView> {
+  async getState(pid: string | null): Promise<ClockedState> {
     const status = this.store.status();
-    const row = pid ? this.progress(pid, Date.now(), status) : null;
-    if (!row) return anonymousView(status);
-    return this.render(row, status, Date.now());
+    const now = Date.now();
+    const row = pid ? this.progress(pid, now, status) : null;
+    if (!row) return { ...anonymousView(status), clockNow: now };
+    return { ...(await this.render(row, status, now, now)), clockNow: now };
   }
 
   /** displayIndex は画面上の番号（0〜3）。参加者ごとの並びから元の番号に戻して採点する */
-  async answer(pid: string, qid: string, displayIndex: number): Promise<RoomResult<AnswerResponse>> {
+  async answer(pid: string, qid: string, displayIndex: number): Promise<RoomResult<ClockedAnswer>> {
     // 締切と回答時間は、回答を受け付けた時刻で決める（並びの計算を待つ時間を含めない）
     const receivedAt = Date.now();
     const qIndex = qIndexOfId(qid);
@@ -129,7 +134,7 @@ export class EventRoom extends DurableObject<Env> {
     if (this.revealClosing) return { ok: false, error: "not-current" };
     const statusAtReceive = this.store.status();
     const wasCurrent = questionIndexOf(stepAt(before.cursor)) === qIndex && before.deliveredAt !== null;
-    const execution = (async (): Promise<RoomResult<AnswerResponse>> => {
+    const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
       const now = Date.now();
       const status = this.store.status();
@@ -161,7 +166,7 @@ export class EventRoom extends DurableObject<Env> {
       const current = this.progress(pid, now, status) ?? row;
       return {
         ok: true,
-        value: { result: recorded ? resultView(qIndex, recorded) : null, state: await this.render(current, status, now) },
+        value: { result: recorded ? resultView(qIndex, recorded) : null, state: await this.render(current, status, now, now), clockNow: now },
       };
     })();
     // 発表前の回答だけを追跡する。発表後の回答は記録しないので、結果発表を待たせる必要はない
@@ -175,7 +180,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 判定やランキングを読み終えて次へ進む。step が今の段と違えば何もしない（二重送信で 2 段進まない） */
-  async next(pid: string, step: number): Promise<RoomResult<StateView>> {
+  async next(pid: string, step: number): Promise<RoomResult<ClockedState>> {
     const status = this.store.status();
     const row = this.store.participant(pid);
     if (!row) return { ok: false, error: "no-participant" };
@@ -331,7 +336,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 読み込みはすべて同期で先に済ませ、最後に並びの計算（非同期）だけを待つ。待つ間に書き込みはしない */
-  private async render(row: ParticipantRow, status: EventStatus, now: number): Promise<StateView> {
+  private async render(row: ParticipantRow, status: EventStatus, now: number, clockNow: number): Promise<StateView> {
     const step = stepAt(row.cursor);
     const qIndex = questionIndexOf(step);
     // 出題・判定では本人の全履歴も全員の履歴も読まない。完走・結果画面でだけ本人分を読む
@@ -354,7 +359,7 @@ export class EventRoom extends DurableObject<Env> {
     const answered = this.store.answer(row.pid, qIndex);
     if (answered) return { ...base, phase: "feedback", lastResult: resultView(qIndex, answered) };
     const phase: Phase = step.kind === "practice" ? "practice" : "question";
-    return { ...base, phase, question: await this.questionView(row, qIndex, now) };
+    return { ...base, phase, question: await this.questionView(row, qIndex, clockNow) };
   }
 
   private dropOrderCache(pid: string): void {

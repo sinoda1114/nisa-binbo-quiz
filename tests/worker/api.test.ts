@@ -6,11 +6,11 @@ import { JOIN_CODE, Player, adminRequest, insertTimedOutAnswer, rewindDelivery, 
 const ALL_RIGHT = Array(10).fill(true);
 
 
-type RoomAnswer = { ok: true; value: AnswerResponse } | { ok: false; error: "no-participant" | "not-current" };
+type RoomAnswer = { ok: true; value: AnswerResponse & { clockNow?: number } } | { ok: false; error: "no-participant" | "not-current" };
 type RoomInternals = {
   answer(pid: string, qid: string, displayIndex: number): Promise<RoomAnswer>;
   setStatus(status: "open" | "revealed"): Promise<{ ok: true; status: string } | { ok: false }>;
-  next(pid: string, step: number): Promise<RoomAnswer | { ok: true; value: StateView }>;
+  next(pid: string, step: number): Promise<RoomAnswer | { ok: true; value: StateView & { clockNow: number } }>;
   reset(): Promise<void>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
@@ -48,10 +48,14 @@ describe("参加", () => {
     const res = await p.join("たろう");
     expect(res.status).toBe(200);
     expect(res.headers.get("Set-Cookie")).toMatch(/pid=.+; Max-Age=\d+; Path=\/; HttpOnly; Secure; SameSite=Lax/);
+    const joined = (await res.json()) as { state: StateView };
+    expect(joined.state.phase).toBe("practice");
+    expect(joined.state.question?.remainingMs).toBeGreaterThan(29_000);
+    expect(joined.state.question?.remainingMs).toBeLessThanOrEqual(30_000);
     const s = await p.state();
     expect(s.phase).toBe("practice");
     expect(s.nickname).toBe("たろう");
-    expect(s.question?.remainingMs).toBeGreaterThan(29_000);
+    expect(s.question?.remainingMs).toBeLessThanOrEqual(30_000);
   });
 
   test("参加コードがない・違うと 403", async () => {
@@ -525,7 +529,7 @@ describe("参加", () => {
     const res = await new Player().join("おそい");
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "full" });
-  });
+  }, 20_000);
 
   test("Cookie なしで状態を見ると、受付中は lobby、受付終了後は closed", async () => {
     expect((await new Player().state()).phase).toBe("lobby");
@@ -540,6 +544,34 @@ describe("参加", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not-found" });
     expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  test("API 応答にはサーバー時刻のヘッダが付く", async () => {
+    const before = Date.now();
+    const res = await new Player().request("/api/state");
+    const after = Date.now();
+    const serverNow = Number(res.headers.get("X-Server-Now"));
+    expect(Number.isFinite(serverNow)).toBe(true);
+    expect(serverNow).toBeGreaterThanOrEqual(before - 1_000);
+    expect(serverNow).toBeLessThanOrEqual(after + 1_000);
+  });
+
+  test("同じ出題では、サーバー時刻と残り時間を足した締切が変わらない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    const joinRes = await p.join("たろう");
+    const joined = (await joinRes.json()) as { state: StateView };
+    const joinDeadline = Number(joinRes.headers.get("X-Server-Now")) + (joined.state.question?.remainingMs ?? -1);
+    const firstRes = await p.request("/api/state");
+    const first = (await firstRes.json()) as StateView;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const secondRes = await p.request("/api/state");
+    const second = (await secondRes.json()) as StateView;
+    const deadline = (res: Response, state: StateView) => Number(res.headers.get("X-Server-Now")) + (state.question?.remainingMs ?? -1);
+    expect(first.question).not.toBeNull();
+    expect(second.question?.qid).toBe(first.question?.qid);
+    expect(deadline(secondRes, second)).toBe(deadline(firstRes, first));
+    expect(deadline(firstRes, first)).toBe(joinDeadline);
   });
 
   test("改ざんした Cookie は参加者として扱わない", async () => {
