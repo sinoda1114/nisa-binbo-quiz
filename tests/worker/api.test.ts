@@ -390,13 +390,60 @@ describe("参加", () => {
         room.orderFor = original;
       }
     });
-    expect(res.beforeRows).toBe(0);
-    expect(res.before.phase).toBe("question");
+    // 未回答者の時間切れは確定してよい。確定済みでも、遅れている受付済み回答が残る間は判定を公開しない
+    expect(res.beforeRows).toBe(1);
+    expect(res.before.phase).toBe("answer-wait");
     expect(res.before.lastResult).toBeNull();
     expect(res.answerResult.ok).toBe(true);
     expect(res.correct).toBe(1);
     expect(res.after.phase).toBe("feedback");
     expect(res.after.lastResult?.timedOut).toBe(true);
+  });
+
+  test("受付済み回答の確定が遅れても、部屋全体の同期進行は止まらない", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("おそいひと");
+    await b.join("みているひと");
+    await startQuiz();
+    const s = await a.state();
+    const qid = s.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async (pid) => {
+        if (pid === pidOf(state, "おそいひと")) await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        // 受付時点では通信猶予に残し、そのあと第1問全体の終了時刻を過ぎたことにする
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
+        const pending = room.answer(pidOf(state, "おそいひと"), qid, questions[0].answerIndex);
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
+        await room.adminStats();
+        const during = await room.getState(pidOf(state, "みているひと"));
+        const stepDuring = Number(state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'quiz_step'").one().value);
+        release();
+        const answerResult = await pending;
+        const correct = state.storage.sql
+          .exec<{ correct: number }>("SELECT correct FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "おそいひと"))
+          .one().correct;
+        return { during, stepDuring, answerResult, correct };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.stepDuring).toBe(2);
+    expect(res.during.phase).toBe("question");
+    expect(res.during.question?.qid).toBe("q2");
+    expect(res.answerResult.ok).toBe(true);
+    if (!res.answerResult.ok) throw new Error("answer failed");
+    expect(res.answerResult.value.result?.correct).toBe(true);
+    expect(res.correct).toBe(1);
   });
 
   test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {
@@ -957,6 +1004,31 @@ describe("管理", () => {
       { qid: "q3", answered: 0, correct: 0 },
     ]);
     expect(JSON.stringify(stats.questions)).not.toMatch(/[HI]"/);
+  });
+
+  test("同期開始前に練習を終えた人は、第1問ではなく開始待ちとして集計する", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("まちぼうけ");
+    const fb = await p.answerCurrent(true);
+    await p.next(fb.step);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.byStep["waiting-start"]).toBe(1);
+    expect(stats.byStep.q1 ?? 0).toBe(0);
+  });
+
+  test("同期開始は実際の状態を返し、結果発表後の再送は拒否する", async () => {
+    await setStatus("open");
+    await new Player().join("かくにん");
+    const first = await adminRequest("/api/admin/start", { confirm: "START" });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true, eventStatus: "closed" });
+    const again = await adminRequest("/api/admin/start", { confirm: "START" });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ ok: true, eventStatus: "closed" });
+    await setStatus("revealed");
+    const afterReveal = await adminRequest("/api/admin/start", { confirm: "START" });
+    expect(afterReveal.status).toBe(409);
   });
 
   test("受付前から結果発表へは飛べず、結果発表の後は戻せない（409）", async () => {

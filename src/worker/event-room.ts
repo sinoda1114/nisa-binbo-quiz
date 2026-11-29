@@ -24,6 +24,7 @@ export type JoinResult =
 /** Worker へ返す内部形。clockNow は HTTP 本文に出さず、X-Server-Now にだけ使う */
 type ClockedState = StateView & { clockNow: number };
 type ClockedAnswer = AnswerResponse & { clockNow: number };
+type PendingAnswer = { pid: string; promise: Promise<unknown> };
 
 /** 参加者数の上限。想定は 10〜20 人。名前を変えて参加を繰り返されても、順位の計算が重くならないようにする */
 export const MAX_PARTICIPANTS = 100;
@@ -60,7 +61,7 @@ export class EventRoom extends DurableObject<Env> {
   /** 参加者・問題ごとの選択肢の並び。Durable Object が起き直しても、同じ種から同じ並びを計算できる */
   private readonly orderCache = new Map<string, number[]>();
   /** 発表前に受け付け、並びの計算や描画を待っている回答。結果発表はこれらが終わるまで公開を待つ */
-  private readonly pendingAnswers = new Set<Promise<unknown>>();
+  private readonly pendingAnswers = new Map<number, Set<PendingAnswer>>();
   /** 結果発表への切り替えを始めたか。true の間に届いた回答は、発表後の回答として記録しない */
   private revealClosing = false;
   /** 結果発表への切り替えを始めた時刻。待ち時間の間に締切をまたいでも、この時刻で時間切れを判定する */
@@ -130,15 +131,18 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 本番の同期クイズを始める。受付は同時に閉じ、全員を同じ第 1 問へ揃える */
-  async start(): Promise<{ ok: true } | { ok: false }> {
-    if (this.store.syncProgress()) return { ok: true };
+  async start(): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
+    if (this.store.syncProgress()) {
+      const current = this.store.status();
+      return current === "revealed" ? { ok: false } : { ok: true, status: current };
+    }
     const status = this.store.status();
     if (status !== "open" && status !== "closed") return { ok: false };
     const now = Date.now();
     this.store.setStatus("closed");
     this.store.setSyncProgress(FIRST_MAIN_STEP, now);
     this.store.moveAllToStep(FIRST_MAIN_STEP, now);
-    return { ok: true };
+    return { ok: true, status: "closed" };
   }
 
   async getState(pid: string | null): Promise<ClockedState> {
@@ -166,6 +170,7 @@ export class EventRoom extends DurableObject<Env> {
     const currentStep = syncAtReceive && !isPractice ? stepAt(syncAtReceive.step) : stepAt(before.cursor);
     const wasCurrent = questionIndexOf(currentStep) === qIndex && (isPractice ? before.deliveredAt !== null : syncAtReceive !== null);
     const deliveredAt = isPractice ? before.deliveredAt : (syncAtReceive?.startedAt ?? null);
+    const pending: PendingAnswer = { pid, promise: Promise.resolve() };
     const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
       const now = Date.now();
@@ -198,25 +203,29 @@ export class EventRoom extends DurableObject<Env> {
       // 早く答えた人が通信の応答を見て他の人へ教えられないようにするため、回答直後の result も隠す
       const syncNow = this.store.syncProgress();
       const currentSyncQuestion = syncNow && questionIndexOf(stepAt(syncNow.step)) === qIndex;
-      const hideUntilDeadline = status !== "revealed" && currentSyncQuestion && now < feedbackStartsAt(syncNow.startedAt);
+      const hideUntilDeadline =
+        status !== "revealed" &&
+        currentSyncQuestion &&
+        (now < feedbackStartsAt(syncNow.startedAt) || this.hasPendingAnswers(qIndex, pending));
       return {
         ok: true,
         value: {
           result: recorded && !hideUntilDeadline ? resultView(qIndex, recorded) : null,
-          state: await this.render(current, status, now, now),
+          state: await this.render(current, status, now, now, pending),
           clockNow: now,
         },
       };
     })();
+    pending.promise = execution;
     // 発表前の回答だけを追跡する。発表後の回答は記録しないので、結果発表を待たせる必要はない
     if (statusAtReceive === "revealed") return execution;
-    this.pendingAnswers.add(execution);
+    this.addPendingAnswer(qIndex, pending);
     try {
       return await execution;
     } finally {
-      this.pendingAnswers.delete(execution);
-      // 受付済みの回答が全部終わるまでは同期進行を止める。ここで空になったときだけ、止めていた進行を再開する
-      if (this.pendingAnswers.size === 0) this.ensureSyncProgress(this.expiryNow(Date.now()));
+      this.removePendingAnswer(qIndex, pending);
+      // 受付済みの回答が終わったあと、判定公開や次の段への進行をここで追いつかせる
+      this.ensureSyncProgress(this.expiryNow(Date.now()));
     }
   }
 
@@ -246,9 +255,11 @@ export class EventRoom extends DurableObject<Env> {
     this.ensureSyncProgress(this.expiryNow(now));
     this.settleExpiredPractice(now);
     const participants = this.store.allParticipants();
-    const byStep: Record<string, number> = Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0]));
+    const sync = this.store.syncProgress();
+    const byStep: Record<string, number> = { ...Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0])), "waiting-start": 0 };
     for (const p of participants) {
-      const label = stepLabel(stepAt(p.cursor));
+      // 練習を終えて開始待ちにいる人は cursor が第1問を指すが、同期開始前なので出題済みではない
+      const label = !sync && p.cursor >= FIRST_MAIN_STEP ? "waiting-start" : stepLabel(stepAt(p.cursor));
       byStep[label] = (byStep[label] ?? 0) + 1;
     }
     return {
@@ -278,7 +289,7 @@ export class EventRoom extends DurableObject<Env> {
       const generationAtStart = this.revealGeneration ?? this.generation;
       const closingAt = this.revealClosingAt ?? Date.now();
       try {
-        while (this.pendingAnswers.size > 0) await Promise.allSettled([...this.pendingAnswers]);
+        while (this.hasAnyPendingAnswers()) await Promise.allSettled(this.allPendingAnswers());
         // 待っている間にリセットや状態変更が割り込むことがある。許可されない遷移を上書きしないよう確かめ直す
         const currentNow = this.store.status();
         if (currentNow === "revealed") return { ok: true, status: currentNow };
@@ -356,9 +367,6 @@ export class EventRoom extends DurableObject<Env> {
   private ensureSyncProgress(now: number): void {
     let sync = this.store.syncProgress();
     if (!sync) return;
-    // 締切前に受け付けた回答が並びの計算を待っている間は、時間切れの確定と判定の公開を待つ。
-    // 先に時間切れを公開すると、その回答の確定後に表示済みの正誤や順位が変わってしまう
-    if (this.pendingAnswers.size > 0) return;
     let { step, startedAt } = sync;
     let changed = false;
     for (let guard = 0; guard < 100; guard++) {
@@ -385,10 +393,46 @@ export class EventRoom extends DurableObject<Env> {
     if (this.store.status() === "revealed") return;
     const settledAt = feedbackStartsAt(startedAt);
     for (const p of this.store.allParticipants()) {
-      if (this.store.answer(p.pid, qIndex) === null) {
+      if (this.store.answer(p.pid, qIndex) === null && !this.hasPendingParticipant(qIndex, p.pid)) {
         this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
       }
     }
+  }
+
+  private addPendingAnswer(qIndex: number, pending: PendingAnswer): void {
+    const set = this.pendingAnswers.get(qIndex) ?? new Set<PendingAnswer>();
+    set.add(pending);
+    this.pendingAnswers.set(qIndex, set);
+  }
+
+  private removePendingAnswer(qIndex: number, pending: PendingAnswer): void {
+    const set = this.pendingAnswers.get(qIndex);
+    if (!set) return;
+    set.delete(pending);
+    if (set.size === 0) this.pendingAnswers.delete(qIndex);
+  }
+
+  private hasPendingAnswers(qIndex: number, except?: PendingAnswer): boolean {
+    for (const pending of this.pendingAnswers.get(qIndex) ?? []) {
+      if (pending !== except) return true;
+    }
+    return false;
+  }
+
+  private hasPendingParticipant(qIndex: number, pid: string): boolean {
+    for (const pending of this.pendingAnswers.get(qIndex) ?? []) {
+      if (pending.pid === pid) return true;
+    }
+    return false;
+  }
+
+  private hasAnyPendingAnswers(): boolean {
+    for (const set of this.pendingAnswers.values()) if (set.size > 0) return true;
+    return false;
+  }
+
+  private allPendingAnswers(): Promise<unknown>[] {
+    return [...this.pendingAnswers.values()].flatMap((set) => [...set].map((pending) => pending.promise));
   }
 
   private questionCounts(): AdminStats["questions"] {
@@ -419,7 +463,13 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 読み込みはすべて同期で先に済ませ、最後に並びの計算（非同期）だけを待つ。待つ間に書き込みはしない */
-  private async render(row: ParticipantRow, status: EventStatus, now: number, clockNow: number): Promise<StateView> {
+  private async render(
+    row: ParticipantRow,
+    status: EventStatus,
+    now: number,
+    clockNow: number,
+    exceptPending?: PendingAnswer,
+  ): Promise<StateView> {
     const sync = this.store.syncProgress();
     const step = stepAt(sync?.step ?? row.cursor);
     const qIndex = questionIndexOf(step);
@@ -448,7 +498,7 @@ export class EventRoom extends DurableObject<Env> {
     if (step.kind === "done") return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     const answered = this.store.answer(row.pid, qIndex);
-    if (sync && now >= feedbackStartsAt(sync.startedAt) && this.pendingAnswers.size === 0) {
+    if (sync && now >= feedbackStartsAt(sync.startedAt) && !this.hasPendingAnswers(qIndex, exceptPending)) {
       const result = answered ?? timeoutAnswer(questionAt(qIndex).id);
       return { ...base, phase: "feedback", lastResult: resultView(qIndex, result) };
     }

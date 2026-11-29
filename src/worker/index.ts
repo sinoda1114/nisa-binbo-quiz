@@ -164,7 +164,7 @@ admin.post("/start", async (c) => {
   const body = await readBody(c, startBody);
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).start();
-  return result.ok ? c.json({ ok: true, eventStatus: "closed" }) : fail(c, 409, "invalid-transition");
+  return result.ok ? c.json({ ok: true, eventStatus: result.status }) : fail(c, 409, "invalid-transition");
 });
 
 admin.post("/remove", async (c) => {

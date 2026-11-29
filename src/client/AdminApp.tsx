@@ -3,7 +3,15 @@ import type { AdminStats, EventStatus } from "../shared/types";
 
 const STEP_LABELS: Record<string, string> = {
   practice: "練習",
+  "waiting-start": "開始待ち",
   done: "完走",
+};
+
+const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
+  waiting: "受付前",
+  open: "受付中",
+  closed: "受付終了",
+  revealed: "結果発表済み",
 };
 
 function stepLabel(step: string): string {
@@ -96,7 +104,7 @@ export function AdminApp() {
         <Show when={signedIn()}>
           <div class="admin-status">
             <span>状態</span>
-            <strong>{stats()?.eventStatus ?? "確認中"}</strong>
+            <strong>{stats() ? EVENT_STATUS_LABELS[stats()!.eventStatus] : "確認中"}</strong>
           </div>
           <div class="admin-actions">
             <button class="btn" type="button" disabled={busy() !== ""} onClick={() => void setStatus("open")}>

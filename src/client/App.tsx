@@ -440,7 +440,7 @@ function FeedbackScreen(props: {
       </Show>
       <Show
         when={result()?.isPractice}
-        fallback={<p class="fineprint">次の問題へ自動で進みます。</p>}
+        fallback={<p class="fineprint">次の画面へ自動で進みます。</p>}
       >
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : "本番の待機画面へ進む"}
@@ -482,7 +482,7 @@ function RankingScreen(props: { state: StateView }) {
       <Show when={props.state.ranking?.summary}>
         {(summary) => <RankingList summary={summary()} />}
       </Show>
-      <p class="fineprint">次の問題へ自動で進みます。</p>
+      <p class="fineprint">次の画面へ自動で進みます。</p>
     </section>
   );
 }
