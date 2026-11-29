@@ -12,6 +12,12 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventRoom"] }],
   "observability": { "enabled": true },
-  "secrets": { "required": ["COOKIE_SECRET", "SHUFFLE_SECRET", "ADMIN_TOKEN", "JOIN_CODE"] }
+  "secrets": { "required": ["COOKIE_SECRET", "SHUFFLE_SECRET", "ADMIN_TOKEN", "JOIN_CODE"] },
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }]
+    },
+    "secrets": { "required": ["COOKIE_SECRET", "SHUFFLE_SECRET", "ADMIN_TOKEN", "JOIN_CODE"] }
+  }
   // シークレット（wrangler secret put / .dev.vars）: いずれも 32 文字以上。required は存在だけを検査し、長さは実行時に検査する
 }

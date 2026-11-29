@@ -157,7 +157,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 ## 7. 配置・運用
 
-- Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。初回だけ、Worker にシークレットがないため、本番用の値だけを入れたファイルをプロジェクトの外（例: `~/.config/nisa-binbo-quiz/prod.vars`、権限は 600）に作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file ~/.config/nisa-binbo-quiz/prod.vars` でシークレットごと登録する。登録が済んだらこの平文ファイルは消し、2 回目以降は通常のデプロイ経路に戻す。
+- Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。初回だけ、Worker にシークレットがないため、本番用の値だけを入れたファイルをプロジェクトの外（例: `~/.config/nisa-binbo-quiz/prod.vars`、権限は 600）に作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file ~/.config/nisa-binbo-quiz/prod.vars` でシークレットごと登録する。登録が済んだらこの平文ファイルは消し、2 回目以降は通常のデプロイ経路に戻す。Preview では本番のシークレットを引き継がないため、本番とは別の値を `npx wrangler preview base-config secret put COOKIE_SECRET`（`SHUFFLE_SECRET`・`ADMIN_TOKEN`・`JOIN_CODE` も同様）で Previews Base に登録する。
 - 管理トークン・Cookie の署名鍵・並べ替えの鍵・参加コードは、Cloudflare のシークレットに置く。参加コードは会場の QR コードの URL のフラグメントにだけ載せる。`SHUFFLE_SECRET` は配信済みの問題の並びも決めるため、イベントの途中で変更しない。変えるときは参加者・回答を全消去してからにする。
 - イベント終了後に、問題ごとの正答率だけを控え（`GET /api/admin/stats` の `questions`）、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。
 - 問題の正解と解説は、金融庁・国税庁などの公開情報で裏取りし、`docs/06_QUESTIONS_SELECTED.md` に出典を残す。
