@@ -109,6 +109,17 @@ describe("参加", () => {
     expect((await p.state()).nickname).toBe("ごろう");
   });
 
+  test("本番 1 問目の配信後すぐ別名で参加し直しても、制限時間を巻き戻せない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("はやかえり");
+    await p.next((await p.answerCurrent(true)).step);
+    const res = await p.join("はやかえり二号");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already-joined" });
+    expect((await p.state()).nickname).toBe("はやかえり");
+  });
+
   test("時間切れが未確定でも、配信から猶予を過ぎていれば別の名前では参加できない", async () => {
     await setStatus("open");
     const p = new Player();
@@ -151,6 +162,19 @@ describe("参加", () => {
     const res = await p.answerJson(qid, right);
     expect(res.result?.correct).toBe(true);
     expect(res.result?.timedOut).toBe(false);
+  });
+
+  test("同じ Cookie の 2 つのタブで名前を直しても、参加者は二重に増えない", async () => {
+    await setStatus("open");
+    const firstTab = new Player();
+    await firstTab.join("たぶもと");
+    const secondTab = new Player();
+    secondTab.cookie = firstTab.cookie;
+    expect((await firstTab.join("たぶいち")).status).toBe(200);
+    expect((await secondTab.join("たぶに")).status).toBe(200);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(1);
+    expect((await secondTab.state()).nickname).toBe("たぶに");
   });
 
   test("参加者数が上限に達すると、新規参加は 409（full）", async () => {
@@ -400,6 +424,19 @@ describe("ランキング", () => {
     expect(after.state.phase).toBe("result");
     expect(after.state.summary?.answers).toHaveLength(10);
     expect(after.state.summary?.answers.every((a) => a.outcome === "unanswered")).toBe(true);
+  });
+
+  test("途中順位を開いた時点で、締切を過ぎた他の参加者の時間切れも順位に入る", async () => {
+    const [a, b] = [new Player(), new Player()];
+    await a.join("いちばん");
+    await b.join("おくれ");
+    const atRanking = await a.play([true, true, true, true, true]);
+    expect(atRanking.phase).toBe("ranking");
+    const onQ5 = await b.play([true, true, true, true]);
+    expect(onQ5.phase).toBe("question");
+    await rewindDelivery(34_000);
+    const s = await a.state();
+    expect(s.ranking?.summary.total).toBe(2);
   });
 
   test("最終結果の合計時間は、未回答を 30 秒とする最終順位の計算と一致する", async () => {

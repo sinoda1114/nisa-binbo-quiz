@@ -142,6 +142,11 @@ export class RoomStore {
     );
   }
 
+  /** 打ち間違いの直し。pid を変えずに名前だけ直すので、同じ Cookie の別タブからの重なった修正でも行が増えない */
+  renameParticipant(pid: string, nickname: string, nameKey: string): void {
+    this.sql.exec("UPDATE participants SET nickname = ?, name_key = ? WHERE pid = ?", nickname, nameKey, pid);
+  }
+
   markDelivered(pid: string, now: number): void {
     this.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ? AND delivered_at IS NULL", now, pid);
   }
@@ -220,6 +225,17 @@ export class RoomStore {
       )
       .toArray()
       .map((r) => ({ qIndex: r.q_index, answered: r.answered, correct: r.correct }));
+  }
+
+  /** 本人の本番の回答を問題の順で返す（練習は含めない） */
+  mainAnswersFor(pid: string): Answer[] {
+    return this.sql
+      .exec<AnswerSql>(
+        "SELECT pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out FROM answers WHERE pid = ? AND q_index >= 0 ORDER BY q_index",
+        pid,
+      )
+      .toArray()
+      .map(toAnswer);
   }
 
   /** 本番の回答を、参加者ごとに問題の順で返す（練習は含めない） */
