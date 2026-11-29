@@ -1,0 +1,45 @@
+import type { AnswerResponse, StateView } from "../shared/types";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message = "API request failed",
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new ApiError(res.status, body?.error ?? "internal");
+  }
+  return (await res.json()) as T;
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function getState(): Promise<StateView> {
+  return request<StateView>("/api/state");
+}
+
+export function join(nickname: string, code: string, rejoin: boolean): Promise<{ rejoined: boolean; state: StateView }> {
+  return post("/api/join", { nickname, code, rejoin });
+}
+
+export function answer(qid: string, choiceIndex: number): Promise<AnswerResponse> {
+  return post("/api/answer", { qid, choiceIndex });
+}
+
+export function next(step: number): Promise<StateView> {
+  return post("/api/next", { step });
+}

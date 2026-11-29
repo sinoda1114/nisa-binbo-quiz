@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft } from "../../src/client/ui-logic";
+
+describe("joinCodeFromHash", () => {
+  it("QR のフラグメントから参加コードを取り出す", () => {
+    expect(joinCodeFromHash("#c=abc123")).toBe("abc123");
+    expect(joinCodeFromHash("#c=abc%20123")).toBe("abc 123");
+  });
+
+  it("参加コードがなければ空文字を返す", () => {
+    expect(joinCodeFromHash("")).toBe("");
+    expect(joinCodeFromHash("#other=abc")).toBe("");
+  });
+});
+
+describe("secondsLeft", () => {
+  it("残り時間を切り上げて秒で返す", () => {
+    expect(secondsLeft(29_100)).toBe(30);
+    expect(secondsLeft(1)).toBe(1);
+    expect(secondsLeft(0)).toBe(0);
+    expect(secondsLeft(-100)).toBe(0);
+  });
+});
+
+describe("joinErrorMessage", () => {
+  it("API のエラーを参加者向けの文言にする", () => {
+    expect(joinErrorMessage("name-taken")).toBe("すでに使われています。他の名前を入力してください");
+    expect(joinErrorMessage("not-open")).toBe("現在は受付時間外です");
+    expect(joinErrorMessage("bad-code")).toBe("会場の QR コードから開き直してください");
+    expect(joinErrorMessage("not-found")).toBe("その名前の途中参加者は見つかりませんでした");
+  });
+});
+
+describe("outcomeLabel", () => {
+  it("結果一覧の記号と文言を返す", () => {
+    expect(outcomeLabel("correct")).toEqual({ mark: "◯", label: "正解" });
+    expect(outcomeLabel("wrong")).toEqual({ mark: "×", label: "不正解" });
+    expect(outcomeLabel("timeout")).toEqual({ mark: "−", label: "時間切れ" });
+    expect(outcomeLabel("unanswered")).toEqual({ mark: "−", label: "未回答" });
+  });
+});
