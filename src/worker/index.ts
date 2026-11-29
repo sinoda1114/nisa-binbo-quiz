@@ -8,6 +8,7 @@ import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
 import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
+import { normalizeRoomState } from "./room-state";
 import { matchesSecret } from "./secret-match";
 import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, statusBody } from "./schemas";
 
@@ -59,13 +60,9 @@ function room(c: Ctx) {
 
 /** デプロイ直後の旧 Durable Object は clockNow を返さない。新しい形も古い形も StateView にそろえる */
 function stateFromRoom(c: Ctx, value: unknown): StateView {
-  if (value && typeof value === "object" && typeof (value as { clockNow?: unknown }).clockNow === "number") {
-    const { clockNow, ...state } = value as StateView & { clockNow: number };
-    c.set("serverNow", clockNow);
-    return state;
-  }
-  c.set("serverNow", Date.now());
-  return value as StateView;
+  const normalized = normalizeRoomState(value, Date.now());
+  c.set("serverNow", normalized.clockNow);
+  return normalized.state;
 }
 
 function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413 | 500, error: ApiErrorCode) {
