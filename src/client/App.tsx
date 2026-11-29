@@ -100,7 +100,7 @@ export function App() {
 
 function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void }) {
   const [nickname, setNickname] = createSignal("");
-  const [rejoin, setRejoin] = createSignal(props.state.eventStatus !== "open");
+  const [rejoin, setRejoin] = createSignal(false);
   createEffect(() => {
     if (props.state.eventStatus === "open" && props.state.nickname === null) setRejoin(false);
   });
@@ -108,7 +108,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
   const [error, setError] = createSignal("");
   const code = joinCodeFromHash(window.location.hash);
   const open = () => props.state.eventStatus === "open";
-  const canRejoin = () => true;
+  const canRejoin = () => props.state.eventStatus !== "waiting";
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
