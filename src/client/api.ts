@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    readonly reason?: string,
     message = "API request failed",
   ) {
     super(message);
@@ -14,8 +15,8 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new ApiError(res.status, body?.error ?? "internal");
+    const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
+    throw new ApiError(res.status, body?.error ?? "internal", body?.reason);
   }
   return (await res.json()) as T;
 }

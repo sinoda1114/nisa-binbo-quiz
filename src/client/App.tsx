@@ -10,6 +10,7 @@ export function App() {
   const [bootError, setBootError] = createSignal(false);
   let refreshing = false;
   let revision = 0;
+  let terminalReveal = false;
 
   async function refresh() {
     if (refreshing) return;
@@ -17,7 +18,7 @@ export function App() {
     const started = revision;
     try {
       const nextState = await api.getState();
-      if (started === revision) setState(nextState);
+      if (started === revision && (!terminalReveal || nextState.eventStatus === "revealed")) setState(nextState);
       setBootError(false);
     } catch {
       setBootError(true);
@@ -27,6 +28,8 @@ export function App() {
   }
 
   function receive(nextState: StateView) {
+    if (terminalReveal && nextState.eventStatus !== "revealed") return;
+    terminalReveal ||= nextState.eventStatus === "revealed";
     revision += 1;
     setState(nextState);
     setBootError(false);
@@ -38,7 +41,8 @@ export function App() {
     const timer = setInterval(() => {
       const s = state();
       if (!s) return;
-      if (!s.nickname || s.phase === "waiting-reveal" || s.phase === "closed") {
+      if (s.phase === "result") return;
+      if ((!s.nickname && s.eventStatus !== "revealed") || s.phase === "waiting-reveal" || s.phase === "closed") {
         void refresh();
       } else {
         // 出題・判定・ランキングの画面でも、結果発表だけは操作なしで受け取る
@@ -101,8 +105,11 @@ export function App() {
 function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void }) {
   const [nickname, setNickname] = createSignal("");
   const [rejoin, setRejoin] = createSignal(false);
+  let previousStatus = props.state.eventStatus;
   createEffect(() => {
-    if (props.state.eventStatus === "open" && props.state.nickname === null) setRejoin(false);
+    const status = props.state.eventStatus;
+    if (status === "open" && previousStatus !== "open") setRejoin(false);
+    previousStatus = status;
   });
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -124,7 +131,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
       const res = await api.join(nickname().trim(), code(), rejoin());
       props.onJoined(res.state);
     } catch (err) {
-      setError(err instanceof api.ApiError ? joinErrorMessage(err.code) : joinErrorMessage("internal"));
+      setError(err instanceof api.ApiError ? joinErrorMessage(err.code, err.reason) : joinErrorMessage("internal"));
     } finally {
       setBusy(false);
     }
@@ -163,6 +170,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
             <input
               value={nickname()}
               onInput={(e) => setNickname(e.currentTarget.value)}
+              maxlength={64}
               autocomplete="nickname"
               required
               disabled={busy() || (!rejoin() && !open())}
@@ -206,18 +214,20 @@ function QuestionScreen(props: {
     setLeftMs(q.remainingMs);
     const deadline = Date.now() + q.remainingMs;
     let asked = false;
+    let retry: ReturnType<typeof setInterval> | undefined;
     const interval = setInterval(() => {
       const rest = Math.max(0, deadline - Date.now());
       setLeftMs(rest);
       if (rest === 0 && !asked) {
         asked = true;
-        // サーバーには通信遅れの 3 秒猶予がある。表示上の 0 秒から少し待って確定を取りに行く
-        const retry = setInterval(() => void props.refresh(), 3400);
-        setTimeout(() => clearInterval(retry), 15000);
-        onCleanup(() => clearInterval(retry));
+        // サーバーには通信遅れの 3 秒猶予がある。判定へ進むまで、通信が戻るのを待ち続ける
+        retry = setInterval(() => void props.refresh(), 3400);
       }
     }, 100);
-    onCleanup(() => clearInterval(interval));
+    onCleanup(() => {
+      clearInterval(interval);
+      if (retry !== undefined) clearInterval(retry);
+    });
   });
 
   async function choose(index: number) {
