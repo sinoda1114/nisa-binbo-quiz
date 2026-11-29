@@ -20,7 +20,7 @@ function compensateNetworkDelay(value: unknown, roundTripMs: number): void {
     const remaining = (question as { remainingMs?: unknown }).remainingMs;
     if (typeof remaining !== "number") return;
     // 応答が端末へ届くまでに進んだ時間を引く。往復のちょうど半分とは限らないが、引かないより締切に近い
-    (question as { remainingMs: number }).remainingMs = Math.max(0, remaining - Math.round(roundTripMs / 2));
+    (question as { remainingMs: number }).remainingMs = Math.max(0, remaining - Math.min(1000, Math.round(roundTripMs / 2)));
   };
   adjust(value);
   adjust((value as { state?: unknown } | null)?.state);

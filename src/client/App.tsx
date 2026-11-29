@@ -13,17 +13,27 @@ export function App() {
   let terminalReveal = false;
   let lastResultCheck = 0;
 
+  function acceptState(nextState: StateView) {
+    const current = state();
+    const becameAnonymous = current?.nickname !== null && nextState.nickname === null;
+    const resetAfterReveal = terminalReveal && nextState.eventStatus !== "revealed";
+    if (!becameAnonymous && !resetAfterReveal) {
+      if (current && nextState.eventStatus !== "revealed" && nextState.step < current.step) return;
+      if (current?.phase === "feedback" && (nextState.phase === "question" || nextState.phase === "practice") && nextState.step === current.step) return;
+    }
+    terminalReveal = nextState.eventStatus === "revealed";
+    revision += 1;
+    setState(nextState);
+    setBootError(false);
+  }
+
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
     const started = revision;
     try {
       const nextState = await api.getState();
-      const resetAfterReveal = terminalReveal && nextState.eventStatus !== "revealed" && nextState.nickname === null;
-      if (started === revision && (!terminalReveal || nextState.eventStatus === "revealed" || resetAfterReveal)) {
-        terminalReveal = nextState.eventStatus === "revealed";
-        setState(nextState);
-      }
+      if (started === revision) acceptState(nextState);
       setBootError(false);
     } catch {
       setBootError(true);
@@ -33,19 +43,12 @@ export function App() {
   }
 
   function receive(nextState: StateView) {
-    if (terminalReveal && nextState.eventStatus !== "revealed") return;
-    const current = state();
-    if (current && nextState.eventStatus !== "revealed" && nextState.step < current.step) return;
-    if (current?.phase === "feedback" && (nextState.phase === "question" || nextState.phase === "practice") && nextState.step === current.step) return;
-    terminalReveal ||= nextState.eventStatus === "revealed";
-    revision += 1;
-    setState(nextState);
-    setBootError(false);
+    acceptState(nextState);
   }
 
   onMount(() => {
     void refresh();
-    // 受付開始や結果発表を待つ画面だけを定期確認する。出題中は端末側の残り時間で進める
+    // 受付開始・時間切れ・結果発表・リセットを操作なしで受け取る。要求は 1 本ずつに絞る
     const timer = setInterval(() => {
       const s = state();
       if (!s) return;
@@ -57,14 +60,7 @@ export function App() {
         }
         return;
       }
-      if ((!s.nickname && s.eventStatus !== "revealed") || s.phase === "waiting-reveal" || s.phase === "closed") {
-        void refresh();
-      } else {
-        // 出題・判定・ランキングの画面でも、結果発表だけは操作なしで受け取る
-        void api.getState().then((nextState) => {
-          if (nextState.eventStatus === "revealed") receive(nextState);
-        }).catch(() => undefined);
-      }
+      void refresh();
     }, 2500);
     onCleanup(() => clearInterval(timer));
   });
@@ -155,6 +151,9 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
   });
   const open = () => props.state.eventStatus === "open";
   const canRejoin = () => props.state.eventStatus !== "waiting";
+  createEffect(() => {
+    if (props.state.eventStatus === "waiting") setRejoin(false);
+  });
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -234,7 +233,7 @@ function QuestionScreen(props: {
   onAnswered: (state: StateView) => void;
   refresh: () => Promise<void>;
 }) {
-  const [leftMs, setLeftMs] = createSignal(0);
+  const [leftMs, setLeftMs] = createSignal(props.state.question?.remainingMs ?? 0);
   const [selected, setSelected] = createSignal<number | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -306,7 +305,7 @@ function QuestionScreen(props: {
     <section class="sheet quiz-sheet">
       <div class="quiz-topline">
         <p class="kicker">{isPractice() ? "練習です" : `第 ${props.state.questionNumber} 問 / ${props.state.totalQuestions} 問`}</p>
-        <div class="count" classList={{ danger: secondsLeft(leftMs()) <= 5 }} aria-live="polite">
+        <div class="count" classList={{ danger: secondsLeft(leftMs()) <= 5 }}>
           <span class="count-number">{secondsLeft(leftMs())}</span>
           <span class="count-unit">秒</span>
         </div>
