@@ -9,12 +9,15 @@ export function App() {
   const [state, setState] = createSignal<StateView | null>(null);
   const [bootError, setBootError] = createSignal(false);
   let refreshing = false;
+  let revision = 0;
 
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
+    const started = revision;
     try {
-      setState(await api.getState());
+      const nextState = await api.getState();
+      if (started === revision) setState(nextState);
       setBootError(false);
     } catch {
       setBootError(true);
@@ -24,6 +27,7 @@ export function App() {
   }
 
   function receive(nextState: StateView) {
+    revision += 1;
     setState(nextState);
     setBootError(false);
   }
@@ -34,7 +38,14 @@ export function App() {
     const timer = setInterval(() => {
       const s = state();
       if (!s) return;
-      if (!s.nickname || s.phase === "waiting-reveal" || s.phase === "closed") void refresh();
+      if (!s.nickname || s.phase === "waiting-reveal" || s.phase === "closed") {
+        void refresh();
+      } else {
+        // 出題・判定・ランキングの画面でも、結果発表だけは操作なしで受け取る
+        void api.getState().then((nextState) => {
+          if (nextState.eventStatus === "revealed") receive(nextState);
+        }).catch(() => undefined);
+      }
     }, 2500);
     onCleanup(() => clearInterval(timer));
   });
@@ -90,11 +101,14 @@ export function App() {
 function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void }) {
   const [nickname, setNickname] = createSignal("");
   const [rejoin, setRejoin] = createSignal(props.state.eventStatus !== "open");
+  createEffect(() => {
+    if (props.state.eventStatus === "open" && props.state.nickname === null) setRejoin(false);
+  });
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const code = joinCodeFromHash(window.location.hash);
   const open = () => props.state.eventStatus === "open";
-  const canRejoin = () => props.state.eventStatus === "open" || props.state.eventStatus === "closed";
+  const canRejoin = () => true;
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -115,9 +129,9 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     <section class="sheet">
       <p class="kicker">家計簿の一ページ</p>
       <h1 class="title">NISA貧乏クイズ</h1>
-      <Show when={!open() && !rejoin()}>
+      <Show when={!open() && (!rejoin() || props.state.eventStatus === "waiting")}>
         <div class="notice">
-          <p class="headline">{props.state.eventStatus === "waiting" ? "受付開始前です" : "受付は終了しました"}</p>
+          <p class="headline">{props.state.eventStatus === "waiting" ? "受付開始前です" : props.state.eventStatus === "revealed" ? "結果発表は終わりました" : "受付は終了しました"}</p>
           <p class="lead">
             {props.state.eventStatus === "waiting"
               ? "会場で開始の合図があるまでお待ちください。開くとこの画面で参加できます。"
@@ -144,7 +158,6 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
             <input
               value={nickname()}
               onInput={(e) => setNickname(e.currentTarget.value)}
-              maxlength={12}
               autocomplete="nickname"
               required
               disabled={busy() || (!rejoin() && !open())}
@@ -194,7 +207,9 @@ function QuestionScreen(props: {
       if (rest === 0 && !asked) {
         asked = true;
         // サーバーには通信遅れの 3 秒猶予がある。表示上の 0 秒から少し待って確定を取りに行く
-        setTimeout(() => void props.refresh(), 3400);
+        const retry = setInterval(() => void props.refresh(), 3400);
+        setTimeout(() => clearInterval(retry), 15000);
+        onCleanup(() => clearInterval(retry));
       }
     }, 100);
     onCleanup(() => clearInterval(interval));
@@ -216,6 +231,7 @@ function QuestionScreen(props: {
         await props.refresh();
       } else {
         setError("回答を送信できませんでした。通信を確かめて、もう一度押してください");
+        if (err instanceof api.ApiError && err.code === "no-participant") await props.refresh();
       }
     }
   }
@@ -297,6 +313,7 @@ function FeedbackScreen(props: {
         <p class="answer-text">{result()?.correctText}</p>
       </div>
       <p class="explanation">{result()?.explanation}</p>
+      <p class="fineprint">{DISCLAIMER}</p>
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
@@ -339,6 +356,7 @@ function RankingScreen(props: {
   async function advance() {
     if (busy()) return;
     setBusy(true);
+    setError("");
     try {
       props.onNext(await api.next(props.state.step));
     } catch {

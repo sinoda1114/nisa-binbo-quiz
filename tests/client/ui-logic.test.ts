@@ -5,6 +5,7 @@ describe("joinCodeFromHash", () => {
   it("QR のフラグメントから参加コードを取り出す", () => {
     expect(joinCodeFromHash("#c=abc123")).toBe("abc123");
     expect(joinCodeFromHash("#c=abc%20123")).toBe("abc 123");
+    expect(joinCodeFromHash("#c=a+b")).toBe("a+b");
   });
 
   it("参加コードがなければ空文字を返す", () => {

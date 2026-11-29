@@ -3,8 +3,13 @@ import type { ApiErrorCode, QuestionOutcome } from "../shared/types";
 /** 会場 QR の URL フラグメント（#c=...）から参加コードを取り出す。フラグメントはサーバーへ送られない */
 export function joinCodeFromHash(hash: string): string {
   if (!hash.startsWith("#")) return "";
-  const params = new URLSearchParams(hash.slice(1));
-  return params.get("c") ?? "";
+  const raw = hash.slice(1);
+  if (!raw.startsWith("c=")) return "";
+  try {
+    return decodeURIComponent(raw.slice(2));
+  } catch {
+    return raw.slice(2);
+  }
 }
 
 /** 残りミリ秒を画面用に秒へ直す。29.1 秒は「あと 30 秒」と見せ、0 未満にはしない */
