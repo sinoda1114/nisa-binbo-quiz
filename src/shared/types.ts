@@ -35,7 +35,9 @@ export type EventStatus = "waiting" | "open" | "closed" | "revealed";
 
 export type Phase =
   | "lobby"
+  | "waiting-start"
   | "practice"
+  | "answer-wait"
   | "question"
   | "feedback"
   | "ranking"

@@ -108,6 +108,23 @@ export class RoomStore {
     this.sql.exec("INSERT INTO meta (key, value) VALUES ('status', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", status);
   }
 
+  /** 同期クイズの現在の段と、その段が始まった時刻。未開始なら null */
+  syncProgress(): { step: number; startedAt: number } | null {
+    const rows = this.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta WHERE key IN ('quiz_step', 'step_started_at')").toArray();
+    const values = new Map(rows.map((r) => [r.key, r.value]));
+    const step = Number(values.get("quiz_step"));
+    const startedAt = Number(values.get("step_started_at"));
+    return Number.isInteger(step) && Number.isFinite(startedAt) ? { step, startedAt } : null;
+  }
+
+  setSyncProgress(step: number, startedAt: number): void {
+    this.sql.exec("INSERT INTO meta (key, value) VALUES ('quiz_step', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(step));
+    this.sql.exec(
+      "INSERT INTO meta (key, value) VALUES ('step_started_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(startedAt),
+    );
+  }
+
   participant(pid: string): ParticipantRow | null {
     const row = this.sql
       .exec<ParticipantSql>("SELECT pid, nickname, cursor, delivered_at, finished_at, rejoined_at FROM participants WHERE pid = ?", pid)
@@ -149,6 +166,11 @@ export class RoomStore {
 
   markDelivered(pid: string, now: number): void {
     this.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ? AND delivered_at IS NULL", now, pid);
+  }
+
+  /** 同期クイズでは全員が同じ段にいる。問題なら共通の配信時刻、ランキングや完走なら空にする */
+  moveAllToStep(step: number, deliveredAt: number | null): void {
+    this.sql.exec("UPDATE participants SET cursor = ?, delivered_at = ?", step, deliveredAt);
   }
 
   /** 名前での再入場があった行に印を付ける。印のある行は「打ち間違いの直し」による改名を許可しない */

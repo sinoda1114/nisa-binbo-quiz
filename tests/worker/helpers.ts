@@ -2,6 +2,9 @@ import { exports } from "cloudflare:workers";
 import practice from "../../src/questions/practice.json";
 import questions from "../../src/questions/questions.json";
 import type { AnswerResponse, StateView } from "../../src/shared/types";
+import { FEEDBACK_MS, RANKING_MS } from "../../src/worker/event-room";
+import { GRACE_MS, TIME_LIMIT_MS } from "../../src/worker/scoring";
+import { stepAt } from "../../src/worker/steps";
 
 export const ADMIN_TOKEN = "test-admin-token-0123456789abcdef";
 export const JOIN_CODE = "test-join-code-0123456789abcdefgh";
@@ -59,18 +62,32 @@ export class Player {
     return (await this.answerJson(s.question.qid, index)).state;
   }
 
-  /** 練習を終え、本番を correctFlags のとおりに答え、ランキングも読み進める。答え終えた後のランキングでは止まる */
+  /** 練習を終え、同期クイズを correctFlags のとおりに答える。時間はテスト用に進める。答え終えた後のランキングでは止まる */
   async play(correctFlags: boolean[]): Promise<StateView> {
     let s = await this.state();
     let i = 0;
     while (s.phase !== "waiting-reveal" && s.phase !== "result") {
-      if (s.phase === "practice") s = await this.answerCurrent(true);
-      else if (s.phase === "question") {
+      if (s.phase === "practice") {
+        s = await this.answerCurrent(true);
+      } else if (s.phase === "feedback" && s.lastResult?.isPractice) {
+        s = await this.next(s.step);
+      } else if (s.phase === "waiting-start") {
+        await startQuiz();
+        s = await this.state();
+      } else if (s.phase === "question") {
         if (i >= correctFlags.length) return s;
         s = await this.answerCurrent(correctFlags[i++]);
-      } else if (s.phase === "ranking" && i >= correctFlags.length) return s;
-      else if (s.phase === "feedback" || s.phase === "ranking") s = await this.next(s.step);
-      else throw new Error(`unexpected phase ${s.phase}`);
+      } else if (s.phase === "answer-wait" || s.phase === "feedback") {
+        // 進行の確認だけなら判定画面で止まる必要はない。1 段まとめて終わらせて次の問題へ進める
+        await finishSyncStep();
+        s = await this.state();
+      } else if (s.phase === "ranking") {
+        if (i >= correctFlags.length) return s;
+        await finishSyncStep();
+        s = await this.state();
+      } else {
+        throw new Error(`unexpected phase ${s.phase}`);
+      }
     }
     return s;
   }
@@ -91,6 +108,49 @@ export async function adminRequest(path: string, body?: unknown, token = ADMIN_T
 export async function setStatus(status: "open" | "closed" | "revealed") {
   const res = await adminRequest("/api/admin/status", { status });
   if (!res.ok) throw new Error(`status ${status}: ${res.status}`);
+}
+
+export async function startQuiz() {
+  const res = await adminRequest("/api/admin/start", { confirm: "START" });
+  if (!res.ok) throw new Error(`start: ${res.status}`);
+}
+
+async function shiftSyncStart(calculate: (step: number, now: number) => number) {
+  const { env } = await import("cloudflare:workers");
+  const { runInDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
+  await runInDurableObject(stub, (_instance, state) => {
+    const step = Number(state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'quiz_step'").toArray()[0]?.value);
+    if (!Number.isInteger(step)) throw new Error("quiz has not started");
+    state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(calculate(step, Date.now())));
+  });
+}
+
+/** 同期の段の開始時刻を ms だけ過去にずらす（時計を進めたのと同じ） */
+export async function rewindSync(ms: number) {
+  const { env } = await import("cloudflare:workers");
+  const { runInDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
+  await runInDurableObject(stub, (_instance, state) => {
+    state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - ? WHERE key = 'step_started_at'", ms);
+  });
+}
+
+/** 現在の同期問題を、ちょうど回答受付の終わった時刻まで進める（判定はまだ画面に残る） */
+export async function moveSyncToFeedback() {
+  await shiftSyncStart((_step, now) => now - TIME_LIMIT_MS - GRACE_MS);
+}
+
+/** 現在の同期の段を、ちょうど終わる時刻まで進める。次の state 取得で次の段へ進む */
+export async function finishSyncStep() {
+  await shiftSyncStart((step, now) => {
+    const s = stepAt(step);
+    const duration = s.kind === "question" ? TIME_LIMIT_MS + GRACE_MS + FEEDBACK_MS : s.kind === "ranking" ? RANKING_MS : 0;
+    if (!duration) throw new Error(`cannot finish step ${step}`);
+    return now - duration;
+  });
 }
 
 /** 配信時刻を ms だけ過去にずらす（時計を進めたのと同じ。締切と時間切れの確認に使う） */

@@ -17,7 +17,7 @@ export default defineConfig({
       // Worker と Durable Object の結合テスト（Workers のランタイムで動かす）
       {
         plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: TEST_SECRETS } })],
-        test: { name: "worker", include: ["tests/worker/**/*.test.ts"] },
+        test: { name: "worker", include: ["tests/worker/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 20_000 },
       },
     ],
   },

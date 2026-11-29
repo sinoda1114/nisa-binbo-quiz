@@ -3,8 +3,8 @@ import type { AdminStats, AnswerResponse, EventStatus, Phase, QuestionView, Stat
 import type { Env } from "./env";
 import { decideJoin } from "./name";
 import type { RankInput } from "./ranking";
-import { type ParticipantRow, RoomStore } from "./room-store";
-import { TIME_LIMIT_MS, isExpired, judgeAnswer, timeoutAnswer } from "./scoring";
+import { PRACTICE_INDEX, type ParticipantRow, RoomStore } from "./room-store";
+import { GRACE_MS, TIME_LIMIT_MS, isExpired, judgeAnswer, timeoutAnswer } from "./scoring";
 import { applyOrder, shuffleOrder } from "./shuffle";
 import { STEPS, TOTAL_QUESTIONS, stepAt } from "./steps";
 import {
@@ -29,6 +29,13 @@ type ClockedAnswer = AnswerResponse & { clockNow: number };
 export const MAX_PARTICIPANTS = 100;
 export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: "no-participant" | "not-current" };
 
+/** 判定を見せる時間。正解は全員の受付が終わるまで出さず、そのあと自動で次へ進む */
+export const FEEDBACK_MS = 12_000;
+/** 途中ランキングを見せる時間 */
+export const RANKING_MS = 15_000;
+/** 同期クイズの最初の段。STEPS の 0 は個別に進める練習、1 は本番 1 問目 */
+const FIRST_MAIN_STEP = 1;
+
 /** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
 const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
   waiting: ["open"],
@@ -36,6 +43,16 @@ const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
   closed: ["open", "revealed"],
   revealed: [],
 };
+
+function syncStepDuration(step: ReturnType<typeof stepAt>): number | null {
+  if (step.kind === "question") return TIME_LIMIT_MS + GRACE_MS + FEEDBACK_MS;
+  if (step.kind === "ranking") return RANKING_MS;
+  return null;
+}
+
+function feedbackStartsAt(startedAt: number): number {
+  return startedAt + TIME_LIMIT_MS + GRACE_MS;
+}
 
 /** 1 イベント = 1 インスタンス。参加者・進行・時間切れ・イベント状態を持つ唯一の場所。 */
 export class EventRoom extends DurableObject<Env> {
@@ -70,9 +87,9 @@ export class EventRoom extends DurableObject<Env> {
    */
   async join(nickname: string, nameKey: string, currentPid: string | null, allowRejoin: boolean): Promise<JoinResult> {
     const now = Date.now();
-    // 時間切れがまだ記録されていなくても、締切を過ぎた問題はここで確定する。
-    // 確定前の行を「まだ答えていない」と誤って消し、別名で参加し直させない
-    this.settleExpired(now);
+    this.ensureSyncProgress(this.expiryNow(now));
+    // 練習の時間切れがまだ記録されていなくても、締切を過ぎた問題はここで確定する
+    this.settleExpiredPractice(now);
     const existing = this.store.participantByNameKey(nameKey);
     const owner = currentPid ? this.store.participant(currentPid) : null;
     // 戻り先がないのに新しい参加者を作ると、その Cookie で元の席に戻れなくなる。打ち間違いは参加者を増やさず拒否する
@@ -112,10 +129,23 @@ export class EventRoom extends DurableObject<Env> {
     return { ok: true, pid, rejoined: false };
   }
 
+  /** 本番の同期クイズを始める。受付は同時に閉じ、全員を同じ第 1 問へ揃える */
+  async start(): Promise<{ ok: true } | { ok: false }> {
+    if (this.store.syncProgress()) return { ok: true };
+    const status = this.store.status();
+    if (status !== "open" && status !== "closed") return { ok: false };
+    const now = Date.now();
+    this.store.setStatus("closed");
+    this.store.setSyncProgress(FIRST_MAIN_STEP, now);
+    this.store.moveAllToStep(FIRST_MAIN_STEP, now);
+    return { ok: true };
+  }
+
   async getState(pid: string | null): Promise<ClockedState> {
     const status = this.store.status();
     const now = Date.now();
-    const row = pid ? this.progress(pid, now, status) : null;
+    this.ensureSyncProgress(this.expiryNow(now));
+    const row = pid ? this.progressPractice(pid, now, status) : null;
     if (!row) return { ...anonymousView(status), clockNow: now };
     return { ...(await this.render(row, status, now, now)), clockNow: now };
   }
@@ -126,17 +156,20 @@ export class EventRoom extends DurableObject<Env> {
     const receivedAt = Date.now();
     const qIndex = qIndexOfId(qid);
     if (qIndex === null) return { ok: false, error: "not-current" };
-    // 配信済みかは、並びの計算（非同期）を待つ前に確かめる。時刻の大小ではなく、
-    // このリクエストの同期な処理に入った時点で配信済みだったかで決める（同じミリ秒なら拒否しない）
     const before = this.store.participant(pid);
     if (!before) return { ok: false, error: "no-participant" };
     // 結果発表への切り替えが始まっていれば、公開前でも新しい回答は受け付けない
     if (this.revealClosing) return { ok: false, error: "not-current" };
     const statusAtReceive = this.store.status();
-    const wasCurrent = questionIndexOf(stepAt(before.cursor)) === qIndex && before.deliveredAt !== null;
+    const syncAtReceive = this.store.syncProgress();
+    const isPractice = qIndex === PRACTICE_INDEX;
+    const currentStep = syncAtReceive && !isPractice ? stepAt(syncAtReceive.step) : stepAt(before.cursor);
+    const wasCurrent = questionIndexOf(currentStep) === qIndex && (isPractice ? before.deliveredAt !== null : syncAtReceive !== null);
+    const deliveredAt = isPractice ? before.deliveredAt : (syncAtReceive?.startedAt ?? null);
     const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
       const now = Date.now();
+      this.ensureSyncProgress(this.expiryNow(now));
       const status = this.store.status();
       const row = this.store.participant(pid);
       if (!row) return { ok: false, error: "no-participant" };
@@ -145,16 +178,13 @@ export class EventRoom extends DurableObject<Env> {
       // 並びの計算を待つ間に結果発表へ切り替わっても、受付時点では発表前だった回答は残す。
       // 結果発表は pendingAnswers が空になるまで待つので、公開済みの最終順位があとから変わらない
       if (statusAtReceive !== "revealed") {
-        // 受付時点で今の問題だった回答は、並びの計算を待つ間に「次へ」や時間切れの確定が割り込んでも記録する。
-        // 次へ進んだ後に届いた回答は、受付時点の wasCurrent が false なのでここに入らない
         if (!stored && !wasCurrent) return { ok: false, error: "not-current" };
-        // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答で上書きする。
-        // すでに確定した時間切れに対して受付時刻も締切を過ぎている再送は、judgeAnswer が時間切れのまま返す
-        if (wasCurrent && (!stored || stored.timedOut)) {
+        // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答で上書きする
+        if (wasCurrent && deliveredAt !== null && (!stored || stored.timedOut)) {
           const q = questionAt(qIndex);
           const judged = judgeAnswer({
             qid,
-            deliveredAt: row.deliveredAt as number,
+            deliveredAt,
             receivedAt,
             choiceIndex: order[displayIndex],
             answerIndex: q.answerIndex,
@@ -163,10 +193,19 @@ export class EventRoom extends DurableObject<Env> {
         }
       }
       const recorded = this.store.answer(pid, qIndex);
-      const current = this.progress(pid, now, status) ?? row;
+      const current = this.progressPractice(pid, now, status) ?? row;
+      // 同期クイズでは、全員分の受付が終わるまで正解・解説を返さない。
+      // 早く答えた人が通信の応答を見て他の人へ教えられないようにするため、回答直後の result も隠す
+      const syncNow = this.store.syncProgress();
+      const currentSyncQuestion = syncNow && questionIndexOf(stepAt(syncNow.step)) === qIndex;
+      const hideUntilDeadline = status !== "revealed" && currentSyncQuestion && now < feedbackStartsAt(syncNow.startedAt);
       return {
         ok: true,
-        value: { result: recorded ? resultView(qIndex, recorded) : null, state: await this.render(current, status, now, now), clockNow: now },
+        value: {
+          result: recorded && !hideUntilDeadline ? resultView(qIndex, recorded) : null,
+          state: await this.render(current, status, now, now),
+          clockNow: now,
+        },
       };
     })();
     // 発表前の回答だけを追跡する。発表後の回答は記録しないので、結果発表を待たせる必要はない
@@ -179,30 +218,31 @@ export class EventRoom extends DurableObject<Env> {
     }
   }
 
-  /** 判定やランキングを読み終えて次へ進む。step が今の段と違えば何もしない（二重送信で 2 段進まない） */
+  /** 練習の判定を読み終えて待機画面へ進む。本番は自動進行なので、同期開始後の next は何もしない */
   async next(pid: string, step: number): Promise<RoomResult<ClockedState>> {
     const status = this.store.status();
     const row = this.store.participant(pid);
     if (!row) return { ok: false, error: "no-participant" };
-    if (status !== "revealed" && row.cursor === step) {
+    if (!this.store.syncProgress() && status !== "revealed" && row.cursor === step) {
       const s = stepAt(step);
       const qIndex = questionIndexOf(s);
-      const canAdvance = s.kind === "ranking" || (qIndex !== null && this.store.answer(pid, qIndex) !== null);
-      if (canAdvance) this.store.advance(pid, step);
+      if (s.kind === "practice" && qIndex !== null && this.store.answer(pid, qIndex) !== null) this.store.advance(pid, step);
     }
     return { ok: true, value: await this.getState(pid) };
   }
 
   async ranking(pid: string): Promise<RoomResult<StateView["ranking"]>> {
+    this.ensureSyncProgress(this.expiryNow(Date.now()));
     const status = this.store.status();
     const row = this.store.participant(pid);
     if (!row) return { ok: false, error: "no-participant" };
-    return { ok: true, value: this.rankingFor(row, status, Date.now()) };
+    return { ok: true, value: this.rankingFor(row, status) };
   }
 
   async adminStats(): Promise<AdminStats> {
-    // 画面を開き直していない人の時間切れも確定してから数える（正答率が再読み込みの有無で変わらないように）
-    this.settleExpired(Date.now());
+    const now = Date.now();
+    this.ensureSyncProgress(this.expiryNow(now));
+    this.settleExpiredPractice(now);
     const participants = this.store.allParticipants();
     const byStep: Record<string, number> = Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0]));
     for (const p of participants) {
@@ -219,9 +259,13 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   async setStatus(next: EventStatus): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
+    const now = Date.now();
+    this.ensureSyncProgress(this.expiryNow(now));
     const current = this.store.status();
     if (current === next) return { ok: true, status: current };
     if (!TRANSITIONS[current].includes(next)) return { ok: false };
+    // 同期クイズの開始後に受付へ戻すと、遅れて参加した人だけ問題を読めずに進めない
+    if (next === "open" && this.store.syncProgress()) return { ok: false };
     if (next === "revealed") {
       // 発表前に受け付けた回答が残っている間は公開を待つ。再送されても、受付を止めた最初の時刻と世代を保つ
       if (!this.revealClosing) {
@@ -237,8 +281,7 @@ export class EventRoom extends DurableObject<Env> {
         const currentNow = this.store.status();
         if (currentNow === "revealed") return { ok: true, status: currentNow };
         if (generationAtStart !== this.generation || !TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
-        // 結果発表の受付を止めた時点で締切を判定する。待ち時間に猶予をまたいでも時間切れを増やさない
-        this.settleExpired(closingAt);
+        this.settleExpiredPractice(closingAt);
         this.store.setStatus(next);
       } finally {
         // リセット後の新しいイベントでは、reset が受付停止をすでに解いている。古い発表処理が新しい状態を消さないようにする
@@ -276,18 +319,30 @@ export class EventRoom extends DurableObject<Env> {
     this.revealGeneration = null;
   }
 
-  /** 現在の問題を配信済みにし、締切を過ぎていれば時間切れを記録する（仕様書 §3）。結果発表後は何も書かない */
-  private progress(pid: string, now: number, status: EventStatus): ParticipantRow | null {
+  /** 練習の問題だけ、配信と時間切れを参加者ごとに確定する。本番は ensureSyncProgress が全員分を動かす */
+  private progressPractice(pid: string, now: number, status: EventStatus): ParticipantRow | null {
     const row = this.store.participant(pid);
-    if (!row || status === "revealed") return row;
+    if (!row || status === "revealed" || this.store.syncProgress()) return row;
     const qIndex = questionIndexOf(stepAt(row.cursor));
-    if (qIndex === null || this.store.answer(pid, qIndex) !== null) return row;
+    if (qIndex !== PRACTICE_INDEX || this.store.answer(pid, qIndex) !== null) return row;
     if (row.deliveredAt === null) {
       this.store.markDelivered(pid, now);
-    } else if (isExpired(row.deliveredAt, this.expiryNow(now))) {
+    } else if (isExpired(row.deliveredAt, now)) {
       this.store.recordAnswer(pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
     }
     return this.store.participant(pid);
+  }
+
+  /** 練習で時間切れになった行を確定する。本番の時間切れは同期進行の中で扱う */
+  private settleExpiredPractice(now: number): void {
+    if (this.store.status() === "revealed" || this.store.syncProgress()) return;
+    for (const p of this.store.allParticipants()) {
+      const qIndex = questionIndexOf(stepAt(p.cursor));
+      if (qIndex !== PRACTICE_INDEX || p.deliveredAt === null || !isExpired(p.deliveredAt, now)) continue;
+      if (this.store.answer(p.pid, qIndex) === null) {
+        this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
+      }
+    }
   }
 
   /** 時間切れ判定に使う時刻。結果発表の待ち時間は、受付を止めた時刻に固定する */
@@ -295,14 +350,38 @@ export class EventRoom extends DurableObject<Env> {
     return this.revealClosingAt === null ? now : Math.min(now, this.revealClosingAt);
   }
 
-  /** 出題済みで締切（猶予を含む）を過ぎた問題を、全員ぶん時間切れとして記録する。結果発表後は記録を増やさない */
-  private settleExpired(now: number): void {
+  /** 同期クイズの現在の段を、予定どおりに前へ進める。段の開始時刻は実時間でなく予定時刻を引き継ぐので、進行が少しずつ遅れない */
+  private ensureSyncProgress(now: number): void {
+    let sync = this.store.syncProgress();
+    if (!sync) return;
+    let { step, startedAt } = sync;
+    let changed = false;
+    for (let guard = 0; guard < 100; guard++) {
+      const current = stepAt(step);
+      const qIndex = questionIndexOf(current);
+      if (qIndex !== null && qIndex !== PRACTICE_INDEX && now >= feedbackStartsAt(startedAt)) {
+        this.settleSyncQuestion(qIndex, startedAt);
+      }
+      const duration = syncStepDuration(current);
+      if (duration === null || now < startedAt + duration) break;
+      step += 1;
+      startedAt += duration;
+      changed = true;
+    }
+    if (!changed) return;
+    this.store.setSyncProgress(step, startedAt);
+    const next = stepAt(step);
+    const qIndex = questionIndexOf(next);
+    this.store.moveAllToStep(step, qIndex !== null ? startedAt : null);
+  }
+
+  /** 同期クイズの締切を過ぎた問題を、未回答の全員ぶん時間切れとして記録する */
+  private settleSyncQuestion(qIndex: number, startedAt: number): void {
     if (this.store.status() === "revealed") return;
+    const settledAt = feedbackStartsAt(startedAt);
     for (const p of this.store.allParticipants()) {
-      const qIndex = questionIndexOf(stepAt(p.cursor));
-      if (qIndex === null || p.deliveredAt === null || !isExpired(p.deliveredAt, this.expiryNow(now))) continue;
       if (this.store.answer(p.pid, qIndex) === null) {
-        this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), now);
+        this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
       }
     }
   }
@@ -323,43 +402,53 @@ export class EventRoom extends DurableObject<Env> {
       .map((p) => ({ pid: p.pid, nickname: p.nickname, answers: answers.get(p.pid) ?? [] }));
   }
 
-  private rankingFor(row: ParticipantRow, status: EventStatus, now: number): StateView["ranking"] {
-    const step = stepAt(row.cursor);
+  private rankingFor(row: ParticipantRow, status: EventStatus): StateView["ranking"] {
+    const sync = this.store.syncProgress();
+    const step = stepAt(sync?.step ?? row.cursor);
     let kind: RankingKind | null = null;
     if (status === "revealed") kind = { kind: "final" };
-    else if (step.kind === "ranking") kind = { kind: "checkpoint", checkpoint: step.checkpoint };
-    else if (step.kind === "done") kind = { kind: "provisional" };
+    else if (sync && step.kind === "ranking") kind = { kind: "checkpoint", checkpoint: step.checkpoint };
+    else if (sync && step.kind === "done") kind = { kind: "provisional" };
     if (!kind) return null;
-    // 順位を出す時点で、締切を過ぎた問題を全員ぶん確定する。管理画面を開いたかどうかで順位が変わらないように
-    this.settleExpired(now);
     return rankingView(kind, this.rankInputs(), row.pid);
   }
 
   /** 読み込みはすべて同期で先に済ませ、最後に並びの計算（非同期）だけを待つ。待つ間に書き込みはしない */
   private async render(row: ParticipantRow, status: EventStatus, now: number, clockNow: number): Promise<StateView> {
-    const step = stepAt(row.cursor);
+    const sync = this.store.syncProgress();
+    const step = stepAt(sync?.step ?? row.cursor);
     const qIndex = questionIndexOf(step);
-    // 出題・判定では本人の全履歴も全員の履歴も読まない。完走・結果画面でだけ本人分を読む
-    const myAnswers = status === "revealed" || step.kind === "done" ? this.store.mainAnswersFor(row.pid) : [];
+    const done = sync ? step.kind === "done" : false;
+    const myAnswers = status === "revealed" || done ? this.store.mainAnswersFor(row.pid) : [];
     const base: StateView = {
       phase: "result",
       eventStatus: status,
       nickname: row.nickname,
-      step: row.cursor,
+      step: sync?.step ?? row.cursor,
       questionNumber: step.kind === "question" ? step.index + 1 : null,
       totalQuestions: TOTAL_QUESTIONS,
       question: null,
       lastResult: null,
-      ranking: this.rankingFor(row, status, now),
+      ranking: this.rankingFor(row, status),
       summary: null,
     };
     if (status === "revealed") return { ...base, phase: "result", summary: finishSummary(myAnswers) };
+    if (!sync) {
+      if (qIndex !== PRACTICE_INDEX) return { ...base, phase: "waiting-start", questionNumber: null };
+      const answered = this.store.answer(row.pid, qIndex);
+      if (answered) return { ...base, phase: "feedback", lastResult: resultView(qIndex, answered) };
+      return { ...base, phase: "practice", question: await this.questionView(row, qIndex, row.deliveredAt ?? now, clockNow) };
+    }
     if (step.kind === "ranking") return { ...base, phase: "ranking" };
+    if (step.kind === "done") return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     const answered = this.store.answer(row.pid, qIndex);
-    if (answered) return { ...base, phase: "feedback", lastResult: resultView(qIndex, answered) };
-    const phase: Phase = step.kind === "practice" ? "practice" : "question";
-    return { ...base, phase, question: await this.questionView(row, qIndex, clockNow) };
+    if (sync && now >= feedbackStartsAt(sync.startedAt)) {
+      const result = answered ?? timeoutAnswer(questionAt(qIndex).id);
+      return { ...base, phase: "feedback", lastResult: resultView(qIndex, result) };
+    }
+    if (answered) return { ...base, phase: "answer-wait" };
+    return { ...base, phase: "question", question: await this.questionView(row, qIndex, sync?.startedAt ?? now, clockNow) };
   }
 
   private dropOrderCache(pid: string): void {
@@ -376,10 +465,9 @@ export class EventRoom extends DurableObject<Env> {
     return order;
   }
 
-  private async questionView(row: ParticipantRow, qIndex: number, now: number): Promise<QuestionView> {
+  private async questionView(row: ParticipantRow, qIndex: number, deliveredAt: number, now: number): Promise<QuestionView> {
     const q = questionAt(qIndex);
     const order = await this.orderFor(row.pid, q.id, q.choices.length);
-    const deliveredAt = row.deliveredAt ?? now;
     return {
       qid: q.id,
       text: q.text,

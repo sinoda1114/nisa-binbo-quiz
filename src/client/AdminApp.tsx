@@ -1,0 +1,165 @@
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import type { AdminStats, EventStatus } from "../shared/types";
+
+const STEP_LABELS: Record<string, string> = {
+  practice: "練習",
+  done: "完走",
+};
+
+function stepLabel(step: string): string {
+  if (STEP_LABELS[step]) return STEP_LABELS[step];
+  if (/^q\d+$/.test(step)) return `第 ${step.slice(1)} 問`;
+  if (/^r\d+$/.test(step)) return `${step.slice(1)} 問目の順位`;
+  return step;
+}
+
+async function adminRequest<T>(path: string, token: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) {
+    const bodyText = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(bodyText?.error ?? `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export function AdminApp() {
+  const [token, setToken] = createSignal("");
+  const [signedIn, setSignedIn] = createSignal(false);
+  const [stats, setStats] = createSignal<AdminStats | null>(null);
+  const [error, setError] = createSignal("");
+  const [busy, setBusy] = createSignal("");
+  let timer: number | undefined;
+
+  async function refresh() {
+    if (!signedIn()) return;
+    try {
+      setStats(await adminRequest<AdminStats>("/api/admin/stats", token()));
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error && err.message === "forbidden" ? "管理トークンが違います" : "管理情報を取得できませんでした");
+      if (err instanceof Error && err.message === "forbidden") setSignedIn(false);
+    }
+  }
+
+  async function run(action: string, f: () => Promise<unknown>) {
+    if (busy()) return;
+    setBusy(action);
+    setError("");
+    try {
+      await f();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function signIn(event: SubmitEvent) {
+    event.preventDefault();
+    setSignedIn(true);
+    void refresh();
+  }
+
+  function setStatus(status: EventStatus) {
+    return run(status, () => adminRequest("/api/admin/status", token(), { status }));
+  }
+
+  onMount(() => {
+    timer = window.setInterval(() => void refresh(), 2000);
+    onCleanup(() => window.clearInterval(timer));
+  });
+
+  const entries = () => Object.entries(stats()?.byStep ?? {}).filter(([, count]) => count > 0);
+
+  return (
+    <main class="desk">
+      <section class="sheet admin-sheet">
+        <p class="kicker">運営用</p>
+        <h1 class="title">NISA貧乏クイズ管理</h1>
+        <Show when={!signedIn()}>
+          <form class="join-form" onSubmit={signIn}>
+            <label class="field">
+              <span>管理トークン</span>
+              <input type="password" value={token()} onInput={(e) => setToken(e.currentTarget.value)} required autocomplete="off" />
+            </label>
+            <button class="btn btn-primary" type="submit">開く</button>
+          </form>
+        </Show>
+        <Show when={signedIn()}>
+          <div class="admin-status">
+            <span>状態</span>
+            <strong>{stats()?.eventStatus ?? "確認中"}</strong>
+          </div>
+          <div class="admin-actions">
+            <button class="btn" type="button" disabled={busy() !== ""} onClick={() => void setStatus("open")}>
+              受付を開始
+            </button>
+            <button class="btn" type="button" disabled={busy() !== ""} onClick={() => void setStatus("closed")}>
+              受付を終了
+            </button>
+            <button
+              class="btn btn-primary"
+              type="button"
+              disabled={busy() !== ""}
+              onClick={() => {
+                if (window.confirm("受付を閉じて、全員の本番クイズを始めます。よろしいですか。")) {
+                  void run("start", () => adminRequest("/api/admin/start", token(), { confirm: "START" }));
+                }
+              }}
+            >
+              同期クイズを開始
+            </button>
+            <button
+              class="btn btn-danger"
+              type="button"
+              disabled={busy() !== ""}
+              onClick={() => {
+                if (window.confirm("最終結果を発表します。この操作は戻せません。よろしいですか。")) void setStatus("revealed");
+              }}
+            >
+              結果を発表
+            </button>
+          </div>
+          <Show when={stats()}>
+            {(s) => (
+              <>
+                <div class="admin-counts">
+                  <div><span>参加者</span><strong>{s().participants}</strong></div>
+                  <div><span>完走</span><strong>{s().finished}</strong></div>
+                </div>
+                <section>
+                  <h2 class="subhead">現在の位置</h2>
+                  <Show when={entries().length > 0} fallback={<p class="fineprint">参加者はいません</p>}>
+                    <ul class="admin-list">
+                      <For each={entries()}>{([step, count]) => <li><span>{stepLabel(step)}</span><strong>{count} 人</strong></li>}</For>
+                    </ul>
+                  </Show>
+                </section>
+                <section>
+                  <h2 class="subhead">問題ごとの正答数</h2>
+                  <ol class="admin-list">
+                    <For each={s().questions}>
+                      {(q, index) => <li><span>第 {index() + 1} 問</span><strong>{q.correct} / {q.answered}</strong></li>}
+                    </For>
+                  </ol>
+                </section>
+              </>
+            )}
+          </Show>
+        </Show>
+        <Show when={error()}>
+          <p class="error" role="alert">{error()}</p>
+        </Show>
+        <p class="fineprint">このページは管理トークンを保存しません。再読み込みすると再入力が必要です。</p>
+      </section>
+    </main>
+  );
+}

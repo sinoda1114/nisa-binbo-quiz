@@ -3,7 +3,7 @@
 - 文書名: NISA貧乏クイズ ストラクチャ構造
 - 対象: 仕様書（`02_SPECIFICATION.md`）を実装できる粒度に分解したもの
 - 作成日: 2026-11-28
-- バージョン: 0.2（ヒアリング反映）
+- バージョン: 0.3（同期クイズと管理画面の実装に合わせる）
 
 ## 1. ディレクトリ構成
 
@@ -14,9 +14,8 @@ nisa-binbo-quiz/
 │  ├─ client/                 # SolidJS
 │  │  ├─ App.tsx              # phase に応じて画面を切り替える
 │  │  ├─ api.ts               # /api/* の呼び出し
-│  │  ├─ store.ts             # 状態管理と localStorage キャッシュ
-│  │  ├─ screens/             # Join / Practice / Question / Feedback / Ranking / Finished / Result / Closed
-│  │  └─ admin/               # 管理ページ（受付・結果発表・進捗）
+│  │  ├─ AdminApp.tsx         # 管理ページ（受付・同期開始・結果発表・進捗）
+│  │  └─ ui-logic.ts          # 画面遷移と残り時間の純粋ロジック
 │  ├─ worker/
 │  │  ├─ index.ts             # Hono。ルーティング、Cookie 検証、管理トークン検証
 │  │  ├─ event-room.ts        # Durable Object「EventRoom」。進行・時間切れ・イベント状態
@@ -55,9 +54,8 @@ nisa-binbo-quiz/
 | `worker/name.ts` | 名前の正規化と重複判定、再入場の可否 | F-01, F-12 |
 | `worker/cookie.ts` | `pid` の署名と検証 | §1 |
 | `questions/*.json` | 出題データ（練習 1 問・本番 10 問） | §2.1 |
-| `client/store.ts` | `GET /api/state` の結果を保持し、`localStorage` に退避する | F-04 |
-| `client/screens/*` | 各画面の表示 | §5 |
-| `client/admin/*` | 管理ページの表示と操作 | F-09 |
+| `client/App.tsx` | `GET /api/state` の結果に応じて各画面を表示し、同期進行をポーリングで受け取る | F-04, §5 |
+| `client/AdminApp.tsx` | 管理ページの表示と操作 | F-09 |
 
 ## 3. 実装の優先順位と日程
 
@@ -77,20 +75,20 @@ nisa-binbo-quiz/
 
 | 要件 | 仕様 | 構造 |
 |---|---|---|
-| F-01 参加 | `POST /api/join`, §2.2 `nameKey` | `index.ts`, `event-room.ts`, `name.ts`, `screens/Join` |
-| F-02 出題・シャッフル | §2.1, `GET /api/state` | `questions.json`, `shuffle.ts`, `screens/Question` |
-| F-03 回答 | `POST /api/answer` | `event-room.ts`, `screens/Feedback` |
+| F-01 参加 | `POST /api/join`, §2.2 `nameKey` | `index.ts`, `event-room.ts`, `name.ts`, `App.tsx` |
+| F-02 出題・シャッフル | §2.1, `GET /api/state` | `questions.json`, `shuffle.ts`, `App.tsx` |
+| F-03 回答 | `POST /api/answer` | `event-room.ts`, `App.tsx` |
 | F-04 再開 | §1, `GET /api/state` | `cookie.ts`, `client/store.ts` |
 | F-05 採点 | §3 | `scoring.ts` |
-| F-06, F-07 途中ランキング | §3, `GET /api/ranking`, `checkpoints` | `ranking.ts`, `screens/Ranking` |
-| F-08 完走後・最終結果 | §3, `phase` の `waiting-reveal` / `result` | `ranking.ts`, `screens/Finished`, `screens/Result` |
-| F-09 管理 | `GET /api/admin/stats`, `POST /api/admin/status` | `index.ts`, `event-room.ts`, `client/admin/*` |
+| F-06, F-07 途中ランキング | §3, `GET /api/ranking`, `checkpoints` | `ranking.ts`, `App.tsx` |
+| F-08 完走後・最終結果 | §3, `phase` の `waiting-reveal` / `result` | `ranking.ts`, `App.tsx` |
+| F-09 管理 | `GET /api/admin/stats`, `POST /api/admin/status` | `index.ts`, `event-room.ts`, `AdminApp.tsx` |
 | F-10 不正防止 | §1, §4 | `event-room.ts`（判定をサーバーに集約） |
-| F-11 練習問題 | `POST /api/answer`（練習 ID）, `phase: practice` | `practice.json`, `screens/Practice` |
+| F-11 練習問題 | `POST /api/answer`（練習 ID）, `phase: practice` | `practice.json`, `App.tsx` |
 | F-12 再入場 | `POST /api/join` | `name.ts`, `event-room.ts` |
 | F-13, N-08 制限時間 | §3 | `event-room.ts`, `scoring.ts` |
 | F-14 順位の規則 | §3 | `ranking.ts` |
-| F-15, F-16 表記・案内 | §5 画面 | `screens/Join`, `screens/Result` |
+| F-15, F-16 表記・案内 | §5 画面 | `App.tsx`, `screens/Result` |
 
 ## 5. 未確定事項（実装の中で決める）
 

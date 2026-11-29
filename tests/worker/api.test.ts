@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
-import { JOIN_CODE, Player, adminRequest, insertTimedOutAnswer, rewindDelivery, setStatus } from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, setStatus, startQuiz } from "./helpers";
 
 const ALL_RIGHT = Array(10).fill(true);
 
@@ -114,13 +114,13 @@ describe("参加", () => {
   test("完走した人への再入場と、有効な Cookie を持ったままの他人への再入場は拒否する", async () => {
     await setStatus("open");
     const done = new Player();
+    const target = new Player();
+    const other = new Player();
     await done.join("かんそうした");
+    await target.join("のっとりたい");
+    await other.join("べつのひと");
     await done.play(ALL_RIGHT);
     expect((await new Player().join("かんそうした", JOIN_CODE, true)).status).toBe(409);
-    const target = new Player();
-    await target.join("のっとりたい");
-    const other = new Player();
-    await other.join("べつのひと");
     expect((await other.join("のっとりたい", JOIN_CODE, true)).status).toBe(409);
     expect((await other.state()).nickname).toBe("べつのひと");
   });
@@ -146,22 +146,18 @@ describe("参加", () => {
     expect((await new Player().join("じろう", JOIN_CODE, true)).status).toBe(200);
   });
 
-  test("Cookie を持ったまま別の名前で参加すると、その名前で参加の判定をし直す", async () => {
+  test("練習中に Cookie を持ったまま別の名前で参加すると、同じ参加者の名前を直す", async () => {
     await setStatus("open");
-    const done = new Player();
-    await done.join("かんそう");
-    await done.play(ALL_RIGHT);
     const p = new Player();
     await p.join("いちろう");
     const firstCookie = p.cookie;
     expect((await p.join("いちろう")).status).toBe(200);
     expect(p.cookie).toBe(firstCookie);
-    expect((await p.join("かんそう")).status).toBe(409);
     const other = await p.join("にろう");
     expect(other.status).toBe(200);
     expect((await p.state()).nickname).toBe("にろう");
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
-    expect(stats.participants).toBe(2);
+    expect(stats.participants).toBe(1);
   });
 
   test("本番を 1 問でも答えた端末から、別の名前では参加できない（409 already-joined）", async () => {
@@ -218,16 +214,19 @@ describe("参加", () => {
     await setStatus("open");
     const p = new Player();
     await p.join("きょうそう");
-    const afterPractice = await p.answerCurrent(true);
-    const s = await p.next(afterPractice.step);
+    await startQuiz();
+    const s = await p.state();
     expect(s.phase).toBe("question");
     const qid = s.question?.qid ?? "";
     await insertTimedOutAnswer("きょうそう", 0, qid);
     const q = questions.find((x) => x.id === qid);
     const right = s.question?.choices.indexOf(q?.choices[q.answerIndex] ?? "") ?? -1;
     const res = await p.answerJson(qid, right);
-    expect(res.result?.correct).toBe(true);
-    expect(res.result?.timedOut).toBe(false);
+    expect(res.result).toBeNull();
+    await moveSyncToFeedback();
+    const fb = await p.state();
+    expect(fb.lastResult?.correct).toBe(true);
+    expect(fb.lastResult?.timedOut).toBe(false);
   });
 
 
@@ -235,8 +234,8 @@ describe("参加", () => {
     await setStatus("open");
     const p = new Player();
     await p.join("きょうそう2");
-    const afterPractice = await p.answerCurrent(true);
-    const s = await p.next(afterPractice.step);
+    await startQuiz();
+    const s = await p.state();
     expect(s.phase).toBe("question");
     const qid = s.question?.qid ?? "";
     await insertTimedOutAnswer("きょうそう2", 0, qid);
@@ -256,7 +255,7 @@ describe("参加", () => {
       };
       try {
         // 受付時点では猶予に 500ms 残す。並びの計算を 700ms 待たせると、完了時点では猶予を 200ms 過ぎる
-        state.storage.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ?", Date.now() - 32_500, pid);
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
         const pending = room.answer(pid, qid, q.answerIndex);
         await new Promise((resolve) => setTimeout(resolve, 700));
         release();
@@ -276,8 +275,8 @@ describe("参加", () => {
     await setStatus("open");
     const p = new Player();
     await p.join("こうほ");
-    const afterPractice = await p.answerCurrent(true);
-    const s = await p.next(afterPractice.step);
+    await startQuiz();
+    const s = await p.state();
     expect(s.phase).toBe("question");
     const qid = s.question?.qid ?? "";
     const q = questions.find((x) => x.id === qid);
@@ -309,23 +308,24 @@ describe("参加", () => {
         release();
         const answerResult = await pending;
         await nextResult;
-        return answerResult;
+        const stored = state.storage.sql
+          .exec<{ correct: number; timed_out: number }>("SELECT correct, timed_out FROM answers WHERE pid = ? AND q_index = 0", pid)
+          .toArray()[0];
+        return { answerResult, stored };
       } finally {
         room.orderFor = original;
       }
     });
-    expect(res.ok).toBe(true);
-    if (!res.ok) throw new Error("answer failed");
-    expect(res.value.result?.correct).toBe(true);
-    expect(res.value.result?.timedOut).toBe(false);
+    expect(res.answerResult.ok).toBe(true);
+    expect(res.stored).toMatchObject({ correct: 1, timed_out: 0 });
   });
 
   test("結果発表への切り替えと競合しても、発表前に届いた回答を記録する", async () => {
     await setStatus("open");
     const p = new Player();
     await p.join("はっぴょう");
-    const afterPractice = await p.answerCurrent(true);
-    const s = await p.next(afterPractice.step);
+    await startQuiz();
+    const s = await p.state();
     expect(s.phase).toBe("question");
     const qid = s.question?.qid ?? "";
     const res = await runRoom(async (instance, state) => {
@@ -338,11 +338,13 @@ describe("参加", () => {
       expect(row?.value).not.toBe("revealed");
       const result = await pending;
       await revealing;
-      return result;
+      const stored = state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pid).one().n;
+      return { result, stored };
     });
-    expect(res.ok).toBe(true);
-    if (!res.ok) throw new Error("answer failed");
-    expect(res.value.result).not.toBeNull();
+    expect(res.result.ok).toBe(true);
+    if (!res.result.ok) throw new Error("answer failed");
+    expect(res.result.value.result).toBeNull();
+    expect(res.stored).toBe(1);
   });
 
 
@@ -351,8 +353,9 @@ describe("参加", () => {
     const [before, during] = [new Player(), new Player()];
     await before.join("まえのひと");
     await during.join("あとのひと");
-    const s1 = await before.next((await before.answerCurrent(true)).step);
-    const s2 = await during.next((await during.answerCurrent(true)).step);
+    await startQuiz();
+    const s1 = await before.state();
+    const s2 = await during.state();
     expect(s1.phase).toBe("question");
     expect(s2.phase).toBe("question");
     const qid = s1.question?.qid ?? "";
@@ -382,7 +385,7 @@ describe("参加", () => {
     });
     expect(res.firstResult.ok).toBe(true);
     if (!res.firstResult.ok) throw new Error("answer failed");
-    expect(res.firstResult.value.result).not.toBeNull();
+    expect(res.firstResult.value.result).toBeNull();
     expect(res.lateResult).toEqual({ ok: false, error: "not-current" });
   });
 
@@ -392,8 +395,9 @@ describe("参加", () => {
     const [a, b] = [new Player(), new Player()];
     await a.join("まえぎり");
     await b.join("まだこたえない");
-    const s1 = await a.next((await a.answerCurrent(true)).step);
-    const s2 = await b.next((await b.answerCurrent(true)).step);
+    await startQuiz();
+    const s1 = await a.state();
+    const s2 = await b.state();
     expect(s1.phase).toBe("question");
     expect(s2.phase).toBe("question");
     const qid = s1.question?.qid ?? "";
@@ -410,7 +414,7 @@ describe("参加", () => {
       };
       try {
         // 受付停止時点では猶予に 500ms 残す。発表待ちを 700ms 取ると、完了時点では締切を過ぎる
-        state.storage.sql.exec("UPDATE participants SET delivered_at = ?", Date.now() - 32_500);
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
         const pending = room.answer(pidOf(state, "まえぎり"), qid, 0);
         const revealing = room.setStatus("revealed");
         await new Promise((resolve) => setTimeout(resolve, 700));
@@ -432,7 +436,8 @@ describe("参加", () => {
     await setStatus("open");
     const p = new Player();
     await p.join("りせっと");
-    const s = await p.next((await p.answerCurrent(true)).step);
+    await startQuiz();
+    const s = await p.state();
     expect(s.phase).toBe("question");
     const qid = s.question?.qid ?? "";
     const res = await runRoom(async (instance, state) => {
@@ -602,7 +607,10 @@ describe("出題と回答", () => {
     const fb = await p.answerCurrent(true);
     expect(fb.phase).toBe("feedback");
     expect(fb.lastResult).toMatchObject({ qid: "practice1", isPractice: true, correct: true });
-    const q1 = await p.next(fb.step);
+    const waiting = await p.next(fb.step);
+    expect(waiting.phase).toBe("waiting-start");
+    await startQuiz();
+    const q1 = await p.state();
     expect(q1.phase).toBe("question");
     expect(q1.questionNumber).toBe(1);
     const end = await p.play(Array(10).fill(false));
@@ -621,20 +629,17 @@ describe("出題と回答", () => {
     expect(fb.lastResult?.chosenText).toBe(fb.lastResult?.correctText);
   });
 
-  test("選択肢の並びは参加者ごとに違う（10 問のどこかで違いが出る）", async () => {
+  test("選択肢の並びは参加者ごとに違う（同期する最初の 3 問のどこかで違いが出る）", async () => {
     const [x, y] = [new Player(), new Player()];
     await x.join("えま");
     await y.join("のあ");
+    await startQuiz();
     const orders: [string[], string[]][] = [];
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 3; i++) {
       const [sx, sy] = [await x.state(), await y.state()];
+      expect(sx.question?.qid).toBe(sy.question?.qid);
       orders.push([sx.question?.choices ?? [], sy.question?.choices ?? []]);
-      await x.next((await x.answerCurrent(true)).step);
-      await y.next((await y.answerCurrent(true)).step);
-      for (const pl of [x, y]) {
-        const s = await pl.state();
-        if (s.phase === "ranking") await pl.next(s.step);
-      }
+      await finishSyncStep();
     }
     expect(orders.some(([a, b]) => a.join() !== b.join())).toBe(true);
   });
@@ -649,29 +654,32 @@ describe("出題と回答", () => {
     expect(second.state.lastResult).toEqual(first.state.lastResult);
   });
 
-  test("次へ進んだ後に前の問題の回答が再送されても、その問題の判定を返す", async () => {
+  test("次の問題へ進んだ後に前の問題の回答が再送されても、その問題の判定を返す", async () => {
     const p = new Player();
     await p.join("さき");
+    await startQuiz();
     const s = await p.state();
-    const fb = await p.answerJson(s.question?.qid ?? "", 0);
-    await p.next(fb.state.step);
-    const q1 = await p.answerCurrent(true);
-    const again = await p.answerJson("practice1", 2);
-    expect(again.result).toEqual(fb.result);
-    expect(again.result?.qid).toBe("practice1");
-    expect(again.state.lastResult).toEqual(q1.lastResult);
-    expect(again.state.lastResult?.qid).toBe("q1");
+    const qid = s.question?.qid ?? "";
+    const first = await p.answerJson(qid, 0);
+    expect(first.result).toBeNull();
+    await finishSyncStep();
+    const current = await p.state();
+    expect(current.question?.qid).toBe("q2");
+    const again = await p.answerJson(qid, 2);
+    expect(again.result?.qid).toBe(qid);
+    expect(again.result).not.toBeNull();
+    expect(again.state.question?.qid).toBe("q2");
   });
 
-  test("「次へ」を 2 回送っても 1 段しか進まない", async () => {
+  test("本番前の「次へ」を 2 回送っても、待機画面までの 1 段しか進まない", async () => {
     const p = new Player();
     await p.join("そら");
     const fb = await p.answerCurrent(true);
     const a = await p.next(fb.step);
     const b = await p.next(fb.step);
-    expect(a.questionNumber).toBe(1);
-    expect(b.questionNumber).toBe(1);
-    expect(b.phase).toBe("question");
+    expect(a.phase).toBe("waiting-start");
+    expect(b.phase).toBe("waiting-start");
+    expect(b.questionNumber).toBeNull();
   });
 
   test("答える前に「次へ」を送っても進まない", async () => {
@@ -698,17 +706,19 @@ describe("出題と回答", () => {
   test("締切（30 秒）を過ぎても猶予の 3 秒以内なら回答は有効で、回答時間は 30 秒に丸める", async () => {
     const p = new Player();
     await p.join("ひな");
-    await p.state();
-    await rewindDelivery(31_000);
-    const fb = await p.answerCurrent(true);
+    await startQuiz();
+    await rewindSync(31_000);
+    await p.answerCurrent(true);
+    await moveSyncToFeedback();
+    const fb = await p.state();
     expect(fb.lastResult).toMatchObject({ correct: true, timedOut: false });
   });
 
   test("猶予も過ぎてから開き直すと、時間切れとして正解と解説が出る", async () => {
     const p = new Player();
     await p.join("いと");
-    await p.next((await p.answerCurrent(true)).step);
-    await rewindDelivery(34_000);
+    await startQuiz();
+    await rewindSync(34_000);
     const s = await p.state();
     expect(s.phase).toBe("feedback");
     expect(s.lastResult).toMatchObject({ qid: "q1", correct: false, timedOut: true, chosenText: null });
@@ -718,8 +728,9 @@ describe("出題と回答", () => {
   test("猶予を過ぎてから届いた回答は、時間切れとして記録する", async () => {
     const p = new Player();
     await p.join("つむぎ");
+    await startQuiz();
     const s = await p.state();
-    await rewindDelivery(34_000);
+    await rewindSync(34_000);
     const fb = await p.answerJson(s.question?.qid ?? "", 0);
     expect(fb.result).toMatchObject({ timedOut: true, correct: false });
   });
@@ -727,8 +738,9 @@ describe("出題と回答", () => {
   test("再開すると、残り時間は流れ続けている", async () => {
     const p = new Player();
     await p.join("めい");
+    await startQuiz();
     await p.state();
-    await rewindDelivery(20_000);
+    await rewindSync(20_000);
     const s = await p.state();
     expect(s.question?.remainingMs).toBeLessThanOrEqual(10_000);
     expect(s.question?.remainingMs).toBeGreaterThan(8_000);
@@ -743,27 +755,30 @@ describe("ランキング", () => {
   test("5 問目の後に途中ランキング、9 問目の後に直前ランキングが出る", async () => {
     const p = new Player();
     await p.join("あおい");
-    let s = await p.state();
-    const seen: number[] = [];
-    while (s.phase !== "waiting-reveal") {
-      if (s.phase === "ranking") seen.push(s.ranking?.checkpoint ?? -1);
-      s = s.phase === "practice" || s.phase === "question" ? await p.answerCurrent(true) : await p.next(s.step);
-    }
-    expect(seen).toEqual([5, 9]);
+    const r5 = await p.play([true, true, true, true, true]);
+    expect(r5.phase).toBe("ranking");
+    expect(r5.ranking?.checkpoint).toBe(5);
+    const r9 = await p.play([true, true, true, true]);
+    expect(r9.phase).toBe("ranking");
+    expect(r9.ranking?.checkpoint).toBe(9);
   });
 
-  test("途中ランキングは、その問題まで終えた人だけを並べ、自分の順位を返す", async () => {
+  test("途中ランキングは、同期している全員を時間切れ込みで並べ、自分の順位を返す", async () => {
     const [a, b, c] = [new Player(), new Player(), new Player()];
     await a.join("A");
     await b.join("B");
     await c.join("C");
-    await a.play([true, true, true, true, true]);
-    await b.play([true, false, true, false, true]);
-    await c.play([true]);
+    await startQuiz();
+    for (let questionNumber = 1; questionNumber <= 5; questionNumber++) {
+      await a.answerCurrent(true);
+      if (questionNumber % 2 === 1) await b.answerCurrent(true);
+      if (questionNumber === 1) await c.answerCurrent(true);
+      await finishSyncStep();
+    }
     const r = (await (await b.request("/api/ranking")).json()) as RankingView;
     expect(r.checkpoint).toBe(5);
-    expect(r.summary.total).toBe(2);
-    expect(r.summary.top.map((e) => e.nickname)).toEqual(["A", "B"]);
+    expect(r.summary.total).toBe(3);
+    expect(r.summary.top.map((e) => e.nickname)).toEqual(["A", "B", "C"]);
     expect(r.summary.me).toMatchObject({ nickname: "B", rank: 2, score: 30, isMe: true });
     expect(JSON.stringify(r)).not.toMatch(/pid/);
   });
@@ -783,8 +798,7 @@ describe("ランキング", () => {
     expect(done.summary?.score).toBe(90);
     expect(done.summary?.answers[2]).toEqual({ qid: "q3", outcome: "wrong" });
     expect(done.ranking).toMatchObject({ checkpoint: null, final: false });
-    expect(done.ranking?.summary.total).toBe(1);
-    await b.play([true, true]);
+    expect(done.ranking?.summary.total).toBe(2);
     await setStatus("revealed");
     const fa = await a.state();
     const fbState = await b.state();
@@ -792,7 +806,7 @@ describe("ランキング", () => {
     expect(fbState.phase).toBe("result");
     expect(fa.ranking).toMatchObject({ final: true });
     expect(fa.ranking?.summary.total).toBe(2);
-    expect(fbState.ranking?.summary.me).toMatchObject({ nickname: "F", rank: 2, score: 20 });
+    expect(fbState.ranking?.summary.me).toMatchObject({ nickname: "F", rank: 2, score: 0 });
   });
 
   test("結果発表後は回答を受け付けない（記録が増えない）", async () => {
@@ -805,19 +819,6 @@ describe("ランキング", () => {
     expect(after.state.phase).toBe("result");
     expect(after.state.summary?.answers).toHaveLength(10);
     expect(after.state.summary?.answers.every((a) => a.outcome === "unanswered")).toBe(true);
-  });
-
-  test("途中順位を開いた時点で、締切を過ぎた他の参加者の時間切れも順位に入る", async () => {
-    const [a, b] = [new Player(), new Player()];
-    await a.join("いちばん");
-    await b.join("おくれ");
-    const atRanking = await a.play([true, true, true, true, true]);
-    expect(atRanking.phase).toBe("ranking");
-    const onQ5 = await b.play([true, true, true, true]);
-    expect(onQ5.phase).toBe("question");
-    await rewindDelivery(34_000);
-    const s = await a.state();
-    expect(s.ranking?.summary.total).toBe(2);
   });
 
   test("最終結果の合計時間は、未回答を 30 秒とする最終順位の計算と一致する", async () => {
@@ -895,13 +896,13 @@ describe("管理", () => {
     await b.join("I");
     await b.play([true, true]);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
-    expect(stats).toMatchObject({ eventStatus: "open", participants: 2, finished: 0 });
-    expect(stats.byStep.practice).toBe(1);
-    expect(stats.byStep.q3).toBe(1);
+    expect(stats).toMatchObject({ eventStatus: "closed", participants: 2, finished: 0 });
+    expect(stats.byStep.practice ?? 0).toBe(0);
+    expect(stats.byStep.q3).toBe(2);
     expect(stats.questions).toHaveLength(10);
     expect(stats.questions.slice(0, 3)).toEqual([
-      { qid: "q1", answered: 1, correct: 1 },
-      { qid: "q2", answered: 1, correct: 1 },
+      { qid: "q1", answered: 2, correct: 1 },
+      { qid: "q2", answered: 2, correct: 1 },
       { qid: "q3", answered: 0, correct: 0 },
     ]);
     expect(JSON.stringify(stats.questions)).not.toMatch(/[HI]"/);
