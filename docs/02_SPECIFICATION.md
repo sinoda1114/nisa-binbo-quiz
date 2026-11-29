@@ -114,6 +114,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
   "questionNumber": 4,
   "totalQuestions": 10,
   "question": { "qid": "q4", "text": "...", "choices": ["...", "...", "...", "..."], "remainingMs": 27400 },
+  "nextChangeMs": 5800,
   "lastResult": null,
   "ranking": null,
   "summary": null
@@ -122,7 +123,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 - `phase` は `lobby` / `waiting-start`（本番開始待ち）/ `practice` / `question` / `answer-wait`（回答済みで全員の締切待ち）/ `feedback` / `ranking` / `waiting-reveal`（完走後、結果発表待ち）/ `result` / `closed` のいずれか。
 - 練習では回答直後に `feedback` となる。本番では回答直後は `answer-wait` とし、全員分の受付が終わってから `feedback` に切り替え、直前の判定（正誤・解説・正解の文面）を `lastResult` に入れる。
-- 残り時間は、端末の時計のずれに左右されないよう、締切の時刻ではなく `remainingMs`（残りのミリ秒）で渡す。
+- 残り時間は、端末の時計のずれに左右されないよう、締切の時刻ではなく `remainingMs`（残りのミリ秒）で渡す。同期クイズでは、判定や次の段へ変わる時刻までの `nextChangeMs` も渡し、画面はその時刻に合わせて状態を取り直す。開始や結果発表など管理者の操作を待つときは `null`。
 - `ranking` は途中ランキング・完走後・結果発表後に、`summary`（得点と全問の結果）は完走後と結果発表後に入る。`summary.answers` は本番の全問ぶん並び、各問の `outcome` は `correct` / `wrong` / `timeout` / `unanswered`（結果発表の時点で未回答。配信済みも含む）のどれか。
 
 ### エラー方針

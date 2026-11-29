@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { Player, adminRequest, finishSyncStep, moveSyncToFeedback, setStatus, startQuiz } from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, rewindSync, setStatus, startQuiz } from "./helpers";
 
 beforeEach(async () => {
   const res = await adminRequest("/api/admin/reset", { confirm: "RESET" });
@@ -46,6 +46,56 @@ describe("同期クイズ", () => {
     await finishSyncStep();
     expect((await a.state()).question?.qid).toBe("q2");
     expect((await b.state()).question?.qid).toBe("q2");
+  });
+
+  test("問題の切り替わりに合わせた次回取得の目安を返す", async () => {
+    const p = new Player();
+    await p.join("じかん");
+    await startQuiz();
+    const question = await p.state();
+    expect(question.phase).toBe("question");
+    expect(question.nextChangeMs).toBeGreaterThan(30_000);
+    expect(question.nextChangeMs).toBeLessThanOrEqual(33_000);
+    await moveSyncToFeedback();
+    const feedback = await p.state();
+    expect(feedback.phase).toBe("feedback");
+    expect(feedback.nextChangeMs).toBeGreaterThan(10_000);
+    expect(feedback.nextChangeMs).toBeLessThanOrEqual(12_000);
+  });
+
+  test("第10問に答えた直後は再入場でき、全員が完走の段へ移ってからはできない", async () => {
+    const p = new Player();
+    await p.join("ぎりぎり");
+    const checkpoint = await p.play(Array(9).fill(true));
+    expect(checkpoint.phase).toBe("ranking");
+    await finishSyncStep();
+    const beforeLast = await p.state();
+    expect(beforeLast.phase).toBe("question");
+    expect(beforeLast.questionNumber).toBe(10);
+    await p.answerCurrent(true);
+    const during = await new Player().join("ぎりぎり", JOIN_CODE, true);
+    expect(during.status).toBe(200);
+    await finishSyncStep();
+    expect((await p.state()).phase).toBe("waiting-reveal");
+    const after = await new Player().join("ぎりぎり", JOIN_CODE, true);
+    expect(after.status).toBe(409);
+  });
+
+  test("結果発表後は同期進行を止める", async () => {
+    const p = new Player();
+    await p.join("とまる");
+    await startQuiz();
+    const before = await p.state();
+    expect(before.step).toBe(1);
+    await setStatus("revealed");
+    await rewindSync(120_000);
+    const after = await p.state();
+    expect(after.phase).toBe("result");
+    expect(after.step).toBe(1);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as { byStep: Record<string, number>; finished: number };
+    expect(stats.byStep.q1).toBe(1);
+    expect(stats.byStep.done ?? 0).toBe(0);
+    expect(stats.finished).toBe(0);
   });
 
   test("5 問目と 9 問目のあとに全員へ同じ途中順位を出し、10 問目のあと完走待ちになる", async () => {

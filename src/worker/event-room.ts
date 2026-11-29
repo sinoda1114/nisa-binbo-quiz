@@ -55,6 +55,14 @@ function feedbackStartsAt(startedAt: number): number {
   return startedAt + TIME_LIMIT_MS + GRACE_MS;
 }
 
+/** 参加者が次に取り直すまでの目安。問題では判定の公開時刻、判定と順位では次の段の開始時刻 */
+function nextSyncChangeMs(sync: { step: number; startedAt: number }, step: ReturnType<typeof stepAt>, now: number): number | null {
+  const duration = syncStepDuration(step);
+  if (duration === null) return null;
+  if (step.kind === "question" && now < feedbackStartsAt(sync.startedAt)) return Math.max(0, feedbackStartsAt(sync.startedAt) - now);
+  return Math.max(0, sync.startedAt + duration - now);
+}
+
 /** 1 イベント = 1 インスタンス。参加者・進行・時間切れ・イベント状態を持つ唯一の場所。 */
 export class EventRoom extends DurableObject<Env> {
   private readonly store: RoomStore;
@@ -132,6 +140,7 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 本番の同期クイズを始める。受付は同時に閉じ、全員を同じ第 1 問へ揃える */
   async start(): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
+    if (this.revealClosing) return { ok: false };
     if (this.store.syncProgress()) {
       const current = this.store.status();
       return current === "revealed" ? { ok: false } : { ok: true, status: current };
@@ -170,6 +179,9 @@ export class EventRoom extends DurableObject<Env> {
     const currentStep = syncAtReceive && !isPractice ? stepAt(syncAtReceive.step) : stepAt(before.cursor);
     const wasCurrent = questionIndexOf(currentStep) === qIndex && (isPractice ? before.deliveredAt !== null : syncAtReceive !== null);
     const deliveredAt = isPractice ? before.deliveredAt : (syncAtReceive?.startedAt ?? null);
+    // 時間切れの確定や結果発表を待たせるのは、受付時点で本番の現在の問題だった回答だけに絞る。
+    // 対象外の再送や未来の問題の先読みで、部屋の進行や順位を止められないようにする
+    const shouldTrack = statusAtReceive !== "revealed" && !isPractice && wasCurrent;
     const pending: PendingAnswer = { pid, promise: Promise.resolve() };
     const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
@@ -217,15 +229,24 @@ export class EventRoom extends DurableObject<Env> {
       };
     })();
     pending.promise = execution;
-    // 発表前の回答だけを追跡する。発表後の回答は記録しないので、結果発表を待たせる必要はない
-    if (statusAtReceive === "revealed") return execution;
+    if (!shouldTrack) return execution;
     this.addPendingAnswer(qIndex, pending);
     try {
       return await execution;
     } finally {
       this.removePendingAnswer(qIndex, pending);
+      // 追跡した回答が記録されずに終わっても、締切を過ぎた問題の行が欠けないようにする
+      const settledNow = this.expiryNow(Date.now());
+      if (
+        deliveredAt !== null &&
+        isExpired(deliveredAt, settledNow) &&
+        this.store.participant(pid) !== null &&
+        this.store.answer(pid, qIndex) === null
+      ) {
+        this.store.recordAnswer(pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledNow);
+      }
       // 受付済みの回答が終わったあと、判定公開や次の段への進行をここで追いつかせる
-      this.ensureSyncProgress(this.expiryNow(Date.now()));
+      this.ensureSyncProgress(settledNow);
     }
   }
 
@@ -325,6 +346,7 @@ export class EventRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.store.ensureSchema();
     this.orderCache.clear();
+    this.pendingAnswers.clear();
     this.generation += 1;
     // 旧イベントの結果発表待ちが残っていても、新しいイベントの回答を止めない。古い発表処理は世代の違いで無効になる
     this.revealClosing = false;
@@ -365,7 +387,8 @@ export class EventRoom extends DurableObject<Env> {
 
   /** 同期クイズの現在の段を、予定どおりに前へ進める。段の開始時刻は実時間でなく予定時刻を引き継ぐので、進行が少しずつ遅れない */
   private ensureSyncProgress(now: number): void {
-    let sync = this.store.syncProgress();
+    if (this.store.status() === "revealed") return;
+    const sync = this.store.syncProgress();
     if (!sync) return;
     let { step, startedAt } = sync;
     let changed = false;
@@ -386,6 +409,7 @@ export class EventRoom extends DurableObject<Env> {
     const next = stepAt(step);
     const qIndex = questionIndexOf(next);
     this.store.moveAllToStep(step, qIndex !== null ? startedAt : null);
+    if (next.kind === "done") this.store.finishAll(startedAt);
   }
 
   /** 同期クイズの締切を過ぎた問題を、未回答の全員ぶん時間切れとして記録する */
@@ -475,6 +499,7 @@ export class EventRoom extends DurableObject<Env> {
     const qIndex = questionIndexOf(step);
     const done = sync ? step.kind === "done" : false;
     const myAnswers = status === "revealed" || done ? this.store.mainAnswersFor(row.pid) : [];
+    const rankingSettling = sync !== null && step.kind === "ranking" && this.hasAnyPendingAnswers();
     const base: StateView = {
       phase: "result",
       eventStatus: status,
@@ -483,8 +508,9 @@ export class EventRoom extends DurableObject<Env> {
       questionNumber: step.kind === "question" ? step.index + 1 : null,
       totalQuestions: TOTAL_QUESTIONS,
       question: null,
+      nextChangeMs: sync && status !== "revealed" ? nextSyncChangeMs(sync, step, now) : null,
       lastResult: null,
-      ranking: this.rankingFor(row, status),
+      ranking: rankingSettling ? null : this.rankingFor(row, status),
       summary: null,
     };
     if (status === "revealed") return { ...base, phase: "result", summary: finishSummary(myAnswers) };
@@ -494,7 +520,11 @@ export class EventRoom extends DurableObject<Env> {
       if (answered) return { ...base, phase: "feedback", lastResult: resultView(qIndex, answered) };
       return { ...base, phase: "practice", question: await this.questionView(row, qIndex, row.deliveredAt ?? now, clockNow) };
     }
-    if (step.kind === "ranking") return { ...base, phase: "ranking" };
+    if (step.kind === "ranking") {
+      // 締切内に受け付けた回答の確定を待つ。先に順位を公開すると、確定後に表示中の順位が変わる
+      if (rankingSettling) return { ...base, phase: "answer-wait", questionNumber: null, ranking: null };
+      return { ...base, phase: "ranking" };
+    }
     if (step.kind === "done") return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     const answered = this.store.answer(row.pid, qIndex);
@@ -548,6 +578,7 @@ function anonymousView(status: EventStatus): StateView {
     questionNumber: null,
     totalQuestions: TOTAL_QUESTIONS,
     question: null,
+    nextChangeMs: null,
     lastResult: null,
     ranking: null,
     summary: null,

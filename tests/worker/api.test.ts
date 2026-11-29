@@ -14,6 +14,7 @@ type RoomInternals = {
   reset(): Promise<void>;
   getState(pid: string | null): Promise<StateView & { clockNow: number }>;
   adminStats(): Promise<AdminStats>;
+  start(): Promise<{ ok: true; status: string } | { ok: false }>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
 
@@ -446,6 +447,96 @@ describe("参加", () => {
     expect(res.correct).toBe(1);
   });
 
+  test("対象外の回答の処理中でも、現在の問題の時間切れ確定を飛ばさない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("さきよみ");
+    await startQuiz();
+    await p.state();
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async (_pid, qid) => {
+        if (qid === questions[1].id) await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 33000 WHERE key = 'step_started_at'");
+        const pending = room.answer(pidOf(state, "さきよみ"), questions[1].id, 0);
+        await room.adminStats();
+        const rows = state.storage.sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "さきよみ"))
+          .one().n;
+        release();
+        const result = await pending;
+        return { rows, result };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.rows).toBe(1);
+    expect(res.result).toEqual({ ok: false, error: "not-current" });
+  });
+
+  test("締切内の回答の確定が遅れている間は、途中順位を公開しない", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("おくれる");
+    await b.join("まっている");
+    await startQuiz();
+    const q5 = questions[4];
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const original = room.orderFor;
+      const now = Date.now();
+      for (const nickname of ["おくれる", "まっている"]) {
+        const pid = pidOf(state, nickname);
+        for (let qIndex = 0; qIndex < 4; qIndex++) {
+          state.storage.sql.exec(
+            "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 30000, 1, ?)",
+            pid,
+            qIndex,
+            questions[qIndex].id,
+            now,
+          );
+        }
+      }
+      state.storage.sql.exec("UPDATE meta SET value = '5' WHERE key = 'quiz_step'");
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(now - 32_500));
+      state.storage.sql.exec("UPDATE participants SET cursor = 5, delivered_at = ?", now - 32_500);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async (pid) => {
+        if (pid === pidOf(state, "おくれる")) await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        const pending = room.answer(pidOf(state, "おくれる"), q5.id, q5.answerIndex);
+        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
+        await room.adminStats();
+        const during = await room.getState(pidOf(state, "まっている"));
+        release();
+        const answerResult = await pending;
+        const after = await room.getState(pidOf(state, "まっている"));
+        return { during, answerResult, after };
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.during.step).toBe(6);
+    expect(res.during.phase).toBe("answer-wait");
+    expect(res.during.ranking).toBeNull();
+    expect(res.answerResult.ok).toBe(true);
+    expect(res.after.phase).toBe("ranking");
+    expect(res.after.ranking?.summary.total).toBe(2);
+  });
+
   test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {
     await setStatus("open");
     const [before, during] = [new Player(), new Player()];
@@ -471,12 +562,14 @@ describe("参加", () => {
       try {
         const first = room.answer(pidOf(state, "まえのひと"), qid, 0);
         const revealing = room.setStatus("revealed");
+        const starting = room.start();
         const late = room.answer(pidOf(state, "あとのひと"), qid, 1);
         release();
         const firstResult = await first;
         const lateResult = await late;
+        const startResult = await starting;
         await revealing;
-        return { firstResult, lateResult };
+        return { firstResult, lateResult, startResult };
       } finally {
         room.orderFor = original;
       }
@@ -485,6 +578,7 @@ describe("参加", () => {
     if (!res.firstResult.ok) throw new Error("answer failed");
     expect(res.firstResult.value.result).toBeNull();
     expect(res.lateResult).toEqual({ ok: false, error: "not-current" });
+    expect(res.startResult).toEqual({ ok: false });
   });
 
 

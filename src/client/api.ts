@@ -23,8 +23,13 @@ function adjustRemainingWithServerClock(value: unknown, serverNow: number, clien
     const question = (state as { question?: unknown }).question;
     if (!question || typeof question !== "object") return;
     const remaining = (question as { remainingMs?: unknown }).remainingMs;
-    if (typeof remaining !== "number") return;
-    (question as { remainingMs: number }).remainingMs = remainingAtArrival(serverNow, remaining, clientNow, offset);
+    if (typeof remaining === "number") {
+      (question as { remainingMs: number }).remainingMs = remainingAtArrival(serverNow, remaining, clientNow, offset);
+    }
+    const nextChange = (state as { nextChangeMs?: unknown }).nextChangeMs;
+    if (typeof nextChange === "number") {
+      (state as { nextChangeMs: number }).nextChangeMs = remainingAtArrival(serverNow, nextChange, clientNow, offset);
+    }
   };
   adjust(value);
   adjust((value as { state?: unknown } | null)?.state);

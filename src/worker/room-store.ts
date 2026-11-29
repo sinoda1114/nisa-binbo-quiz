@@ -1,5 +1,4 @@
 import type { Answer, EventStatus } from "../shared/types";
-import { TOTAL_QUESTIONS } from "./steps";
 
 /**
  * Durable Object の SQLite の形。1 イベント = 1 インスタンスなので、全参加者がこの 3 表に入る。
@@ -219,9 +218,11 @@ export class RoomStore {
       a.timedOut ? 1 : 0,
       now,
     );
-    if (qIndex === TOTAL_QUESTIONS - 1) {
-      this.sql.exec("UPDATE participants SET finished_at = ? WHERE pid = ? AND finished_at IS NULL", now, pid);
-    }
+  }
+
+  /** 全員を完走扱いにする。同期クイズでは、個別の第10問の回答時ではなく全員が完走の段へ移った時刻を使う */
+  finishAll(now: number): void {
+    this.sql.exec("UPDATE participants SET finished_at = ? WHERE finished_at IS NULL", now);
   }
 
   /** 参加者と、その人の回答をすべて消す */

@@ -42,16 +42,28 @@ export function AdminApp() {
   const [signedIn, setSignedIn] = createSignal(false);
   const [stats, setStats] = createSignal<AdminStats | null>(null);
   const [error, setError] = createSignal("");
+  const [errorKind, setErrorKind] = createSignal<"stats" | "action" | null>(null);
   const [busy, setBusy] = createSignal("");
+
+  function showError(kind: "stats" | "action", message: string) {
+    setErrorKind(kind);
+    setError(message);
+  }
+
+  function clearError(kind: "stats" | "action") {
+    if (errorKind() !== kind) return;
+    setErrorKind(null);
+    setError("");
+  }
   let timer: number | undefined;
 
   async function refresh() {
     if (!signedIn()) return;
     try {
       setStats(await adminRequest<AdminStats>("/api/admin/stats", token()));
-      setError("");
+      clearError("stats");
     } catch (err) {
-      setError(err instanceof Error && err.message === "forbidden" ? "管理トークンが違います" : "管理情報を取得できませんでした");
+      showError("stats", err instanceof Error && err.message === "forbidden" ? "管理トークンが違います" : "管理情報を取得できませんでした");
       if (err instanceof Error && err.message === "forbidden") setSignedIn(false);
     }
   }
@@ -59,12 +71,12 @@ export function AdminApp() {
   async function run(action: string, f: () => Promise<unknown>) {
     if (busy()) return;
     setBusy(action);
-    setError("");
+    clearError("action");
     try {
       await f();
       await refresh();
     } catch (err) {
-      setError(err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした");
+      showError("action", err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした");
     } finally {
       setBusy("");
     }

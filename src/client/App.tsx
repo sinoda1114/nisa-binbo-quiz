@@ -13,6 +13,18 @@ export function App() {
   let revision = 0;
   let terminalReveal = false;
   let lastResultCheck = 0;
+  let transitionTimer: number | undefined;
+
+  function scheduleTransitionRefresh(nextState: StateView) {
+    if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
+    transitionTimer = undefined;
+    if (nextState.nextChangeMs === null) return;
+    // サーバー時計で補正した残り時間に、判定の境界をまたぐための短い余裕を足す
+    transitionTimer = window.setTimeout(() => {
+      transitionTimer = undefined;
+      void refresh(true);
+    }, nextState.nextChangeMs + 40);
+  }
 
   function acceptState(nextState: StateView, source: StateSource) {
     const decision = stateAcceptance(state(), nextState, terminalReveal, source);
@@ -20,6 +32,7 @@ export function App() {
     terminalReveal = decision.terminalReveal;
     if (decision.progressed) revision += 1;
     setState(nextState);
+    scheduleTransitionRefresh(nextState);
     setBootError(false);
   }
 
@@ -85,7 +98,15 @@ export function App() {
       }
       void refresh();
     }, 1500);
-    onCleanup(() => clearInterval(timer));
+    // 同期開始の時刻は管理者の操作で決まる。開始待ちの間だけ短めに確かめ、第1問の見え始めの差を小さくする
+    const waitingTimer = setInterval(() => {
+      if (state()?.phase === "waiting-start") void refresh();
+    }, 300);
+    onCleanup(() => {
+      clearInterval(timer);
+      clearInterval(waitingTimer);
+      if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
+    });
   });
 
   return (
@@ -278,9 +299,11 @@ function AnswerWaitScreen(props: { state: StateView }) {
   return (
     <section class="sheet">
       <p class="kicker">回答を受け付けました</p>
-      <h1 class="headline" tabindex="-1" ref={headingRef}>第 {props.state.questionNumber} 問の締切を待っています</h1>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>
+        {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
+      </h1>
       <div class="notice">
-        <p class="lead">全員分の受付が終わると、正誤と解説が同時に表示されます。</p>
+        <p class="lead">全員分の受付が終わると、正誤と順位が同時に表示されます。</p>
       </div>
     </section>
   );

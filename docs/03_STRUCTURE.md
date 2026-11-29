@@ -78,7 +78,7 @@ nisa-binbo-quiz/
 | F-01 参加 | `POST /api/join`, §2.2 `nameKey` | `index.ts`, `event-room.ts`, `name.ts`, `App.tsx` |
 | F-02 出題・シャッフル | §2.1, `GET /api/state` | `questions.json`, `shuffle.ts`, `App.tsx` |
 | F-03 回答 | `POST /api/answer` | `event-room.ts`, `App.tsx` |
-| F-04 再開 | §1, `GET /api/state` | `cookie.ts`, `client/store.ts` |
+| F-04 再開 | §1, `GET /api/state` | `cookie.ts`, `App.tsx`, `ui-logic.ts` |
 | F-05 採点 | §3 | `scoring.ts` |
 | F-06, F-07 途中ランキング | §3, `GET /api/ranking`, `checkpoints` | `ranking.ts`, `App.tsx` |
 | F-08 完走後・最終結果 | §3, `phase` の `waiting-reveal` / `result` | `ranking.ts`, `App.tsx` |
@@ -88,7 +88,7 @@ nisa-binbo-quiz/
 | F-12 再入場 | `POST /api/join` | `name.ts`, `event-room.ts` |
 | F-13, N-08 制限時間 | §3 | `event-room.ts`, `scoring.ts` |
 | F-14 順位の規則 | §3 | `ranking.ts` |
-| F-15, F-16 表記・案内 | §5 画面 | `App.tsx`, `screens/Result` |
+| F-15, F-16 表記・案内 | §5 画面 | `App.tsx` |
 
 ## 5. 未確定事項（実装の中で決める）
 
