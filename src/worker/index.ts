@@ -51,7 +51,8 @@ function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413, error: ApiE
 /** JSON の本文を schema で検証する。壊れた JSON も形の違いも、同じ invalid-request にする */
 async function readBody<T extends z.ZodType>(c: Ctx, schema: T): Promise<z.infer<T> | null> {
   // JSON 以外の形式は読まない（フォーム送信など、事前確認なしに別のサイトから送れる形式を通さない）
-  if (!c.req.header("Content-Type")?.toLowerCase().startsWith("application/json")) return null;
+  const mediaType = c.req.header("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json") return null;
   const raw = await c.req.json().catch(() => undefined);
   const parsed = schema.safeParse(raw);
   return parsed.success ? parsed.data : null;
@@ -137,7 +138,9 @@ admin.post("/remove", async (c) => {
   if (!body) return fail(c, 400, "invalid-request");
   const name = parseNickname(body.nickname);
   if (!name.ok) return fail(c, 400, "invalid-name");
-  return (await room(c).removeParticipant(name.nameKey)) ? c.json({ ok: true }) : fail(c, 404, "not-found");
+  const result = await room(c).removeParticipant(name.nameKey);
+  if (result === "removed") return c.json({ ok: true });
+  return result === "not-found" ? fail(c, 404, "not-found") : fail(c, 409, "not-available");
 });
 
 admin.post("/reset", async (c) => {

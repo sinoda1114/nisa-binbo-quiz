@@ -61,6 +61,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `deliveredAt` | number / null | 現在の問題を最初に配信した時刻。次の段へ進むと空に戻る |
 | `answers` | 別の表 | 1 人 1 問 1 行。`{ qid, choiceIndex, correct, elapsedMs, timedOut, answeredAt }`（時間切れは `choiceIndex: null`、`elapsedMs: 30000`）。練習問題も同じ表に入れ、集計からは外す |
 | `finishedAt` | number / null | 10 問目を終えた時刻 |
+| `rejoinedAt` | number / null | 名前での再入場があった時刻。この印がある行は、打ち間違いの直しでは消さない |
 
 得点は `answers` から計算する（正解 1 問につき 10 点）。保存せず、都度計算して不整合を避ける。
 
@@ -88,14 +89,14 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 | メソッド・パス | 役割 | 対応要件 |
 |---|---|---|
-| `POST /api/join` | `{ nickname, code }` でニックネームで参加。`code` は会場の QR コードの URL（`?c=<参加コード>`）から画面が自動で添える。違えば `403`（`bad-code`）。Cookie を発行する。名前が使用中で、持ち主が未完走なら再入場として、その人の `pid` の Cookie を発行し直す。完走者の名前なら `409`。参加者が 100 人に達したら `409`（`full`）。1 つの端末（Cookie）で参加できるのは 1 人で、本番を 1 問でも答えた端末から別の名前で参加すると `409`（`already-joined`）。まだ答えていなければ、前の名前の行を消して参加し直す（打ち間違いの直し） | F-01, F-12 |
+| `POST /api/join` | `{ nickname, code }` でニックネームで参加。`code` は会場の QR コードの URL（`?c=<参加コード>`）から画面が自動で添える。違えば `403`（`bad-code`）。Cookie を発行する。名前が使用中で、持ち主が未完走なら再入場として、その人の `pid` の Cookie を発行し直す。完走者の名前なら `409`。参加者が 100 人に達したら `409`（`full`）。1 つの端末（Cookie）で参加できるのは 1 人で、本番を 1 問でも答えた端末から別の名前で参加すると `409`（`already-joined`）。まだ答えていなければ、前の名前の行を消して参加し直す（打ち間違いの直し）。ただし再入場に使われた行は消さず `409`（`already-joined`）。時間切れが未確定でも、締切を過ぎた問題は参加の判定の前に確定する | F-01, F-12 |
 | `GET /api/state` | 現在の状態を返す。再開時に最初に呼ぶ。時間切れの確定もここで行う | F-04, F-13 |
 | `POST /api/answer` | `{ qid, choiceIndex }` を送る。応答は `{ result, state }`（`result` は送った問題の判定、`state` は今の進行状態）。練習問題も同じ API で、`qid` が練習用の ID の場合は集計に含めない | F-03, F-05, F-11 |
 | `POST /api/next` | `{ step }` を送り、判定やランキングを読み終えて次の段へ進む。`step` が今の段と違えば何もしない（二重送信で 2 段進まない）。次の問題の 30 秒は、この後の配信から数える | F-03, F-13 |
 | `GET /api/ranking` | 上位 5 人と自分の順位。チェックポイント到達後、または完走後のみ | F-06, F-07, F-08 |
 | `GET /api/admin/stats` | 参加者数と、問題ごとの在席人数（管理トークン必須） | F-09 |
 | `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、結果発表の後は戻せない | F-09 |
-| `POST /api/admin/remove` | `{ nickname }` の参加者を 1 人、回答ごと消す（荒らしの参加者の片づけ。管理トークン必須） | F-09 |
+| `POST /api/admin/remove` | `{ nickname }` の参加者を 1 人、回答ごと消す（荒らしの参加者の片づけ。管理トークン必須）。結果発表後は最終順位を確定させるため `409`（`not-available`）で消せない。終了後の消去は reset を使う | F-09 |
 | `POST /api/admin/reset` | `{ "confirm": "RESET" }` を添えたときだけ、参加者・回答・イベント状態をすべて消す（リハーサルの後とイベント終了後。管理トークン必須） | §7 |
 
 ### `GET /api/state` の応答

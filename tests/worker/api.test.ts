@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { AdminStats, RankingView, StateView } from "../../src/shared/types";
-import { Player, adminRequest, rewindDelivery, setStatus } from "./helpers";
+import questions from "../../src/questions/questions.json";
+import { JOIN_CODE, Player, adminRequest, insertTimedOutAnswer, rewindDelivery, setStatus } from "./helpers";
 
 const ALL_RIGHT = Array(10).fill(true);
 
@@ -106,6 +107,50 @@ describe("参加", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already-joined" });
     expect((await p.state()).nickname).toBe("ごろう");
+  });
+
+  test("時間切れが未確定でも、配信から猶予を過ぎていれば別の名前では参加できない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("じゅうろう");
+    await p.next((await p.answerCurrent(true)).step);
+    await rewindDelivery(34_000);
+    const res = await p.join("じゅういちろう");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already-joined" });
+    expect((await p.state()).nickname).toBe("じゅうろう");
+  });
+
+  test("再入場で pid を受け取った行は、別名での参加し直しで消えない", async () => {
+    await setStatus("open");
+    const victim = new Player();
+    await victim.join("ひ被害");
+    const attacker = new Player();
+    expect((await attacker.join("ひ被害")).status).toBe(200);
+    const res = await attacker.join("ひ加害");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already-joined" });
+    const victimState = await victim.state();
+    expect(victimState.nickname).toBe("ひ被害");
+    expect(victimState.phase).toBe("practice");
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(1);
+  });
+
+  test("時間切れの確定と競合しても、猶予内に届いた回答は時間切れを上書きする", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("きょうそう");
+    const afterPractice = await p.answerCurrent(true);
+    const s = await p.next(afterPractice.step);
+    expect(s.phase).toBe("question");
+    const qid = s.question?.qid ?? "";
+    await insertTimedOutAnswer("きょうそう", 0, qid);
+    const q = questions.find((x) => x.id === qid);
+    const right = s.question?.choices.indexOf(q?.choices[q.answerIndex] ?? "") ?? -1;
+    const res = await p.answerJson(qid, right);
+    expect(res.result?.correct).toBe(true);
+    expect(res.result?.timedOut).toBe(false);
   });
 
   test("参加者数が上限に達すると、新規参加は 409（full）", async () => {
@@ -356,6 +401,15 @@ describe("ランキング", () => {
     expect(after.state.summary?.answers).toHaveLength(10);
     expect(after.state.summary?.answers.every((a) => a.outcome === "unanswered")).toBe(true);
   });
+
+  test("最終結果の合計時間は、未回答を 30 秒とする最終順位の計算と一致する", async () => {
+    const p = new Player();
+    await p.join("T");
+    await p.play([true]);
+    await setStatus("revealed");
+    const s = await p.state();
+    expect(s.summary?.totalTimeMs).toBe(s.ranking?.summary.me?.totalTimeMs);
+  });
 });
 
 describe("集計と最終順位", () => {
@@ -451,6 +505,20 @@ describe("管理", () => {
     expect(stats.participants).toBe(0);
   });
 
+  test("結果発表後は個別削除できず、確定した最終順位が変わらない", async () => {
+    await setStatus("open");
+    const [a, b] = [new Player(), new Player()];
+    await a.join("さくら");
+    await b.join("うめ");
+    await a.play([true]);
+    await b.play([false]);
+    await setStatus("revealed");
+    const before = (await a.state()).ranking;
+    const res = await adminRequest("/api/admin/remove", { nickname: "さくら" });
+    expect(res.status).toBe(409);
+    expect((await a.state()).ranking).toEqual(before);
+  });
+
   test("リセットは確認の文字列がないと受け付けず、あれば参加者も状態も消える", async () => {
     await setStatus("open");
     await new Player().join("J");
@@ -468,6 +536,17 @@ describe("書き込みの保護", () => {
       method: "POST",
       headers: { "Content-Type": "text/plain" },
       body: JSON.stringify({ nickname: "x", code: "y" }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test("application/json に派生型を足したメディアタイプは 400", async () => {
+    await setStatus("open");
+    const p = new Player();
+    const res = await p.request("/api/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify({ nickname: "x", code: JOIN_CODE }),
     });
     expect(res.status).toBe(400);
   });

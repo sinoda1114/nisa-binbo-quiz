@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS participants (
   joined_at INTEGER NOT NULL,
   cursor INTEGER NOT NULL DEFAULT 0,
   delivered_at INTEGER,
-  finished_at INTEGER
+  finished_at INTEGER,
+  rejoined_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS answers (
   pid TEXT NOT NULL REFERENCES participants(pid),
@@ -43,6 +44,7 @@ export interface ParticipantRow {
   cursor: number;
   deliveredAt: number | null;
   finishedAt: number | null;
+  rejoinedAt: number | null;
 }
 
 type ParticipantSql = {
@@ -51,6 +53,7 @@ type ParticipantSql = {
   cursor: number;
   delivered_at: number | null;
   finished_at: number | null;
+  rejoined_at: number | null;
 };
 
 type AnswerSql = {
@@ -64,7 +67,14 @@ type AnswerSql = {
 };
 
 function toParticipant(r: ParticipantSql): ParticipantRow {
-  return { pid: r.pid, nickname: r.nickname, cursor: r.cursor, deliveredAt: r.delivered_at, finishedAt: r.finished_at };
+  return {
+    pid: r.pid,
+    nickname: r.nickname,
+    cursor: r.cursor,
+    deliveredAt: r.delivered_at,
+    finishedAt: r.finished_at,
+    rejoinedAt: r.rejoined_at,
+  };
 }
 
 function toAnswer(r: AnswerSql): Answer {
@@ -83,6 +93,9 @@ export class RoomStore {
 
   ensureSchema(): void {
     this.sql.exec(SCHEMA);
+    // 既存の Durable Object にあとから列を足す。CREATE TABLE IF NOT EXISTS だけでは既存の表に入らない
+    const columns = this.sql.exec<{ name: string }>("PRAGMA table_info(participants)").toArray().map((c) => c.name);
+    if (!columns.includes("rejoined_at")) this.sql.exec("ALTER TABLE participants ADD COLUMN rejoined_at INTEGER");
   }
 
   status(): EventStatus {
@@ -97,7 +110,7 @@ export class RoomStore {
 
   participant(pid: string): ParticipantRow | null {
     const row = this.sql
-      .exec<ParticipantSql>("SELECT pid, nickname, cursor, delivered_at, finished_at FROM participants WHERE pid = ?", pid)
+      .exec<ParticipantSql>("SELECT pid, nickname, cursor, delivered_at, finished_at, rejoined_at FROM participants WHERE pid = ?", pid)
       .toArray()[0];
     return row ? toParticipant(row) : null;
   }
@@ -105,7 +118,7 @@ export class RoomStore {
   participantByNameKey(nameKey: string): ParticipantRow | null {
     const row = this.sql
       .exec<ParticipantSql>(
-        "SELECT pid, nickname, cursor, delivered_at, finished_at FROM participants WHERE name_key = ?",
+        "SELECT pid, nickname, cursor, delivered_at, finished_at, rejoined_at FROM participants WHERE name_key = ?",
         nameKey,
       )
       .toArray()[0];
@@ -114,7 +127,7 @@ export class RoomStore {
 
   allParticipants(): ParticipantRow[] {
     return this.sql
-      .exec<ParticipantSql>("SELECT pid, nickname, cursor, delivered_at, finished_at FROM participants ORDER BY joined_at")
+      .exec<ParticipantSql>("SELECT pid, nickname, cursor, delivered_at, finished_at, rejoined_at FROM participants ORDER BY joined_at")
       .toArray()
       .map(toParticipant);
   }
@@ -131,6 +144,11 @@ export class RoomStore {
 
   markDelivered(pid: string, now: number): void {
     this.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ? AND delivered_at IS NULL", now, pid);
+  }
+
+  /** 名前での再入場があった行に印を付ける。印のある行は「打ち間違いの直し」では消さない */
+  markRejoined(pid: string, now: number): void {
+    this.sql.exec("UPDATE participants SET rejoined_at = ? WHERE pid = ? AND rejoined_at IS NULL", now, pid);
   }
 
   /** 段を 1 つ進める。expectedCursor と一致するときだけ進めるので、二重に呼ばれても 1 段しか進まない */
@@ -153,11 +171,18 @@ export class RoomStore {
     return row ? toAnswer(row) : null;
   }
 
-  /** 回答を記録する。同じ問題に 2 回目が来ても、最初の記録を残す（得点を二重に数えない） */
+  /** 回答を記録する。同じ問題に 2 回目が来ても最初の記録を残す。ただし時間切れだけは、猶予内に届いていた回答で上書きできる */
   recordAnswer(pid: string, qIndex: number, a: Answer, now: number): void {
     this.sql.exec(
       `INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(pid, q_index) DO NOTHING`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(pid, q_index) DO UPDATE SET
+         choice_index = excluded.choice_index,
+         correct = excluded.correct,
+         elapsed_ms = excluded.elapsed_ms,
+         timed_out = excluded.timed_out,
+         answered_at = excluded.answered_at
+       WHERE answers.timed_out = 1 AND excluded.timed_out = 0`,
       pid,
       qIndex,
       a.qid,

@@ -103,3 +103,22 @@ export async function rewindDelivery(ms: number) {
     state.storage.sql.exec("UPDATE participants SET delivered_at = delivered_at - ? WHERE delivered_at IS NOT NULL", ms);
   });
 }
+
+/** テスト用に時間切れの回答を直接入れる（時間切れの確定と回答処理の競合を再現する） */
+export async function insertTimedOutAnswer(nickname: string, qIndex: number, qid: string) {
+  const { env } = await import("cloudflare:workers");
+  const { runInDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
+  await runInDurableObject(stub, (_instance, state) => {
+    const row = state.storage.sql.exec<{ pid: string }>("SELECT pid FROM participants WHERE nickname = ?", nickname).toArray()[0];
+    if (!row) throw new Error("participant not found");
+    state.storage.sql.exec(
+      "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 30000, 1, ?)",
+      row.pid,
+      qIndex,
+      qid,
+      Date.now(),
+    );
+  });
+}

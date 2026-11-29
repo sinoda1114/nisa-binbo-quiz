@@ -2,7 +2,7 @@ import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } 
 import { type Question, PRACTICE, QUESTIONS } from "./questions";
 import { rankAtCheckpoint, rankFinal, rankProvisional, summarize, type RankInput } from "./ranking";
 import { PRACTICE_INDEX } from "./room-store";
-import { scoreOf, totalTimeMs } from "./scoring";
+import { TIME_LIMIT_MS, scoreOf, totalTimeMs } from "./scoring";
 import { type Step, TOTAL_QUESTIONS } from "./steps";
 
 /** 段が問題なら、その q_index（練習は -1、本番は 0〜9）。問題でなければ null */
@@ -45,9 +45,11 @@ function outcomeOf(a: Answer | undefined): QuestionOutcome {
 /** 得点と、本番の全問の結果（答えていない問題は unanswered） */
 export function finishSummary(answers: readonly Answer[]): FinishSummary {
   const byQid = new Map(answers.map((a) => [a.qid, a]));
+  const unanswered = Math.max(QUESTIONS.length - answers.length, 0);
   return {
     score: scoreOf(answers),
-    totalTimeMs: totalTimeMs(answers),
+    // 最終順位と同じ数え方にする。未回答の問題は 0 点・30 秒（仕様書 §3）
+    totalTimeMs: totalTimeMs(answers) + unanswered * TIME_LIMIT_MS,
     answers: QUESTIONS.map((q) => ({ qid: q.id, outcome: outcomeOf(byQid.get(q.id)) })),
   };
 }

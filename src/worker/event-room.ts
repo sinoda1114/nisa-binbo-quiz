@@ -36,6 +36,8 @@ const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
 /** 1 イベント = 1 インスタンス。参加者・進行・時間切れ・イベント状態を持つ唯一の場所。 */
 export class EventRoom extends DurableObject<Env> {
   private readonly store: RoomStore;
+  /** 参加者・問題ごとの選択肢の並び。Durable Object が起き直しても、同じ種から同じ並びを計算できる */
+  private readonly orderCache = new Map<string, number[]>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -53,21 +55,29 @@ export class EventRoom extends DurableObject<Env> {
    * 答えていれば already-joined にする（1 人が名前を変えて何度も参加し、枠を使い切ったり正解を下見したりしないように）。
    */
   async join(nickname: string, nameKey: string, currentPid: string | null): Promise<JoinResult> {
+    const now = Date.now();
+    // 時間切れがまだ記録されていなくても、締切を過ぎた問題はここで確定する。
+    // 確定前の行を「まだ答えていない」と誤って消し、別名で参加し直させない
+    this.settleExpired(now);
     const existing = this.store.participantByNameKey(nameKey);
     if (existing && existing.pid === currentPid) return { ok: true, pid: existing.pid, rejoined: false };
     const owner = currentPid ? this.store.participant(currentPid) : null;
     if (owner && this.store.hasMainAnswer(owner.pid)) return { ok: false, error: "already-joined" };
+    // 再入場で発行された pid は別の端末と共有していることがある。その行を消すと共有している人の参加も消えるので、
+    // いったん再入場があった行は「打ち間違いの直し」では消さない
+    if (owner && owner.rejoinedAt !== null) return { ok: false, error: "already-joined" };
     const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
     if (decision === "taken") return { ok: false, error: "name-taken" };
     if (existing && decision === "rejoin") {
-      if (owner) this.store.deleteParticipant(owner.pid);
+      if (owner && owner.pid !== existing.pid) this.store.deleteParticipant(owner.pid);
+      this.store.markRejoined(existing.pid, now);
       return { ok: true, pid: existing.pid, rejoined: true };
     }
     if (this.store.status() !== "open") return { ok: false, error: "not-open" };
     if (owner) this.store.deleteParticipant(owner.pid);
     if (this.store.participantCount() >= MAX_PARTICIPANTS) return { ok: false, error: "full" };
     const pid = crypto.randomUUID();
-    this.store.insertParticipant(pid, nickname, nameKey, Date.now());
+    this.store.insertParticipant(pid, nickname, nameKey, now);
     return { ok: true, pid, rejoined: false };
   }
 
@@ -85,29 +95,32 @@ export class EventRoom extends DurableObject<Env> {
     const qIndex = qIndexOfId(qid);
     if (qIndex === null) return { ok: false, error: "not-current" };
     // 並びの計算は非同期なので、状態を読む前に済ませる（以降は同期で読み書きし、途中に他のリクエストを挟まない）
-    const order = await shuffleOrder(this.env.SHUFFLE_SECRET, pid, qid, questionAt(qIndex).choices.length);
+    const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
     const now = Date.now();
     const status = this.store.status();
     const row = this.store.participant(pid);
     if (!row) return { ok: false, error: "no-participant" };
     // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
     const stored = this.store.answer(pid, qIndex);
-    if (!stored && status !== "revealed") {
+    if (status !== "revealed") {
       // 配信より前に受け付けた回答（並びの計算を待つ間に「次へ」が割り込んだ場合）は、今の問題の回答として扱わない
-      if (questionIndexOf(stepAt(row.cursor)) !== qIndex || row.deliveredAt === null || receivedAt < row.deliveredAt) {
-        return { ok: false, error: "not-current" };
+      const current = questionIndexOf(stepAt(row.cursor)) === qIndex && row.deliveredAt !== null && receivedAt > row.deliveredAt;
+      if (!stored && !current) return { ok: false, error: "not-current" };
+      // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答を残す。
+      // すでに確定した時間切れに対して受付時刻も締切を過ぎている再送は、judgeAnswer が時間切れのまま返す
+      if (current && (!stored || stored.timedOut)) {
+        const q = questionAt(qIndex);
+        const judged = judgeAnswer({
+          qid,
+          deliveredAt: row.deliveredAt as number,
+          receivedAt,
+          choiceIndex: order[displayIndex],
+          answerIndex: q.answerIndex,
+        });
+        this.store.recordAnswer(pid, qIndex, judged, now);
       }
-      const q = questionAt(qIndex);
-      const judged = judgeAnswer({
-        qid,
-        deliveredAt: row.deliveredAt,
-        receivedAt,
-        choiceIndex: order[displayIndex],
-        answerIndex: q.answerIndex,
-      });
-      this.store.recordAnswer(pid, qIndex, judged, now);
     }
-    const recorded = stored ?? this.store.answer(pid, qIndex);
+    const recorded = this.store.answer(pid, qIndex);
     const current = this.progress(pid, now, status) ?? row;
     return {
       ok: true,
@@ -165,11 +178,12 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 荒らしの参加者などを、名前の照合キーで 1 人消す。回答も消える */
-  async removeParticipant(nameKey: string): Promise<boolean> {
+  async removeParticipant(nameKey: string): Promise<"removed" | "not-found" | "not-available"> {
+    if (this.store.status() === "revealed") return "not-available";
     const p = this.store.participantByNameKey(nameKey);
-    if (!p) return false;
+    if (!p) return "not-found";
     this.store.deleteParticipant(p.pid);
-    return true;
+    return "removed";
   }
 
   /** リハーサルの後や、イベント終了後に、参加者・回答・イベント状態をすべて消す（仕様書 §7） */
@@ -255,9 +269,18 @@ export class EventRoom extends DurableObject<Env> {
     return { ...base, phase, question: await this.questionView(row, qIndex, now) };
   }
 
+  private async orderFor(pid: string, qid: string, length: number): Promise<number[]> {
+    const key = `${pid}:${qid}`;
+    const cached = this.orderCache.get(key);
+    if (cached) return cached;
+    const order = await shuffleOrder(this.env.SHUFFLE_SECRET, pid, qid, length);
+    this.orderCache.set(key, order);
+    return order;
+  }
+
   private async questionView(row: ParticipantRow, qIndex: number, now: number): Promise<QuestionView> {
     const q = questionAt(qIndex);
-    const order = await shuffleOrder(this.env.SHUFFLE_SECRET, row.pid, q.id, q.choices.length);
+    const order = await this.orderFor(row.pid, q.id, q.choices.length);
     const deliveredAt = row.deliveredAt ?? now;
     return {
       qid: q.id,
