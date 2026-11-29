@@ -71,8 +71,8 @@ export class EventRoom extends DurableObject<Env> {
       return { ok: true, pid: existing.pid, rejoined: false };
     }
     if (owner && (owner.cursor >= 1 || this.store.hasMainAnswer(owner.pid))) return { ok: false, error: "already-joined" };
-    // 再入場で発行された pid は別の端末と共有していることがある。その行を消すと共有している人の参加も消えるので、
-    // いったん再入場があった行は「打ち間違いの直し」では消さない
+    // 再入場で発行された pid は別の端末と共有していることがある。共有している人の参加を巻き込まないよう、
+    // いったん再入場があった行は「打ち間違いの直し」による改名を許可しない
     if (owner && owner.rejoinedAt !== null) return { ok: false, error: "already-joined" };
     const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
     if (decision === "taken") return { ok: false, error: "name-taken" };
@@ -80,7 +80,7 @@ export class EventRoom extends DurableObject<Env> {
       // 偶然の同名と、Cookie を失った本人の再入場を分ける。画面で「戻る」を選んだときだけ同じ席に入れる
       if (!allowRejoin) return { ok: false, error: "name-taken" };
       // 再入場は Cookie を失った人のための救済。有効な Cookie を持つ人が他人の名前を入れたときは、
-      // その人の練習中の行を消して他人に乗り換えず、名前の衝突として拒否する
+      // その人の練習中の行を他人の名前へ変えて乗り換えず、名前の衝突として拒否する
       if (owner) return { ok: false, error: "name-taken" };
       this.store.markRejoined(existing.pid, now);
       return { ok: true, pid: existing.pid, rejoined: true };
@@ -116,6 +116,7 @@ export class EventRoom extends DurableObject<Env> {
     // このリクエストの同期な処理に入った時点で配信済みだったかで決める（同じミリ秒なら拒否しない）
     const before = this.store.participant(pid);
     if (!before) return { ok: false, error: "no-participant" };
+    const statusAtReceive = this.store.status();
     const wasCurrent = questionIndexOf(stepAt(before.cursor)) === qIndex && before.deliveredAt !== null;
     const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
     const now = Date.now();
@@ -124,7 +125,8 @@ export class EventRoom extends DurableObject<Env> {
     if (!row) return { ok: false, error: "no-participant" };
     // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
     const stored = this.store.answer(pid, qIndex);
-    if (status !== "revealed") {
+    // 並びの計算を待つ間に結果発表へ切り替わっても、受付時点では発表前だった回答は残す
+    if (statusAtReceive !== "revealed") {
       // 並びの計算を待つ間に「次へ」が割り込んだ場合は、今の問題の回答として扱わない
       const stillCurrent = questionIndexOf(stepAt(row.cursor)) === qIndex && row.deliveredAt !== null;
       if (!stored && (!wasCurrent || !stillCurrent)) return { ok: false, error: "not-current" };

@@ -25,6 +25,11 @@ type Ctx = Context<AppEnv>;
 const app = new Hono<AppEnv>().basePath("/api");
 
 app.use(secureHeaders());
+// 参加者ごと・刻々と変わる応答なので、途中のキャッシュに残させない。エラー応答にも付くよう先に置く
+app.use(async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+});
 // 別のサイトからの書き込み（CSRF）を Origin / Sec-Fetch-Site で弾く。SameSite=Lax の Cookie と二重に守る。
 // API はエラーを JSON で返す決まりなので、Hono の csrf() のプレーンテキスト応答は使わない
 const SAFE_METHOD_RE = /^(GET|HEAD|OPTIONS)$/;
@@ -39,11 +44,6 @@ app.use(async (c, next) => {
   await next();
 });
 app.use(bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => fail(c, 413, "invalid-request") }));
-// 参加者ごと・刻々と変わる応答なので、途中のキャッシュに残させない
-app.use(async (c, next) => {
-  await next();
-  c.header("Cache-Control", "no-store");
-});
 
 /** Cookie の参加者 ID。署名が合わなければ null。参加者を見分けるルートでだけ呼ぶ（/health は鍵の設定に左右させない） */
 function currentPid(c: Ctx): Promise<string | null> {
@@ -54,7 +54,7 @@ function room(c: Ctx) {
   return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
 }
 
-function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413, error: ApiErrorCode) {
+function fail(c: Context, status: 400 | 401 | 403 | 404 | 409 | 413 | 500, error: ApiErrorCode) {
   return c.json({ error }, status);
 }
 
@@ -161,5 +161,12 @@ admin.post("/reset", async (c) => {
 });
 
 app.route("/admin", admin);
+
+// API はエラーを JSON で返す。Hono 既定のプレーンテキストにすると、画面側の res.json() が二次的に落ちる
+app.onError((err, c) => {
+  console.error(err);
+  return fail(c, 500, "internal");
+});
+app.notFound((c) => fail(c, 404, "not-found"));
 
 export default app;

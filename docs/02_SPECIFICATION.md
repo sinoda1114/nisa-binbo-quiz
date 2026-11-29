@@ -61,7 +61,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `deliveredAt` | number / null | 現在の問題を最初に配信した時刻。次の段へ進むと空に戻る |
 | `answers` | 別の表 | 1 人 1 問 1 行。`{ qid, choiceIndex, correct, elapsedMs, timedOut, answeredAt }`（時間切れは `choiceIndex: null`、`elapsedMs: 30000`）。練習問題も同じ表に入れ、集計からは外す |
 | `finishedAt` | number / null | 10 問目を終えた時刻 |
-| `rejoinedAt` | number / null | 名前での再入場があった時刻。この印がある行は、打ち間違いの直しでは消さない |
+| `rejoinedAt` | number / null | 名前での再入場があった時刻。この印がある行は、打ち間違いの直しによる改名を許可しない |
 
 得点は `answers` から計算する（正解 1 問につき 10 点）。保存せず、都度計算して不整合を避ける。
 
@@ -119,7 +119,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 - `phase` は `lobby` / `practice` / `question` / `feedback` / `ranking` / `waiting-reveal`（完走後、結果発表待ち）/ `result` / `closed` のいずれか。
 - 回答済みで次へ進む前の状態は `feedback` とし、直前の判定（正誤・解説・正解の文面）を `lastResult` に入れる。
 - 残り時間は、端末の時計のずれに左右されないよう、締切の時刻ではなく `remainingMs`（残りのミリ秒）で渡す。
-- `ranking` は途中ランキング・完走後・結果発表後に、`summary`（得点と全問の結果）は完走後と結果発表後に入る。`summary.answers` は本番の全問ぶん並び、各問の `outcome` は `correct` / `wrong` / `timeout` / `unanswered`（結果発表の時点で配信前）のどれか。
+- `ranking` は途中ランキング・完走後・結果発表後に、`summary`（得点と全問の結果）は完走後と結果発表後に入る。`summary.answers` は本番の全問ぶん並び、各問の `outcome` は `correct` / `wrong` / `timeout` / `unanswered`（結果発表の時点で未回答。配信済みも含む）のどれか。
 
 ### エラー方針
 
@@ -157,8 +157,8 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 ## 7. 配置・運用
 
-- Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。初回だけ、Worker にシークレットがないため `npx wrangler deploy --secrets-file .dev.vars` でシークレットごと登録する（`.dev.vars` はコミットしない）。2 回目以降は通常のデプロイ経路に戻す。
-- 管理トークン・Cookie の署名鍵・並べ替えの鍵・参加コードは、Cloudflare のシークレットに置く。参加コードは会場の QR コードの URL のフラグメントにだけ載せる。
+- Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。初回だけ、Worker にシークレットがないため、本番用の値だけを入れた `.prod.vars`（コミットしない）を作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file .prod.vars` でシークレットごと登録する。2 回目以降は通常のデプロイ経路に戻す。
+- 管理トークン・Cookie の署名鍵・並べ替えの鍵・参加コードは、Cloudflare のシークレットに置く。参加コードは会場の QR コードの URL のフラグメントにだけ載せる。`SHUFFLE_SECRET` は配信済みの問題の並びも決めるため、イベントの途中で変更しない。変えるときは参加者・回答を全消去してからにする。
 - イベント終了後に、問題ごとの正答率だけを控え（`GET /api/admin/stats` の `questions`）、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。
 - 問題の正解と解説は、金融庁・国税庁などの公開情報で裏取りし、`docs/06_QUESTIONS_SELECTED.md` に出典を残す。
 - npm 運用は標準に従う（`package-lock.json` をコミット、CI は `npm ci`、`.npmrc` に `ignore-scripts=true`）。

@@ -72,7 +72,7 @@ export interface RankingView {
   summary: RankingSummary;
 }
 
-/** 1 問ぶんの結果。未回答（結果発表の時点で配信前）と時間切れを区別する */
+/** 1 問ぶんの結果。未回答（結果発表の時点でまだ答えていない。配信済みも含む）と時間切れを区別する */
 export type QuestionOutcome = "correct" | "wrong" | "timeout" | "unanswered";
 
 export interface FinishSummary {
@@ -123,8 +123,8 @@ export type ApiErrorCode =
   | "invalid-name"
   | "invalid-request"
   | "forbidden"
+  | "internal"
   | "no-participant"
   | "not-current"
   | "not-available"
-  | "forbidden"
   | "invalid-transition";

@@ -1,9 +1,32 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { AdminStats, RankingView, StateView } from "../../src/shared/types";
+import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
 import { JOIN_CODE, Player, adminRequest, insertTimedOutAnswer, rewindDelivery, setStatus } from "./helpers";
 
 const ALL_RIGHT = Array(10).fill(true);
+
+
+type RoomAnswer = { ok: true; value: AnswerResponse } | { ok: false; error: "no-participant" | "not-current" };
+type RoomInternals = {
+  answer(pid: string, qid: string, displayIndex: number): Promise<RoomAnswer>;
+  setStatus(status: "revealed"): Promise<unknown>;
+  orderFor(pid: string, qid: string, length: number): Promise<number[]>;
+};
+
+/** Durable Object の中で、回答と割り込みの順序を決定的に再現する */
+async function runRoom<T>(f: (instance: unknown, state: DurableObjectState) => Promise<T>): Promise<T> {
+  const { env } = await import("cloudflare:workers");
+  const { runInDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
+  return runInDurableObject(stub, f);
+}
+
+function pidOf(state: DurableObjectState, nickname: string): string {
+  const row = state.storage.sql.exec<{ pid: string }>("SELECT pid FROM participants WHERE nickname = ?", nickname).toArray()[0];
+  if (!row) throw new Error("participant not found");
+  return row.pid;
+}
 
 beforeEach(async () => {
   const res = await adminRequest("/api/admin/reset", { confirm: "RESET" });
@@ -201,6 +224,67 @@ describe("参加", () => {
     expect(res.result?.timedOut).toBe(false);
   });
 
+
+  test("並びの計算を待つ間に締切をまたいでも、受付時刻が猶予内なら時間切れを上書きできる", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("きょうそう2");
+    const afterPractice = await p.answerCurrent(true);
+    const s = await p.next(afterPractice.step);
+    expect(s.phase).toBe("question");
+    const qid = s.question?.qid ?? "";
+    await insertTimedOutAnswer("きょうそう2", 0, qid);
+    const q = questions.find((x) => x.id === qid);
+    if (!q) throw new Error("unknown question");
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const pid = pidOf(state, "きょうそう2");
+      const original = room.orderFor;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      room.orderFor = async () => {
+        await gate;
+        return [0, 1, 2, 3];
+      };
+      try {
+        // 受付時点では猶予に 500ms 残す。並びの計算を 700ms 待たせると、完了時点では猶予を 200ms 過ぎる
+        state.storage.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ?", Date.now() - 32_500, pid);
+        const pending = room.answer(pid, qid, q.answerIndex);
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        release();
+        return await pending;
+      } finally {
+        room.orderFor = original;
+      }
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("answer failed");
+    expect(res.value.result?.correct).toBe(true);
+    expect(res.value.result?.timedOut).toBe(false);
+  });
+
+  test("結果発表への切り替えと競合しても、発表前に届いた回答を記録する", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("はっぴょう");
+    const afterPractice = await p.answerCurrent(true);
+    const s = await p.next(afterPractice.step);
+    expect(s.phase).toBe("question");
+    const qid = s.question?.qid ?? "";
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const pid = pidOf(state, "はっぴょう");
+      const pending = room.answer(pid, qid, 0);
+      await room.setStatus("revealed");
+      return pending;
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("answer failed");
+    expect(res.value.result).not.toBeNull();
+  });
+
   test("練習中に使用中の名前へ直そうとしても、元の参加者は消えず 409", async () => {
     await setStatus("open");
     const target = new Player();
@@ -274,6 +358,13 @@ describe("参加", () => {
     expect((await new Player().state()).phase).toBe("lobby");
     await setStatus("closed");
     expect((await new Player().state()).phase).toBe("closed");
+  });
+
+  test("未定義の API は JSON の 404 を返す", async () => {
+    const res = await new Player().request("/api/no-such");
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not-found" });
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 
   test("改ざんした Cookie は参加者として扱わない", async () => {

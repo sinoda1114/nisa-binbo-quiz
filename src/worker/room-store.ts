@@ -151,7 +151,7 @@ export class RoomStore {
     this.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ? AND delivered_at IS NULL", now, pid);
   }
 
-  /** 名前での再入場があった行に印を付ける。印のある行は「打ち間違いの直し」では消さない */
+  /** 名前での再入場があった行に印を付ける。印のある行は「打ち間違いの直し」による改名を許可しない */
   markRejoined(pid: string, now: number): void {
     this.sql.exec("UPDATE participants SET rejoined_at = ? WHERE pid = ? AND rejoined_at IS NULL", now, pid);
   }

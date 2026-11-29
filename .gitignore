@@ -6,6 +6,7 @@ dist
 coverage
 .wrangler
 .dev.vars
+.prod.vars
 .env*
 test-results
 playwright-report
