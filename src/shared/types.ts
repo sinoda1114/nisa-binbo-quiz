@@ -122,6 +122,7 @@ export type ApiErrorCode =
   | "name-taken"
   | "invalid-name"
   | "invalid-request"
+  | "forbidden"
   | "no-participant"
   | "not-current"
   | "not-available"

@@ -60,8 +60,14 @@ export class EventRoom extends DurableObject<Env> {
     // 確定前の行を「まだ答えていない」と誤って消し、別名で参加し直させない
     this.settleExpired(now);
     const existing = this.store.participantByNameKey(nameKey);
-    if (existing && existing.pid === currentPid) return { ok: true, pid: existing.pid, rejoined: false };
     const owner = currentPid ? this.store.participant(currentPid) : null;
+    // 同じ参加者の再読み込みや再送信はそのまま返す。練習の段で表記ゆれだけ直したときは、表示名も新しい表記にそろえる
+    if (existing && existing.pid === currentPid) {
+      if (owner && owner.cursor === 0 && owner.rejoinedAt === null && existing.nickname !== nickname) {
+        this.store.renameParticipant(existing.pid, nickname, nameKey);
+      }
+      return { ok: true, pid: existing.pid, rejoined: false };
+    }
     if (owner && (owner.cursor >= 1 || this.store.hasMainAnswer(owner.pid))) return { ok: false, error: "already-joined" };
     // 再入場で発行された pid は別の端末と共有していることがある。その行を消すと共有している人の参加も消えるので、
     // いったん再入場があった行は「打ち間違いの直し」では消さない
@@ -69,19 +75,19 @@ export class EventRoom extends DurableObject<Env> {
     const decision = decideJoin(existing ? { finished: existing.finishedAt !== null } : undefined);
     if (decision === "taken") return { ok: false, error: "name-taken" };
     if (existing && decision === "rejoin") {
-      if (owner && owner.pid !== existing.pid) {
-        this.store.deleteParticipant(owner.pid);
-        this.dropOrderCache(owner.pid);
-      }
+      // 再入場は Cookie を失った人のための救済。有効な Cookie を持つ人が他人の名前を入れたときは、
+      // その人の練習中の行を消して他人に乗り換えず、名前の衝突として拒否する
+      if (owner) return { ok: false, error: "name-taken" };
       this.store.markRejoined(existing.pid, now);
       return { ok: true, pid: existing.pid, rejoined: true };
     }
-    if (this.store.status() !== "open") return { ok: false, error: "not-open" };
-    // 練習の途中までなら名前を直せる。pid を変えずに更新するので、同じ Cookie の別タブと重なっても行が増えない
+    // 練習の途中までなら名前を直せる。pid を変えずに更新するので、同じ Cookie の別タブと重なっても行が増えない。
+    // 受付終了後でも既存の行の修正なので、新規参加とは分けて許可する
     if (owner) {
       this.store.renameParticipant(owner.pid, nickname, nameKey);
       return { ok: true, pid: owner.pid, rejoined: false };
     }
+    if (this.store.status() !== "open") return { ok: false, error: "not-open" };
     if (this.store.participantCount() >= MAX_PARTICIPANTS) return { ok: false, error: "full" };
     const pid = crypto.randomUUID();
     this.store.insertParticipant(pid, nickname, nameKey, now);

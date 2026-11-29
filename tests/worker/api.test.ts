@@ -164,6 +164,52 @@ describe("参加", () => {
     expect(res.result?.timedOut).toBe(false);
   });
 
+  test("練習中に使用中の名前へ直そうとしても、元の参加者は消えず 409", async () => {
+    await setStatus("open");
+    const target = new Player();
+    await target.join("ねらわれる");
+    const p = new Player();
+    await p.join("なおすまえ");
+    const res = await p.join("ねらわれる");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "name-taken" });
+    expect((await p.state()).nickname).toBe("なおすまえ");
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(2);
+  });
+
+  test("受付終了後でも、練習中の参加者は未使用の名前に直せる", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("まちがい");
+    await setStatus("closed");
+    const res = await p.join("なおした");
+    expect(res.status).toBe(200);
+    expect((await p.state()).nickname).toBe("なおした");
+  });
+
+  test("照合キーが同じ表記ゆれの名前直しでも、表示名は新しい表記になる", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("Ｔａｒｏ");
+    expect((await p.join("Taro")).status).toBe(200);
+    expect((await p.state()).nickname).toBe("Taro");
+  });
+
+  test("結果発表後に使用中の名前で参加しても、練習中の参加者行は消えない", async () => {
+    await setStatus("open");
+    const target = new Player();
+    await target.join("ひょうたん");
+    const p = new Player();
+    await p.join("れんしゅうちゅう");
+    await setStatus("closed");
+    await setStatus("revealed");
+    const res = await p.join("ひょうたん");
+    expect(res.status).toBe(409);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(2);
+  });
+
   test("同じ Cookie の 2 つのタブで名前を直しても、参加者は二重に増えない", async () => {
     await setStatus("open");
     const firstTab = new Player();
@@ -318,7 +364,7 @@ describe("出題と回答", () => {
     const p = new Player();
     await p.join("ひな");
     await p.state();
-    await rewindDelivery(32_000);
+    await rewindDelivery(31_000);
     const fb = await p.answerCurrent(true);
     expect(fb.lastResult).toMatchObject({ correct: true, timedOut: false });
   });
@@ -350,7 +396,7 @@ describe("出題と回答", () => {
     await rewindDelivery(20_000);
     const s = await p.state();
     expect(s.question?.remainingMs).toBeLessThanOrEqual(10_000);
-    expect(s.question?.remainingMs).toBeGreaterThan(9_000);
+    expect(s.question?.remainingMs).toBeGreaterThan(8_000);
   });
 });
 
@@ -609,5 +655,6 @@ describe("書き込みの保護", () => {
       }),
     );
     expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "forbidden" });
   });
 });

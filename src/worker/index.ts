@@ -1,7 +1,6 @@
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
-import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
 import type { ApiErrorCode } from "../shared/types";
@@ -26,8 +25,19 @@ type Ctx = Context<AppEnv>;
 const app = new Hono<AppEnv>().basePath("/api");
 
 app.use(secureHeaders());
-// 別のサイトからの書き込み（CSRF）を Origin で弾く。SameSite=Lax の Cookie と二重に守る
-app.use(csrf());
+// 別のサイトからの書き込み（CSRF）を Origin / Sec-Fetch-Site で弾く。SameSite=Lax の Cookie と二重に守る。
+// API はエラーを JSON で返す決まりなので、Hono の csrf() のプレーンテキスト応答は使わない
+const SAFE_METHOD_RE = /^(GET|HEAD|OPTIONS)$/;
+const CSRF_CONTENT_TYPE_RE = /^(application\/x-www-form-urlencoded|multipart\/form-data|text\/(plain|ping))\b/i;
+app.use(async (c, next) => {
+  if (!SAFE_METHOD_RE.test(c.req.method) && CSRF_CONTENT_TYPE_RE.test(c.req.header("Content-Type") ?? "text/plain")) {
+    const secFetchSiteOk = c.req.header("Sec-Fetch-Site") === "same-origin";
+    const origin = c.req.header("Origin");
+    const originOk = origin !== undefined && origin === new URL(c.req.url).origin;
+    if (!secFetchSiteOk && !originOk) return fail(c, 403, "forbidden");
+  }
+  await next();
+});
 app.use(bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (c) => fail(c, 413, "invalid-request") }));
 // 参加者ごと・刻々と変わる応答なので、途中のキャッシュに残させない
 app.use(async (c, next) => {
