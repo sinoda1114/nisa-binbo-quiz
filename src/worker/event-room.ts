@@ -44,6 +44,8 @@ export class EventRoom extends DurableObject<Env> {
   private revealClosing = false;
   /** 結果発表への切り替えを始めた時刻。待ち時間の間に締切をまたいでも、この時刻で時間切れを判定する */
   private revealClosingAt: number | null = null;
+  /** 結果発表を始めたイベントの世代。リセット後の新しいイベントに、古い発表処理を適用しない */
+  private revealGeneration: number | null = null;
   /** リセットのたびに進める世代。リセット前に始まった結果発表を新しいイベントに適用しない */
   private generation = 0;
 
@@ -216,10 +218,14 @@ export class EventRoom extends DurableObject<Env> {
     if (current === next) return { ok: true, status: current };
     if (!TRANSITIONS[current].includes(next)) return { ok: false };
     if (next === "revealed") {
-      // 発表前に受け付けた回答が残っている間は公開を待つ。待っている間に届いた回答は revealClosing で発表後として扱う
-      this.revealClosing = true;
-      this.revealClosingAt = Date.now();
-      const generationAtStart = this.generation;
+      // 発表前に受け付けた回答が残っている間は公開を待つ。再送されても、受付を止めた最初の時刻と世代を保つ
+      if (!this.revealClosing) {
+        this.revealClosing = true;
+        this.revealClosingAt = Date.now();
+        this.revealGeneration = this.generation;
+      }
+      const generationAtStart = this.revealGeneration ?? this.generation;
+      const closingAt = this.revealClosingAt ?? Date.now();
       try {
         while (this.pendingAnswers.size > 0) await Promise.allSettled([...this.pendingAnswers]);
         // 待っている間にリセットや状態変更が割り込むことがある。許可されない遷移を上書きしないよう確かめ直す
@@ -227,11 +233,15 @@ export class EventRoom extends DurableObject<Env> {
         if (currentNow === "revealed") return { ok: true, status: currentNow };
         if (generationAtStart !== this.generation || !TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
         // 結果発表の受付を止めた時点で締切を判定する。待ち時間に猶予をまたいでも時間切れを増やさない
-        this.settleExpired(this.revealClosingAt);
+        this.settleExpired(closingAt);
         this.store.setStatus(next);
       } finally {
-        this.revealClosing = false;
-        this.revealClosingAt = null;
+        // リセット後の新しいイベントでは、reset が受付停止をすでに解いている。古い発表処理が新しい状態を消さないようにする
+        if (generationAtStart === this.generation && generationAtStart === this.revealGeneration) {
+          this.revealClosing = false;
+          this.revealClosingAt = null;
+          this.revealGeneration = null;
+        }
       }
     } else {
       this.store.setStatus(next);
@@ -255,6 +265,10 @@ export class EventRoom extends DurableObject<Env> {
     this.store.ensureSchema();
     this.orderCache.clear();
     this.generation += 1;
+    // 旧イベントの結果発表待ちが残っていても、新しいイベントの回答を止めない。古い発表処理は世代の違いで無効になる
+    this.revealClosing = false;
+    this.revealClosingAt = null;
+    this.revealGeneration = null;
   }
 
   /** 現在の問題を配信済みにし、締切を過ぎていれば時間切れを記録する（仕様書 §3）。結果発表後は何も書かない */
