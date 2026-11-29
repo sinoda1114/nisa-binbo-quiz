@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StateView } from "../../src/shared/types";
-import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft, stateAcceptance } from "../../src/client/ui-logic";
+import { joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, secondsLeft, stateAcceptance } from "../../src/client/ui-logic";
 
 describe("joinCodeFromHash", () => {
   it("QR のフラグメントから参加コードを取り出す", () => {
@@ -63,11 +63,23 @@ function state(overrides: Partial<StateView>): StateView {
 }
 
 describe("stateAcceptance", () => {
-  it("定期取得と参加応答は、リセット後の巻き戻しでも採用する", () => {
+  it("定期取得はリセット後の巻き戻しを採用し、参加応答の古い巻き戻しは拒否する", () => {
     const current = state({ step: 5, nickname: "たろう" });
     const reset = state({ phase: "practice", step: 0, questionNumber: null });
     expect(stateAcceptance(current, reset, false, "poll")).toEqual({ accept: true, terminalReveal: false });
-    expect(stateAcceptance(current, reset, false, "join").accept).toBe(true);
+    expect(stateAcceptance(current, reset, false, "join").accept).toBe(false);
+  });
+
+  it("判定表示中に遅れた参加応答の練習問題で上書きしない", () => {
+    const current = state({ phase: "feedback", step: 0, questionNumber: null });
+    const joinedPractice = state({ phase: "practice", step: 0, questionNumber: null });
+    expect(stateAcceptance(current, joinedPractice, false, "join").accept).toBe(false);
+  });
+
+  it("受付画面からの参加応答は採用する", () => {
+    const current = state({ phase: "lobby", step: 0, nickname: null, questionNumber: null });
+    const joinedPractice = state({ phase: "practice", step: 0, questionNumber: null });
+    expect(stateAcceptance(current, joinedPractice, false, "join").accept).toBe(true);
   });
 
   it("出題・次への操作応答では、古い段への巻き戻しを拒否する", () => {
@@ -87,5 +99,13 @@ describe("stateAcceptance", () => {
     const current = state({ phase: "feedback", step: 4 });
     const old = state({ phase: "question", step: 4 });
     expect(stateAcceptance(current, old, false, "action").accept).toBe(false);
+  });
+});
+
+describe("questionDeadlineAt", () => {
+  it("新しい問題では今の見積もりを使い、同じ問題では締切を後ろへ動かさない", () => {
+    expect(questionDeadlineAt(0, 1_000, 30_000, true)).toBe(31_000);
+    expect(questionDeadlineAt(31_000, 2_000, 29_500, false)).toBe(31_000);
+    expect(questionDeadlineAt(31_000, 2_000, 28_000, false)).toBe(30_000);
   });
 });

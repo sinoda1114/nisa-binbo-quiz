@@ -18,7 +18,7 @@ export function joinCodeFromHash(hash: string): string {
 
 export type StateSource = "poll" | "join" | "action";
 
-/** 状態応答を画面に採用するか。定期取得と参加応答は現在のサーバー状態なので採用し、出題・次への操作応答だけ古い巻き戻しを拒否する */
+/** 状態応答を画面に採用するか。定期取得はリセット後の状態も採用し、参加・出題・次への応答は古い巻き戻しを拒否する */
 export function stateAcceptance(
   current: StateView | null,
   next: StateView,
@@ -26,7 +26,7 @@ export function stateAcceptance(
   source: StateSource,
 ): { accept: boolean; terminalReveal: boolean } {
   let accept = true;
-  if (source === "action") {
+  if (source !== "poll") {
     if (terminalReveal && next.eventStatus !== "revealed") {
       accept = false;
     } else if (current && next.eventStatus !== "revealed" && next.step < current.step) {
@@ -36,6 +36,13 @@ export function stateAcceptance(
     }
   }
   return { accept, terminalReveal: accept ? next.eventStatus === "revealed" : terminalReveal };
+}
+
+
+/** 同じ問題の締切見積もり。remainingMs は補正していないサーバーの値なので、通信遅延ぶんだけ本当の締切より後ろにずれる。小さい見積もりほど遅延が小さく、本当の締切を前倒ししない */
+export function questionDeadlineAt(previousDeadlineAt: number, now: number, remainingMs: number, isNewQuestion: boolean): number {
+  const estimate = now + remainingMs;
+  return isNewQuestion ? estimate : Math.min(previousDeadlineAt, estimate);
 }
 
 /** 残りミリ秒を画面用に秒へ直す。29.1 秒は「あと 30 秒」と見せ、0 未満にはしない */

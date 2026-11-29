@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
-import { joinCodeFromHash, joinErrorMessage, outcomeLabel, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
+import { joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -9,6 +9,7 @@ export function App() {
   const [state, setState] = createSignal<StateView | null>(null);
   const [bootError, setBootError] = createSignal(false);
   let refreshing = false;
+  let refreshAgain = false;
   let revision = 0;
   let terminalReveal = false;
   let lastResultCheck = 0;
@@ -25,28 +26,46 @@ export function App() {
   function beginAction() {
     // 操作を始めた時点より前に作られた定期取得の応答を捨てる
     revision += 1;
+    return revision;
   }
 
-  async function refresh() {
-    if (refreshing) return;
+  async function refresh(force = false) {
+    if (refreshing) {
+      if (force) refreshAgain = true;
+      return;
+    }
     refreshing = true;
-    const started = revision;
     try {
-      const nextState = await api.getState();
-      if (started === revision) acceptState(nextState, "poll");
-      setBootError(false);
-    } catch {
-      setBootError(true);
+      do {
+        refreshAgain = false;
+        const started = revision;
+        try {
+          const nextState = await api.getState();
+          if (started === revision) acceptState(nextState, "poll");
+          setBootError(false);
+        } catch {
+          setBootError(true);
+        }
+      } while (refreshAgain);
     } finally {
       refreshing = false;
     }
   }
 
-  function receiveJoin(nextState: StateView) {
+  function receiveJoin(nextState: StateView, actionRevision: number) {
+    if (actionRevision !== revision) {
+      void refresh(true);
+      return;
+    }
     acceptState(nextState, "join");
   }
 
-  function receiveAction(nextState: StateView) {
+  function receiveAction(nextState: StateView, actionRevision: number) {
+    if (actionRevision !== revision) {
+      // 定期取得か新しい参加が先に状態を進めた。古い操作応答は捨てて、現在の状態を取り直す
+      void refresh(true);
+      return;
+    }
     acceptState(nextState, "action");
   }
 
@@ -136,7 +155,7 @@ function rememberJoinCode(code: string): void {
   }
 }
 
-function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => void; beginAction: () => void }) {
+function JoinScreen(props: { state: StateView; onJoined: (state: StateView, actionRevision: number) => void; beginAction: () => number }) {
   const [nickname, setNickname] = createSignal("");
   const [rejoin, setRejoin] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -165,12 +184,12 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
     setBusy(true);
     setError("");
     const asRejoin = rejoin();
-    props.beginAction();
+    const actionRevision = props.beginAction();
     try {
       const res = await api.join(nickname().trim(), code(), asRejoin);
       rememberJoinCode(code());
-      window.history.replaceState(null, "", window.location.pathname);
-      props.onJoined(res.state);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      props.onJoined(res.state, actionRevision);
     } catch (err) {
       setError(err instanceof api.ApiError ? joinErrorMessage(err.code, err.reason, asRejoin) : joinErrorMessage("internal"));
     } finally {
@@ -235,9 +254,9 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView) => v
 
 function QuestionScreen(props: {
   state: StateView;
-  onAnswered: (state: StateView) => void;
-  refresh: () => Promise<void>;
-  beginAction: () => void;
+  onAnswered: (state: StateView, actionRevision: number) => void;
+  refresh: (force?: boolean) => Promise<void>;
+  beginAction: () => number;
 }) {
   const [leftMs, setLeftMs] = createSignal(props.state.question?.remainingMs ?? 0);
   const [selected, setSelected] = createSignal<number | null>(null);
@@ -270,7 +289,7 @@ function QuestionScreen(props: {
       headingRef?.focus();
     }
     const now = performance.now();
-    deadlineAt = q.qid !== previousQid ? now + q.remainingMs : Math.min(deadlineAt, now + q.remainingMs);
+    deadlineAt = questionDeadlineAt(deadlineAt, now, q.remainingMs, q.qid !== previousQid);
     const interval = setInterval(() => {
       setLeftMs(Math.max(0, deadlineAt - performance.now()));
     }, 100);
@@ -283,19 +302,19 @@ function QuestionScreen(props: {
     if (!q || busy() || leftMs() === 0) return;
     setSelected(index);
     setBusy(true);
-    props.beginAction();
+    const actionRevision = props.beginAction();
     setError("");
     try {
       const res = await api.answer(q.qid, index);
-      props.onAnswered(res.state);
+      props.onAnswered(res.state, actionRevision);
     } catch (err) {
       setBusy(false);
       if (err instanceof api.ApiError && err.code === "not-current") {
         setError("この問題は締め切られました。状態を確かめています…");
-        await props.refresh();
+        await props.refresh(true);
       } else {
         setError("回答を送信できませんでした。通信を確かめて、もう一度押してください");
-        await props.refresh();
+        await props.refresh(true);
       }
     }
   }
@@ -342,9 +361,9 @@ function QuestionScreen(props: {
 
 function FeedbackScreen(props: {
   state: StateView;
-  onNext: (state: StateView) => void;
-  refresh: () => Promise<void>;
-  beginAction: () => void;
+  onNext: (state: StateView, actionRevision: number) => void;
+  refresh: (force?: boolean) => Promise<void>;
+  beginAction: () => number;
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -356,12 +375,12 @@ function FeedbackScreen(props: {
     if (busy()) return;
     setBusy(true);
     setError("");
-    props.beginAction();
+    const actionRevision = props.beginAction();
     try {
-      props.onNext(await api.next(props.state.step));
+      props.onNext(await api.next(props.state.step), actionRevision);
     } catch {
       setError("次へ進めませんでした。状態を確かめています…");
-      await props.refresh();
+      await props.refresh(true);
     } finally {
       setBusy(false);
     }
@@ -416,9 +435,9 @@ function RankingList(props: { summary: RankingSummary }) {
 
 function RankingScreen(props: {
   state: StateView;
-  onNext: (state: StateView) => void;
-  refresh: () => Promise<void>;
-  beginAction: () => void;
+  onNext: (state: StateView, actionRevision: number) => void;
+  refresh: (force?: boolean) => Promise<void>;
+  beginAction: () => number;
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -428,12 +447,12 @@ function RankingScreen(props: {
     if (busy()) return;
     setBusy(true);
     setError("");
-    props.beginAction();
+    const actionRevision = props.beginAction();
     try {
-      props.onNext(await api.next(props.state.step));
+      props.onNext(await api.next(props.state.step), actionRevision);
     } catch {
       setError("次へ進めませんでした。状態を確かめています…");
-      await props.refresh();
+      await props.refresh(true);
     } finally {
       setBusy(false);
     }
