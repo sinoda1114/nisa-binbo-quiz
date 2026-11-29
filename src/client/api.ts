@@ -40,7 +40,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new ApiError(res.status, body?.error ?? "internal", body?.reason);
     }
     const body = (await res.json()) as T;
-    const serverNow = Number(res.headers.get("X-Server-Now"));
+    const serverNowHeader = res.headers.get("X-Server-Now");
+    const serverNow = serverNowHeader === null || serverNowHeader.trim() === "" ? Number.NaN : Number(serverNowHeader);
     if (Number.isFinite(serverNow)) {
       const clientNow = performance.now();
       clockOffset = serverClockOffset(clockOffset, serverNow, clientNow);

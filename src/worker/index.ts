@@ -57,12 +57,12 @@ function room(c: Ctx) {
   return c.env.EVENT_ROOM.get(c.env.EVENT_ROOM.idFromName(EVENT_ID));
 }
 
-/** デプロイ直後の旧 Durable Object は StateView を直接返す。新しい形も古い形も本文へ出す形にそろえる */
+/** デプロイ直後の旧 Durable Object は clockNow を返さない。新しい形も古い形も StateView にそろえる */
 function stateFromRoom(c: Ctx, value: unknown): StateView {
-  if (value && typeof value === "object" && "state" in value) {
-    const clocked = value as { state: StateView; clockNow?: unknown };
-    c.set("serverNow", typeof clocked.clockNow === "number" ? clocked.clockNow : Date.now());
-    return clocked.state;
+  if (value && typeof value === "object" && typeof (value as { clockNow?: unknown }).clockNow === "number") {
+    const { clockNow, ...state } = value as StateView & { clockNow: number };
+    c.set("serverNow", clockNow);
+    return state;
   }
   c.set("serverNow", Date.now());
   return value as StateView;

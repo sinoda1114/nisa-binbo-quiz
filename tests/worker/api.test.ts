@@ -10,7 +10,7 @@ type RoomAnswer = { ok: true; value: AnswerResponse & { clockNow?: number } } | 
 type RoomInternals = {
   answer(pid: string, qid: string, displayIndex: number): Promise<RoomAnswer>;
   setStatus(status: "open" | "revealed"): Promise<{ ok: true; status: string } | { ok: false }>;
-  next(pid: string, step: number): Promise<RoomAnswer | { ok: true; value: { state: StateView; clockNow: number } }>;
+  next(pid: string, step: number): Promise<RoomAnswer | { ok: true; value: StateView & { clockNow: number } }>;
   reset(): Promise<void>;
   orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };

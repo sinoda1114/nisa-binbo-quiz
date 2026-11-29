@@ -22,7 +22,7 @@ export type JoinResult =
   | { ok: false; error: "not-open" | "name-taken" | "full" | "already-joined" | "not-found" };
 
 /** Worker へ返す内部形。clockNow は HTTP 本文に出さず、X-Server-Now にだけ使う */
-type ClockedState = { state: StateView; clockNow: number };
+type ClockedState = StateView & { clockNow: number };
 type ClockedAnswer = AnswerResponse & { clockNow: number };
 
 /** 参加者数の上限。想定は 10〜20 人。名前を変えて参加を繰り返されても、順位の計算が重くならないようにする */
@@ -116,8 +116,8 @@ export class EventRoom extends DurableObject<Env> {
     const status = this.store.status();
     const now = Date.now();
     const row = pid ? this.progress(pid, now, status) : null;
-    if (!row) return { state: anonymousView(status), clockNow: now };
-    return { state: await this.render(row, status, now, now), clockNow: now };
+    if (!row) return { ...anonymousView(status), clockNow: now };
+    return { ...(await this.render(row, status, now, now)), clockNow: now };
   }
 
   /** displayIndex は画面上の番号（0〜3）。参加者ごとの並びから元の番号に戻して採点する */
