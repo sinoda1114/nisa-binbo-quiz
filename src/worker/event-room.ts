@@ -470,11 +470,12 @@ export class EventRoom extends DurableObject<Env> {
     // 1 人ずつ検索すると、追いつきが重なったときに問い合わせの数が参加者数ぶん倍になる。既存の回答は先にまとめて読む
     const answeredPids = new Set(this.store.answeredPids(qIndex));
     for (const p of this.store.allParticipants()) {
-      if (!answeredPids.has(p.pid) && !this.hasPendingParticipant(qIndex, p.pid)) {
+      if (!answeredPids.has(p.pid)) {
+        // 処理中の回答にも仮の時間切れを書いておく。締切内に届いていれば、処理の完了時に recordAnswer が本物の回答で上書きする。
+        // 仮の行がないまま Durable Object が起き直すと、処理中だったことは消え、その人だけ順位から欠ける
         this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
       }
     }
-    // 処理中の回答は answer() の finally で個別に確定する。確定後のポーリングで全員を読み直さない
     this.settledSyncQuestions.add(qIndex);
   }
 
@@ -494,13 +495,6 @@ export class EventRoom extends DurableObject<Env> {
   private hasPendingAnswers(qIndex: number, except?: PendingAnswer): boolean {
     for (const pending of this.pendingAnswers.get(qIndex) ?? []) {
       if (pending !== except) return true;
-    }
-    return false;
-  }
-
-  private hasPendingParticipant(qIndex: number, pid: string): boolean {
-    for (const pending of this.pendingAnswers.get(qIndex) ?? []) {
-      if (pending.pid === pid) return true;
     }
     return false;
   }

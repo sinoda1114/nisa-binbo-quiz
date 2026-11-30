@@ -108,13 +108,13 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 ```json
 {
   "phase": "question",
-  "eventStatus": "open",
+  "eventStatus": "closed",
   "nickname": "たろう",
   "step": 4,
   "questionNumber": 4,
   "totalQuestions": 10,
   "question": { "qid": "q4", "text": "...", "choices": ["...", "...", "...", "..."], "remainingMs": 27400 },
-  "nextChangeMs": 5800,
+  "nextChangeMs": 30400,
   "lastResult": null,
   "ranking": null,
   "summary": null

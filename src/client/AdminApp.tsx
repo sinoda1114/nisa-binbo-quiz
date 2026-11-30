@@ -127,6 +127,11 @@ export function AdminApp() {
 
   function signIn(event: SubmitEvent) {
     event.preventDefault();
+    // 制御文字や全角文字の混ざったトークンは Authorization ヘッダに載せられず、fetch 自体が失敗する。先に確かめる
+    if (!/^[\x21-\x7E]+$/.test(token())) {
+      showError("stats", "管理トークンに使えない文字が入っています。貼り付けを確かめてください");
+      return;
+    }
     session += 1;
     setStats(null);
     clearError("stats");
