@@ -61,22 +61,21 @@ export function AdminApp() {
   const [token, setToken] = createSignal("");
   const [signedIn, setSignedIn] = createSignal(false);
   const [stats, setStats] = createSignal<AdminStats | null>(null);
-  const [error, setError] = createSignal("");
-  const [errorKind, setErrorKind] = createSignal<"stats" | "action" | null>(null);
+  // 操作の案内（開始を断った理由など）を集計の通信失敗で上書きしないよう、種類ごとに分けて保持する。
+  // 表示は操作の案内を優先する
+  const [messages, setMessages] = createSignal<{ stats: string; action: string }>({ stats: "", action: "" });
+  const error = () => messages().action || messages().stats;
   const [busy, setBusy] = createSignal("");
   let session = 0;
   let refreshSeq = 0;
   let appliedRefreshSeq = 0;
 
   function showError(kind: "stats" | "action", message: string) {
-    setErrorKind(kind);
-    setError(message);
+    setMessages((prev) => ({ ...prev, [kind]: message }));
   }
 
   function clearError(kind: "stats" | "action") {
-    if (errorKind() !== kind) return;
-    setErrorKind(null);
-    setError("");
+    setMessages((prev) => ({ ...prev, [kind]: "" }));
   }
   let timer: number | undefined;
 

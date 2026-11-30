@@ -186,6 +186,14 @@ export class RoomStore {
     );
   }
 
+  /** その問題に回答の行（時間切れを含む）がある参加者の一覧。全員分の確定をまとめて調べるときに使う */
+  answeredPids(qIndex: number): string[] {
+    return this.sql
+      .exec<{ pid: string }>("SELECT pid FROM answers WHERE q_index = ?", qIndex)
+      .toArray()
+      .map((row) => row.pid);
+  }
+
   answer(pid: string, qIndex: number): Answer | null {
     const row = this.sql
       .exec<AnswerSql>(

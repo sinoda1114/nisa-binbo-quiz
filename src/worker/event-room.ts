@@ -467,8 +467,10 @@ export class EventRoom extends DurableObject<Env> {
   private settleSyncQuestion(qIndex: number, startedAt: number): void {
     if (this.store.status() === "revealed" || this.settledSyncQuestions.has(qIndex)) return;
     const settledAt = feedbackStartsAt(startedAt);
+    // 1 人ずつ検索すると、追いつきが重なったときに問い合わせの数が参加者数ぶん倍になる。既存の回答は先にまとめて読む
+    const answeredPids = new Set(this.store.answeredPids(qIndex));
     for (const p of this.store.allParticipants()) {
-      if (this.store.answer(p.pid, qIndex) === null && !this.hasPendingParticipant(qIndex, p.pid)) {
+      if (!answeredPids.has(p.pid) && !this.hasPendingParticipant(qIndex, p.pid)) {
         this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
       }
     }

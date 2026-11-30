@@ -120,8 +120,7 @@ app.post("/answer", async (c) => {
   const value = result.value as typeof result.value & { clockNow?: unknown };
   const { clockNow, ...response } = value;
   c.set("serverNow", typeof clockNow === "number" ? clockNow : Date.now());
-  // デプロイ切替中の旧 Durable Object からの応答も、ほかの応答と同じ形にそろえる
-  return c.json({ ...response, state: normalizeRoomState(response.state, Date.now()).state });
+  return c.json(response);
 });
 
 app.post("/next", async (c) => {

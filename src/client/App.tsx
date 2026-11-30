@@ -57,7 +57,8 @@ export function App() {
           if (started === revision) acceptState(nextState, "poll");
           setBootError(false);
         } catch {
-          setBootError(true);
+          // 回答などの操作が先に確定しているなら、この古い取得の失敗で通信警告を出さない
+          if (started === revision) setBootError(true);
         }
       } while (refreshAgain);
     } finally {
@@ -314,7 +315,7 @@ function AnswerWaitScreen(props: { state: StateView }) {
         {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
       </h1>
       <div class="notice">
-        <p class="lead">全員分の受付が終わると、正誤と順位が同時に表示されます。</p>
+        <p class="lead">全員分の受付が終わると、正誤と解説が同時に表示されます。</p>
       </div>
     </section>
   );
