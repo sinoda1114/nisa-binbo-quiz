@@ -36,6 +36,8 @@ export const FEEDBACK_MS = 12_000;
 export const RANKING_MS = 15_000;
 /** 同期クイズの最初の段。STEPS の 0 は個別に進める練習、1 は本番 1 問目 */
 const FIRST_MAIN_STEP = 1;
+/** 同期開始の予告時間。全端末が nextChangeMs で開始時刻に合わせて取り直すので、第1問の見え始めがポーリングの位相でずれないようにする */
+export const START_DELAY_MS = 3_000;
 
 /** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
 const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
@@ -59,6 +61,7 @@ function feedbackStartsAt(startedAt: number): number {
 function nextSyncChangeMs(sync: { step: number; startedAt: number }, step: ReturnType<typeof stepAt>, now: number): number | null {
   const duration = syncStepDuration(step);
   if (duration === null) return null;
+  if (step.kind === "question" && now < sync.startedAt) return Math.max(0, sync.startedAt - now);
   if (step.kind === "question" && now < feedbackStartsAt(sync.startedAt)) return Math.max(0, feedbackStartsAt(sync.startedAt) - now);
   return Math.max(0, sync.startedAt + duration - now);
 }
@@ -165,9 +168,10 @@ export class EventRoom extends DurableObject<Env> {
       return { ok: false };
     }
     const now = Date.now();
+    const startsAt = now + START_DELAY_MS;
     this.store.setStatus("closed");
-    this.store.setSyncProgress(FIRST_MAIN_STEP, now);
-    this.store.moveAllToStep(FIRST_MAIN_STEP, now);
+    this.store.setSyncProgress(FIRST_MAIN_STEP, startsAt);
+    this.store.moveAllToStep(FIRST_MAIN_STEP, startsAt);
     return { ok: true, status: "closed" };
   }
 
@@ -197,7 +201,9 @@ export class EventRoom extends DurableObject<Env> {
     const syncAtReceive = this.store.syncProgress();
     const isPractice = qIndex === PRACTICE_INDEX;
     const currentStep = syncAtReceive && !isPractice ? stepAt(syncAtReceive.step) : stepAt(before.cursor);
-    const wasCurrent = questionIndexOf(currentStep) === qIndex && (isPractice ? before.deliveredAt !== null : syncAtReceive !== null);
+    const wasCurrent =
+      questionIndexOf(currentStep) === qIndex &&
+      (isPractice ? before.deliveredAt !== null : syncAtReceive !== null && syncAtReceive.startedAt <= receivedAt);
     const deliveredAt = isPractice ? before.deliveredAt : (syncAtReceive?.startedAt ?? null);
     // 時間切れの確定や結果発表を待たせるのは、受付時点で本番の現在の問題だった回答だけに絞る。
     // 対象外の再送や未来の問題の先読みで、部屋の進行や順位を止められないようにする
@@ -541,6 +547,15 @@ export class EventRoom extends DurableObject<Env> {
     const done = sync ? step.kind === "done" : false;
     const myAnswers = status === "revealed" || done ? this.store.mainAnswersFor(row.pid) : [];
     const resultsSettling = status !== "revealed" && this.resultsSettling(sync, step);
+    // 判定の公開を処理中の回答で保留している間も、次の段の時刻を教えない（解けた時刻は確定処理次第なので、通常のポーリングに任せる）
+    const feedbackSettling =
+      sync !== null &&
+      step.kind === "question" &&
+      qIndex !== null &&
+      qIndex !== PRACTICE_INDEX &&
+      now >= feedbackStartsAt(sync.startedAt) &&
+      this.hasPendingAnswers(qIndex, exceptPending);
+    const settles = resultsSettling || feedbackSettling;
     const base: StateView = {
       phase: "result",
       eventStatus: status,
@@ -549,7 +564,7 @@ export class EventRoom extends DurableObject<Env> {
       questionNumber: step.kind === "question" ? step.index + 1 : null,
       totalQuestions: TOTAL_QUESTIONS,
       question: null,
-      nextChangeMs: sync && status !== "revealed" ? nextSyncChangeMs(sync, step, now) : null,
+      nextChangeMs: sync && status !== "revealed" && !this.revealClosing && !settles ? nextSyncChangeMs(sync, step, now) : null,
       lastResult: null,
       ranking: resultsSettling ? null : this.rankingFor(row, status),
       summary: null,
@@ -572,6 +587,8 @@ export class EventRoom extends DurableObject<Env> {
       return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
     }
     if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
+    // 同期開始の予告中はまだ問題を配らない。nextChangeMs が始まる時刻を指すので、全端末が同時に第1問へ切り替わる
+    if (qIndex !== PRACTICE_INDEX && now < sync.startedAt) return { ...base, phase: "waiting-start", questionNumber: null };
     const answered = this.store.answer(row.pid, qIndex);
     if (sync && now >= feedbackStartsAt(sync.startedAt) && !this.hasPendingAnswers(qIndex, exceptPending)) {
       const result = answered ?? timeoutAnswer(questionAt(qIndex).id);

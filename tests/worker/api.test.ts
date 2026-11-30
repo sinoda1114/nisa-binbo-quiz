@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
 import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, setStatus, startQuiz } from "./helpers";
+import { START_DELAY_MS } from "../../src/worker/event-room";
+import { applyOrder, shuffleOrder } from "../../src/worker/shuffle";
+
+/** vitest.config.ts で結合テストへ入れる秘密の値と同じもの */
+const TEST_SHUFFLE_SECRET = "test-shuffle-secret-0123456789abcdef";
 
 const ALL_RIGHT = Array(10).fill(true);
 
@@ -961,19 +966,24 @@ describe("出題と回答", () => {
     expect(fb.lastResult?.chosenText).toBe(fb.lastResult?.correctText);
   });
 
-  test("選択肢の並びは参加者ごとに違う（同期する最初の 3 問のどこかで違いが出る）", async () => {
+  test("選択肢の並びは参加者ごとの鍵つきシャッフルどおりに並ぶ", async () => {
     const [x, y] = [new Player(), new Player()];
     await x.join("えま");
     await y.join("のあ");
     await startQuiz();
-    const orders: [string[], string[]][] = [];
+    const pids = await runRoom(async (_instance, state) => ({ x: pidOf(state, "えま"), y: pidOf(state, "のあ") }));
     for (let i = 0; i < 3; i++) {
       const [sx, sy] = [await x.state(), await y.state()];
       expect(sx.question?.qid).toBe(sy.question?.qid);
-      orders.push([sx.question?.choices ?? [], sy.question?.choices ?? []]);
+      const qid = sx.question?.qid ?? "";
+      const source = questions.find((q) => q.id === qid);
+      if (!source) throw new Error(`unknown qid ${qid}`);
+      for (const [state, pid] of [[sx, pids.x], [sy, pids.y]] as const) {
+        const order = await shuffleOrder(TEST_SHUFFLE_SECRET, pid, qid, source.choices.length);
+        expect(state.question?.choices).toEqual(applyOrder(source.choices, order));
+      }
       await finishSyncStep();
     }
-    expect(orders.some(([a, b]) => a.join() !== b.join())).toBe(true);
   });
 
   test("同じ問題に 2 回答えても、最初の回答のまま変わらない", async () => {
@@ -1172,9 +1182,10 @@ describe("集計と最終順位", () => {
     const [a, b] = [new Player(), new Player()];
     await a.join("K");
     await b.join("L");
-    await a.play([true]);
-    await b.next((await b.answerCurrent(true)).step);
-    await rewindDelivery(34_000);
+    await startQuiz();
+    await a.answerCurrent(true);
+    // b は答えない。時間切れの確定処理は、このテストでは stats が最初に起こす
+    await rewindSync(33_001);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.questions[0]).toEqual({ qid: "q1", answered: 2, correct: 1 });
   });
@@ -1183,9 +1194,10 @@ describe("集計と最終順位", () => {
     const [a, b] = [new Player(), new Player()];
     await a.join("M");
     await b.join("N");
-    await a.play([true]);
-    await b.next((await b.answerCurrent(true)).step);
-    await rewindDelivery(34_000);
+    await startQuiz();
+    await a.answerCurrent(true);
+    // b は答えない。時間切れの確定処理は、このテストでは結果発表が最初に起こす
+    await rewindSync(33_001);
     await setStatus("revealed");
     const s = await a.state();
     expect(s.ranking?.summary.total).toBe(2);
@@ -1249,6 +1261,28 @@ describe("管理", () => {
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.byStep["waiting-start"]).toBe(1);
     expect(stats.byStep.q1 ?? 0).toBe(0);
+  });
+
+  test("同期開始は予告の時間を置いて始まり、予告中は問題の配信も回答の受付もない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("よこく");
+    const res = await adminRequest("/api/admin/start", { confirm: "START" });
+    expect(res.status).toBe(200);
+    const waiting = await p.state();
+    expect(waiting.phase).toBe("waiting-start");
+    expect(waiting.question).toBeNull();
+    expect(waiting.nextChangeMs).toBeGreaterThan(0);
+    expect(waiting.nextChangeMs).toBeLessThanOrEqual(START_DELAY_MS);
+    // 開始前の回答は、この問題を今の問題として扱わない
+    const early = await p.answer(questions[0].id, 0);
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ error: "not-current" });
+    // 開始時刻に達すると全員に第 1 問が出る
+    await rewindSync(START_DELAY_MS);
+    const started = await p.state();
+    expect(started.phase).toBe("question");
+    expect(started.question?.qid).toBe(questions[0].id);
   });
 
   test("同期開始は実際の状態を返し、結果発表後の再送は拒否する", async () => {

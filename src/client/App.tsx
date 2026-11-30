@@ -148,7 +148,7 @@ export function App() {
               <FeedbackScreen state={s()} onNext={receiveAction} refresh={refresh} beginAction={beginAction} />
             </Match>
             <Match when={s().phase === "ranking"}>
-              <RankingScreen state={s()} />
+              <RankingScreen state={s()} onNext={receiveAction} refresh={refresh} beginAction={beginAction} />
             </Match>
             <Match when={s().phase === "waiting-reveal"}>
               <FinishedScreen state={s()} />
@@ -462,11 +462,11 @@ function FeedbackScreen(props: {
         <p class="error" role="alert">{error()}</p>
       </Show>
       <Show
-        when={result()?.isPractice}
+        when={result()?.isPractice || props.state.nextChangeMs === null}
         fallback={<p class="fineprint">次の画面へ自動で進みます。</p>}
       >
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
-          {busy() ? "進んでいます…" : "本番の待機画面へ進む"}
+          {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
         </button>
       </Show>
     </section>
@@ -495,9 +495,32 @@ function RankingList(props: { summary: RankingSummary }) {
   );
 }
 
-function RankingScreen(props: { state: StateView }) {
+function RankingScreen(props: {
+  state: StateView;
+  onNext: (state: StateView, actionRevision: number) => void;
+  refresh: (force?: boolean) => Promise<void>;
+  beginAction: () => number;
+}) {
   let headingRef!: HTMLHeadingElement;
   onMount(() => headingRef?.focus());
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+
+  async function advance() {
+    if (busy()) return;
+    setBusy(true);
+    setError("");
+    const actionRevision = props.beginAction();
+    try {
+      props.onNext(await api.next(props.state.step), actionRevision);
+    } catch {
+      setError("次へ進めませんでした。状態を確かめています…");
+      await props.refresh(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section class="sheet">
       <p class="kicker">途中経過</p>
@@ -505,7 +528,17 @@ function RankingScreen(props: { state: StateView }) {
       <Show when={props.state.ranking?.summary}>
         {(summary) => <RankingList summary={summary()} />}
       </Show>
-      <p class="fineprint">次の画面へ自動で進みます。</p>
+      <Show when={error()}>
+        <p class="error" role="alert">{error()}</p>
+      </Show>
+      <Show
+        when={props.state.nextChangeMs === null}
+        fallback={<p class="fineprint">次の画面へ自動で進みます。</p>}
+      >
+        <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
+          {busy() ? "進んでいます…" : "次の画面へ進む"}
+        </button>
+      </Show>
     </section>
   );
 }

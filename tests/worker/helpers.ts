@@ -2,7 +2,7 @@ import { exports } from "cloudflare:workers";
 import practice from "../../src/questions/practice.json";
 import questions from "../../src/questions/questions.json";
 import type { AnswerResponse, StateView } from "../../src/shared/types";
-import { FEEDBACK_MS, RANKING_MS } from "../../src/worker/event-room";
+import { FEEDBACK_MS, RANKING_MS, START_DELAY_MS } from "../../src/worker/event-room";
 import { GRACE_MS, TIME_LIMIT_MS } from "../../src/worker/scoring";
 import { stepAt } from "../../src/worker/steps";
 
@@ -113,6 +113,19 @@ export async function setStatus(status: "open" | "closed" | "revealed") {
 export async function startQuiz() {
   const res = await adminRequest("/api/admin/start", { confirm: "START" });
   if (!res.ok) throw new Error(`start: ${res.status}`);
+  // テストでは開始予告の時間を巻き戻し、即座に開始済みの状態にする。
+  // すでに進行中なら開始時刻は過去なので、条件つきの更新は効かず時計を壊さない
+  const { env } = await import("cloudflare:workers");
+  const { runInDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
+  await runInDurableObject(stub, (_instance, state) => {
+    state.storage.sql.exec(
+      "UPDATE meta SET value = CAST(value AS INTEGER) - ? WHERE key = 'step_started_at' AND CAST(value AS INTEGER) > ?",
+      START_DELAY_MS,
+      Date.now(),
+    );
+  });
 }
 
 async function shiftSyncStart(calculate: (step: number, now: number) => number) {
