@@ -10,7 +10,7 @@ const STEP_LABELS: Record<string, string> = {
 const START_REJECT_MESSAGES: Record<string, string> = {
   closing: "結果の発表を処理しています。終わってからもう一度押してください",
   "already-finished": "この部屋では結果の発表または完走が済んでいます。次の回にはリセットが必要です",
-  "not-open": "受付の状態では開始できません",
+  "not-open": "受付を開いて、参加を集めてから開始してください",
   "no-participants": "参加者がいません。受付を開いて参加を集めてから開始してください",
   "stale-data": "以前の回答や配信の記録が残っています。リセットしてから開始してください",
 };
@@ -109,10 +109,16 @@ export function AdminApp() {
     } catch (err) {
       const reason = err instanceof Error ? (err as Error & { reason?: string }).reason : undefined;
       const startReason = reason ? START_REJECT_MESSAGES[reason] : undefined;
-      showError(
-        "action",
-        startReason ?? (err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした"),
-      );
+      if (err instanceof Error && err.message === "timeout") {
+        // サーバーでは処理が進んでいることがある（結果発表は回答の確定を待つ）。失敗と決めつけず状態を取り直す
+        succeeded = true;
+        showError("action", "応答に時間がかかっています。状態の表示を確かめてください");
+      } else {
+        showError(
+          "action",
+          startReason ?? (err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした"),
+        );
+      }
     } finally {
       setBusy("");
     }
@@ -184,7 +190,12 @@ export function AdminApp() {
               type="button"
               disabled={busy() !== ""}
               onClick={() => {
-                if (window.confirm("最終結果を発表します。この操作は戻せません。よろしいですか。")) void setStatus("revealed");
+                if (
+                  window.confirm(
+                    "最終結果を発表します。本番の途中で発表すると、その時点で全員の回答受付が止まり、残りの問題は出題されません。この操作は戻せません。よろしいですか。",
+                  )
+                )
+                  void setStatus("revealed");
               }}
             >
               結果を発表

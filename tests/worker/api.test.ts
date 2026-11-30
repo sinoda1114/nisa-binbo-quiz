@@ -264,7 +264,8 @@ describe("参加", () => {
       };
       try {
         // 受付時点では猶予に 500ms 残す。並びの計算を 700ms 待たせると、完了時点では猶予を 200ms 過ぎる
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
+        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
         const pending = room.answer(pid, qid, q.answerIndex);
         await new Promise((resolve) => setTimeout(resolve, 700));
         release();
@@ -378,7 +379,8 @@ describe("参加", () => {
       };
       try {
         // 受付時点では通信猶予に 500ms 残し、そのあと判定公開時刻を過ぎたことにする
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
+        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
         const pending = room.answer(pidOf(state, "おくれない"), qid, 2);
         state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 1000 WHERE key = 'step_started_at'");
         await room.adminStats();
@@ -428,7 +430,8 @@ describe("参加", () => {
       };
       try {
         // 受付時点では通信猶予に残し、そのあと第1問全体の終了時刻を過ぎたことにする
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
+        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
         const pending = room.answer(pidOf(state, "おそいひと"), qid, questions[0].answerIndex);
         state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
         await room.adminStats();
@@ -751,7 +754,8 @@ describe("参加", () => {
       };
       try {
         // 受付停止時点では猶予に 500ms 残す。発表待ちを 700ms 取ると、完了時点では締切を過ぎる
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 32500 WHERE key = 'step_started_at'");
+        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
         const pending = room.answer(pidOf(state, "まえぎり"), qid, 0);
         const revealing = room.setStatus("revealed");
         await new Promise((resolve) => setTimeout(resolve, 700));

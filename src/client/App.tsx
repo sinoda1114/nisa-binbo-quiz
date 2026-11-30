@@ -126,7 +126,22 @@ export function App() {
         }
       >
         {(s) => (
-          <Switch>
+          <>
+          <Show when={bootError()}>
+            <p class="warning" role="alert">通信が途切れています。画面は自動で追いつきます。通信を確かめてください。</p>
+          </Show>
+          <Switch
+            fallback={
+              <section class="sheet">
+                <p class="kicker">NISA貧乏クイズ</p>
+                <h1 class="title">画面を更新してください</h1>
+                <p class="lead">アプリが新しくなりました。再読み込みすると続きから参加できます。</p>
+                <button class="btn btn-primary" type="button" onClick={() => window.location.reload()}>
+                  再読み込み
+                </button>
+              </section>
+            }
+          >
             <Match when={s().phase === "lobby" || s().phase === "closed"}>
               <JoinScreen state={s()} onJoined={receiveJoin} beginAction={beginAction} />
             </Match>
@@ -152,6 +167,7 @@ export function App() {
               <ResultScreen state={s()} />
             </Match>
           </Switch>
+          </>
         )}
       </Show>
     </main>

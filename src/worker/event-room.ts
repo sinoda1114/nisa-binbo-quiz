@@ -150,10 +150,12 @@ export class EventRoom extends DurableObject<Env> {
     if (this.revealClosing) return { ok: false, reason: "closing" };
     // 保存済みの段だけで判定すると、誰も状態を取らない間に終わった回へ成功を返す。先に現在時刻へ追いつかせる
     this.ensureSyncProgress(this.expiryNow(Date.now()));
+    // 発表済みの部屋は受付へ戻せないので、同期進行の有無にかかわらず先に判定する（管理者へリセットを案内できるように）
+    if (this.store.status() === "revealed") return { ok: false, reason: "already-finished" };
     const existingSync = this.store.syncProgress();
     if (existingSync) {
       const current = this.store.status();
-      if (current === "revealed" || stepAt(existingSync.step).kind === "done") return { ok: false, reason: "already-finished" };
+      if (stepAt(existingSync.step).kind === "done") return { ok: false, reason: "already-finished" };
       return { ok: true, status: current };
     }
     const status = this.store.status();
@@ -357,6 +359,8 @@ export class EventRoom extends DurableObject<Env> {
         if (currentNow === "revealed") return { ok: true, status: currentNow };
         if (generationAtStart !== this.generation || !TRANSITIONS[currentNow].includes("revealed")) return { ok: false };
         this.settleExpiredPractice(closingAt);
+        // 発表の受付停止が第10問の締切をまたいだとき、ここで確定しないと時間切れの行が最後まで欠ける
+        this.ensureSyncProgress(closingAt);
         const sync = this.store.syncProgress();
         const currentStep = sync ? stepAt(sync.step) : null;
         const qIndex = currentStep ? questionIndexOf(currentStep) : null;
