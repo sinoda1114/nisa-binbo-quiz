@@ -22,6 +22,8 @@ export function App() {
     // サーバー時計で補正した残り時間に、判定の境界をまたぐための短い余裕を足す
     transitionTimer = window.setTimeout(() => {
       transitionTimer = undefined;
+      // 出題や判定の時刻に古い取得が詰まっていると、その端末だけ共通の制限時間を失う。止めて取り直す
+      pollAbort?.abort();
       void refresh(true);
     }, nextState.nextChangeMs + 40);
   }
@@ -42,6 +44,8 @@ export function App() {
     return revision;
   }
 
+  let pollAbort: AbortController | null = null;
+
   async function refresh(force = false) {
     if (refreshing) {
       if (force) refreshAgain = true;
@@ -52,13 +56,18 @@ export function App() {
       do {
         refreshAgain = false;
         const started = revision;
+        const controller = new AbortController();
+        pollAbort = controller;
         try {
-          const nextState = await api.getState();
+          const nextState = await api.getState(controller.signal);
           if (started === revision) acceptState(nextState, "poll");
           setBootError(false);
         } catch {
-          // 回答などの操作が先に確定しているなら、この古い取得の失敗で通信警告を出さない
-          if (started === revision) setBootError(true);
+          // 回答などの操作が先に確定しているなら、この古い取得の失敗で通信警告を出さない。
+          // 切替時刻に自分で止めた取得も警告を出さない
+          if (started === revision && !controller.signal.aborted) setBootError(true);
+        } finally {
+          if (pollAbort === controller) pollAbort = null;
         }
       } while (refreshAgain);
     } finally {

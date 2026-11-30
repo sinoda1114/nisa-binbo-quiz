@@ -186,6 +186,21 @@ export class RoomStore {
     );
   }
 
+  /** 未回答の全員へ時間切れの行を 1 回の SQL で入れる。すでに行のある人（受付済みの回答を含む）は主キーで飛ばす */
+  insertTimeoutsForUnanswered(qIndex: number, a: Answer, now: number): void {
+    this.sql.exec(
+      `INSERT OR IGNORE INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at)
+       SELECT pid, ?, ?, ?, ?, ?, ?, ? FROM participants`,
+      qIndex,
+      a.qid,
+      a.choiceIndex,
+      a.correct ? 1 : 0,
+      a.elapsedMs,
+      a.timedOut ? 1 : 0,
+      now,
+    );
+  }
+
   /** その問題に回答の行（時間切れを含む）がある参加者の一覧。全員分の確定をまとめて調べるときに使う */
   answeredPids(qIndex: number): string[] {
     return this.sql

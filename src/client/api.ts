@@ -35,9 +35,14 @@ function adjustRemainingWithServerClock(value: unknown, serverNow: number, clien
   adjust((value as { state?: unknown } | null)?.state);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit & { signal?: AbortSignal }): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
+  const outer = init?.signal;
+  if (outer) {
+    if (outer.aborted) controller.abort();
+    else outer.addEventListener("abort", () => controller.abort(), { once: true });
+  }
   try {
     const res = await fetch(path, { ...init, signal: controller.signal });
     if (!res.ok) {
@@ -66,8 +71,8 @@ function post<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
-export function getState(): Promise<StateView> {
-  return request<StateView>("/api/state");
+export function getState(signal?: AbortSignal): Promise<StateView> {
+  return request<StateView>("/api/state", { signal });
 }
 
 export function join(nickname: string, code: string, rejoin: boolean): Promise<{ rejoined: boolean; state: StateView }> {

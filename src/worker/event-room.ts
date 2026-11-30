@@ -467,15 +467,10 @@ export class EventRoom extends DurableObject<Env> {
   private settleSyncQuestion(qIndex: number, startedAt: number): void {
     if (this.store.status() === "revealed" || this.settledSyncQuestions.has(qIndex)) return;
     const settledAt = feedbackStartsAt(startedAt);
-    // 1 人ずつ検索すると、追いつきが重なったときに問い合わせの数が参加者数ぶん倍になる。既存の回答は先にまとめて読む
-    const answeredPids = new Set(this.store.answeredPids(qIndex));
-    for (const p of this.store.allParticipants()) {
-      if (!answeredPids.has(p.pid)) {
-        // 処理中の回答にも仮の時間切れを書いておく。締切内に届いていれば、処理の完了時に recordAnswer が本物の回答で上書きする。
-        // 仮の行がないまま Durable Object が起き直すと、処理中だったことは消え、その人だけ順位から欠ける
-        this.store.recordAnswer(p.pid, qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
-      }
-    }
+    // 処理中の回答にも仮の時間切れを書いておく。締切内に届いていれば、処理の完了時に recordAnswer が本物の回答で上書きする。
+    // 仮の行がないまま Durable Object が起き直すと、処理中だったことは消え、その人だけ順位から欠ける。
+    // 既存の行は INSERT OR IGNORE で飛ばすので、受付済みの回答は変わらない
+    this.store.insertTimeoutsForUnanswered(qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
     this.settledSyncQuestions.add(qIndex);
   }
 
