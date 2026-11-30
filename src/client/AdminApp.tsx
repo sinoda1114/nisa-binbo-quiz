@@ -7,6 +7,14 @@ const STEP_LABELS: Record<string, string> = {
   done: "完走",
 };
 
+const START_REJECT_MESSAGES: Record<string, string> = {
+  closing: "結果の発表を処理しています。終わってからもう一度押してください",
+  "already-finished": "この部屋では結果の発表または完走が済んでいます。次の回にはリセットが必要です",
+  "not-open": "受付の状態では開始できません",
+  "no-participants": "参加者がいません。受付を開いて参加を集めてから開始してください",
+  "stale-data": "以前の回答や配信の記録が残っています。リセットしてから開始してください",
+};
+
 const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   waiting: "受付前",
   open: "受付中",
@@ -35,8 +43,10 @@ async function adminRequest<T>(path: string, token: string, body?: unknown): Pro
       signal: controller.signal,
     });
     if (!res.ok) {
-      const bodyText = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(bodyText?.error ?? `HTTP ${res.status}`);
+      const bodyText = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
+      const err = new Error(bodyText?.error ?? `HTTP ${res.status}`) as Error & { reason?: string };
+      if (bodyText?.reason) err.reason = bodyText.reason;
+      throw err;
     }
     return (await res.json()) as T;
   } catch (err) {
@@ -97,7 +107,12 @@ export function AdminApp() {
       await f();
       succeeded = true;
     } catch (err) {
-      showError("action", err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした");
+      const reason = err instanceof Error ? (err as Error & { reason?: string }).reason : undefined;
+      const startReason = reason ? START_REJECT_MESSAGES[reason] : undefined;
+      showError(
+        "action",
+        startReason ?? (err instanceof Error && err.message === "invalid-transition" ? "その状態には移れません" : "操作できませんでした"),
+      );
     } finally {
       setBusy("");
     }
@@ -173,6 +188,18 @@ export function AdminApp() {
               }}
             >
               結果を発表
+            </button>
+            <button
+              class="btn btn-danger"
+              type="button"
+              disabled={busy() !== ""}
+              onClick={() => {
+                if (window.confirm("参加者と回答をすべて消して、受付前の状態へ戻します。この操作は戻せません。よろしいですか。")) {
+                  void run("reset", () => adminRequest("/api/admin/reset", token(), { confirm: "RESET" }));
+                }
+              }}
+            >
+              リセット
             </button>
           </div>
           <Show when={stats()}>

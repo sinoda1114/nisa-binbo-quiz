@@ -668,7 +668,7 @@ describe("参加", () => {
     });
     const res = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: "invalid-transition" });
+    expect(await res.json()).toEqual({ error: "invalid-transition", reason: "stale-data" });
   });
 
   test("旧・個別進行で本番の配信時刻だけが残る部屋でも同期開始を拒否する", async () => {
@@ -723,7 +723,7 @@ describe("参加", () => {
     if (!res.firstResult.ok) throw new Error("answer failed");
     expect(res.firstResult.value.result).toBeNull();
     expect(res.lateResult).toEqual({ ok: false, error: "not-current" });
-    expect(res.startResult).toEqual({ ok: false });
+    expect(res.startResult).toEqual({ ok: false, reason: "closing" });
   });
 
 

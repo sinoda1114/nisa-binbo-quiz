@@ -38,6 +38,8 @@ export const RANKING_MS = 15_000;
 const FIRST_MAIN_STEP = 1;
 /** 同期開始の予告時間。全端末が nextChangeMs で開始時刻に合わせて取り直すので、第1問の見え始めがポーリングの位相でずれないようにする */
 export const START_DELAY_MS = 3_000;
+/** 同期開始を拒否した理由。管理画面が次の操作（リセットなど）を案内できるようにする */
+export type StartRejectReason = "closing" | "already-finished" | "not-open" | "no-participants" | "stale-data";
 
 /** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
 const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
@@ -144,18 +146,20 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 本番の同期クイズを始める。受付は同時に閉じ、全員を同じ第 1 問へ揃える */
-  async start(): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
-    if (this.revealClosing) return { ok: false };
+  async start(): Promise<{ ok: true; status: EventStatus } | { ok: false; reason: StartRejectReason }> {
+    if (this.revealClosing) return { ok: false, reason: "closing" };
+    // 保存済みの段だけで判定すると、誰も状態を取らない間に終わった回へ成功を返す。先に現在時刻へ追いつかせる
+    this.ensureSyncProgress(this.expiryNow(Date.now()));
     const existingSync = this.store.syncProgress();
     if (existingSync) {
       const current = this.store.status();
-      if (current === "revealed" || stepAt(existingSync.step).kind === "done") return { ok: false };
+      if (current === "revealed" || stepAt(existingSync.step).kind === "done") return { ok: false, reason: "already-finished" };
       return { ok: true, status: current };
     }
     const status = this.store.status();
-    if (status !== "open" && status !== "closed") return { ok: false };
+    if (status !== "open" && status !== "closed") return { ok: false, reason: "not-open" };
     // 誤って参加登録より先に開始すると、受付へ戻せず誰も参加できない部屋になる
-    if (this.store.participantCount() === 0) return { ok: false };
+    if (this.store.participantCount() === 0) return { ok: false, reason: "no-participants" };
     // 旧・個別進行の本番回答が残る部屋を同期開始すると、古い正誤と回答時間が新しい回に混ざる。
     // リハーサルや旧版のデータは reset で明示的に消してから始める
     if (
@@ -165,7 +169,7 @@ export class EventRoom extends DurableObject<Env> {
           (p.cursor >= FIRST_MAIN_STEP && (p.deliveredAt !== null || p.finishedAt !== null)),
       )
     ) {
-      return { ok: false };
+      return { ok: false, reason: "stale-data" };
     }
     const now = Date.now();
     const startsAt = now + START_DELAY_MS;
@@ -212,7 +216,9 @@ export class EventRoom extends DurableObject<Env> {
       !isPractice &&
       wasCurrent &&
       deliveredAt !== null &&
-      !isExpired(deliveredAt, receivedAt);
+      !isExpired(deliveredAt, receivedAt) &&
+      // 記録済みの問題への再送は結果を変えないので、部屋の進行を止める理由がない
+      this.store.answer(pid, qIndex) === null;
     const pending: PendingAnswer = { pid, promise: Promise.resolve() };
     const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
       const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
@@ -313,8 +319,9 @@ export class EventRoom extends DurableObject<Env> {
     const sync = this.store.syncProgress();
     const byStep: Record<string, number> = { ...Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0])), "waiting-start": 0 };
     for (const p of participants) {
-      // 練習を終えて開始待ちにいる人は cursor が第1問を指すが、同期開始前なので出題済みではない
-      const label = !sync && p.cursor >= FIRST_MAIN_STEP ? "waiting-start" : stepLabel(stepAt(p.cursor));
+      // 練習を終えて開始待ちにいる人は cursor が第1問を指すが、同期開始前なので出題済みではない。
+      // 開始の予告中（startedAt が未来）も、参加者の画面と同じく開始待ちとして数える
+      const label = (!sync || now < sync.startedAt) && p.cursor >= FIRST_MAIN_STEP ? "waiting-start" : stepLabel(stepAt(p.cursor));
       byStep[label] = (byStep[label] ?? 0) + 1;
     }
     return {
@@ -492,8 +499,12 @@ export class EventRoom extends DurableObject<Env> {
     return false;
   }
 
-  private hasAnyPendingAnswers(): boolean {
-    for (const set of this.pendingAnswers.values()) if (set.size > 0) return true;
+  private hasAnyPendingAnswers(except?: PendingAnswer): boolean {
+    for (const set of this.pendingAnswers.values()) {
+      for (const pending of set) {
+        if (pending !== except) return true;
+      }
+    }
     return false;
   }
 
@@ -518,8 +529,8 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 締切内に受け付けた回答の確定を待つ間は、順位や完走集計を公開しない */
-  private resultsSettling(sync: { step: number; startedAt: number } | null, step: ReturnType<typeof stepAt>): boolean {
-    return sync !== null && (step.kind === "ranking" || step.kind === "done") && this.hasAnyPendingAnswers();
+  private resultsSettling(sync: { step: number; startedAt: number } | null, step: ReturnType<typeof stepAt>, except?: PendingAnswer): boolean {
+    return sync !== null && (step.kind === "ranking" || step.kind === "done") && this.hasAnyPendingAnswers(except);
   }
 
   private rankingFor(row: ParticipantRow, status: EventStatus): StateView["ranking"] {
@@ -546,7 +557,7 @@ export class EventRoom extends DurableObject<Env> {
     const qIndex = questionIndexOf(step);
     const done = sync ? step.kind === "done" : false;
     const myAnswers = status === "revealed" || done ? this.store.mainAnswersFor(row.pid) : [];
-    const resultsSettling = status !== "revealed" && this.resultsSettling(sync, step);
+    const resultsSettling = status !== "revealed" && this.resultsSettling(sync, step, exceptPending);
     // 判定の公開を処理中の回答で保留している間も、次の段の時刻を教えない（解けた時刻は確定処理次第なので、通常のポーリングに任せる）
     const feedbackSettling =
       sync !== null &&

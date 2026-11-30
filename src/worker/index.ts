@@ -120,7 +120,8 @@ app.post("/answer", async (c) => {
   const value = result.value as typeof result.value & { clockNow?: unknown };
   const { clockNow, ...response } = value;
   c.set("serverNow", typeof clockNow === "number" ? clockNow : Date.now());
-  return c.json(response);
+  // デプロイ切替中の旧 Durable Object からの応答も、ほかの応答と同じ形にそろえる
+  return c.json({ ...response, state: normalizeRoomState(response.state, Date.now()).state });
 });
 
 app.post("/next", async (c) => {
@@ -164,7 +165,7 @@ admin.post("/start", async (c) => {
   const body = await readBody(c, startBody);
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).start();
-  return result.ok ? c.json({ ok: true, eventStatus: result.status }) : fail(c, 409, "invalid-transition");
+  return result.ok ? c.json({ ok: true, eventStatus: result.status }) : c.json({ error: "invalid-transition", reason: result.reason }, 409);
 });
 
 admin.post("/remove", async (c) => {

@@ -60,7 +60,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `cursor` | number | 画面の段の番号（0〜13）。段は「練習 → 1〜5 問 → 5 問目の順位 → 6〜9 問 → 9 問目の順位 → 10 問 → 完走」の 14 段。練習の間だけ参加者ごとに進み、同期クイズの開始後は全員同じ値になる |
 | `deliveredAt` | number / null | 練習では参加者ごとの配信時刻。本番では全員共通の段の開始時刻。次の段へ進むと新しい段の時刻に変わる |
 | `answers` | 別の表 | 1 人 1 問 1 行。`{ qid, choiceIndex, correct, elapsedMs, timedOut, answeredAt }`（時間切れは `choiceIndex: null`、`elapsedMs: 30000`）。練習問題も同じ表に入れ、集計からは外す |
-| `finishedAt` | number / null | 10 問目を終えた時刻 |
+| `finishedAt` | number / null | 全員が完走の段へ移った時刻（第 10 問の受付が終わったあと、結果が発表された時点でも記録する） |
 | `rejoinedAt` | number / null | 名前での再入場があった時刻。この印がある行は、打ち間違いの直しによる改名を許可しない |
 
 得点は `answers` から計算する（正解 1 問につき 10 点）。保存せず、都度計算して不整合を避ける。
@@ -99,7 +99,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `GET /api/ranking` | 上位 5 人と自分の順位。チェックポイント到達後、または完走後のみ | F-06, F-07, F-08 |
 | `GET /api/admin/stats` | 参加者数と、問題ごとの在席人数（管理トークン必須） | F-09 |
 | `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、結果発表の後は戻せない。同期クイズの開始後に受付へは戻せない | F-09 |
-| `POST /api/admin/start` | `{ "confirm": "START" }` で同期クイズを始める（管理トークン必須）。受付を閉じ、全員を同じ第 1 問へ進める。2 回目は何もしない | F-02, F-09 |
+| `POST /api/admin/start` | `{ "confirm": "START" }` で同期クイズを始める（管理トークン必須）。受付を閉じ、全員を同じ第 1 問へ進める。開始の 3 秒前から予告し、その間は全員の画面が開始待ちで `nextChangeMs` が開始時刻を指す（予告中に届いた回答は `not-current`）。2 回目は何もしない。開始できないときは `409`（`invalid-transition`）に理由の `reason` を添える: `closing`（発表の処理中）/ `already-finished`（発表済み・完走済み）/ `not-open`（受付の状態が開始に合わない）/ `no-participants`（参加者 0 人）/ `stale-data`（旧版やリハーサルの回答・配信の記録が残る。reset が必要） | F-02, F-09 |
 | `POST /api/admin/remove` | `{ nickname }` の参加者を 1 人、回答ごと消す（荒らしの参加者の片づけ。管理トークン必須）。結果発表後は最終順位を確定させるため `409`（`not-available`）で消せない。終了後の消去は reset を使う | F-09 |
 | `POST /api/admin/reset` | `{ "confirm": "RESET" }` を添えたときだけ、参加者・回答・イベント状態をすべて消す（リハーサルの後とイベント終了後。管理トークン必須） | §7 |
 

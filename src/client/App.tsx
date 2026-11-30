@@ -98,13 +98,8 @@ export function App() {
       }
       void refresh();
     }, 1500);
-    // 開始の合図を1.5秒待たずに拾い、同時開始の公平さを保つ。要求数を抑えるため開始待ちだけの追加取得は500msにとどめる
-    const waitingTimer = setInterval(() => {
-      if (state()?.phase === "waiting-start") void refresh();
-    }, 500);
     onCleanup(() => {
       clearInterval(timer);
-      clearInterval(waitingTimer);
       if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
     });
   });
@@ -462,8 +457,12 @@ function FeedbackScreen(props: {
         <p class="error" role="alert">{error()}</p>
       </Show>
       <Show
-        when={result()?.isPractice || props.state.nextChangeMs === null}
-        fallback={<p class="fineprint">次の画面へ自動で進みます。</p>}
+        when={result()?.isPractice || props.state.nextChangeMs === undefined}
+        fallback={
+          <p class="fineprint">
+            {props.state.nextChangeMs === null ? "結果を確かめています。まもなく切り替わります。" : "次の画面へ自動で進みます。"}
+          </p>
+        }
       >
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
@@ -532,8 +531,12 @@ function RankingScreen(props: {
         <p class="error" role="alert">{error()}</p>
       </Show>
       <Show
-        when={props.state.nextChangeMs === null}
-        fallback={<p class="fineprint">次の画面へ自動で進みます。</p>}
+        when={props.state.nextChangeMs === undefined}
+        fallback={
+          <p class="fineprint">
+            {props.state.nextChangeMs === null ? "結果を確かめています。まもなく切り替わります。" : "次の画面へ自動で進みます。"}
+          </p>
+        }
       >
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : "次の画面へ進む"}
