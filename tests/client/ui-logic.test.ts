@@ -55,6 +55,7 @@ function state(overrides: Partial<StateView>): StateView {
     questionNumber: 3,
     totalQuestions: 10,
     question: null,
+    nextChangeMs: null,
     lastResult: null,
     ranking: null,
     summary: null,

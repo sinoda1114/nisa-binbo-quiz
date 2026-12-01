@@ -35,7 +35,9 @@ export type EventStatus = "waiting" | "open" | "closed" | "revealed";
 
 export type Phase =
   | "lobby"
+  | "waiting-start"
   | "practice"
+  | "answer-wait"
   | "question"
   | "feedback"
   | "ranking"
@@ -92,6 +94,9 @@ export interface StateView {
   questionNumber: number | null;
   totalQuestions: number;
   question: QuestionView | null;
+  /** 同期クイズで次に画面が変わるまでの時間。開始や結果発表など管理者の操作を待つときは null。
+   *  デプロイ切替中の旧サーバーは項目自体を返さず undefined になる（手動で進めるボタンの出し分けに使う） */
+  nextChangeMs?: number | null;
   lastResult: ResultView | null;
   ranking: RankingView | null;
   summary: FinishSummary | null;
@@ -107,7 +112,7 @@ export interface AdminStats {
   eventStatus: EventStatus;
   participants: number;
   finished: number;
-  /** 段ごとの在席人数。キーは "practice" / "q1"〜"q10" / "r5" / "r9" / "done" */
+  /** 段ごとの在席人数。キーは "practice" / "waiting-start" / "q1"〜"q10" / "r5" / "r9" / "done" */
   byStep: Record<string, number>;
   /** 本番の問題ごとの回答数と正答数（ニックネームを含まない。イベント後、全消去の前に控える。仕様書 §7） */
   questions: { qid: string; answered: number; correct: number }[];

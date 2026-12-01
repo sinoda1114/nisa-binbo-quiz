@@ -10,4 +10,15 @@ describe("normalizeRoomState", () => {
     expect(normalizeRoomState({ ...state, clockNow: 12 }, 99)).toEqual({ state, clockNow: 12 });
     expect(normalizeRoomState({ state, clockNow: 34 }, 99)).toEqual({ state, clockNow: 34 });
   });
+
+  it("デプロイ前の古い StateView に無い nextChangeMs は undefined のまま残す（画面が手動の「次へ」を出せるように）", () => {
+    expect(normalizeRoomState(state, 99).state.nextChangeMs).toBeUndefined();
+    expect(normalizeRoomState({ ...state, clockNow: 12 }, 99).state.nextChangeMs).toBeUndefined();
+    expect(normalizeRoomState({ state, clockNow: 34 }, 99).state.nextChangeMs).toBeUndefined();
+  });
+
+  it("新しいサーバーが返す明示の null はそのまま残す", () => {
+    const withNull = { ...state, nextChangeMs: null };
+    expect(normalizeRoomState(withNull, 99).state.nextChangeMs).toBeNull();
+  });
 });

@@ -1,5 +1,4 @@
 import type { Answer, EventStatus } from "../shared/types";
-import { TOTAL_QUESTIONS } from "./steps";
 
 /**
  * Durable Object の SQLite の形。1 イベント = 1 インスタンスなので、全参加者がこの 3 表に入る。
@@ -108,6 +107,24 @@ export class RoomStore {
     this.sql.exec("INSERT INTO meta (key, value) VALUES ('status', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", status);
   }
 
+  /** 同期クイズの現在の段と、その段が始まった時刻。未開始なら null */
+  syncProgress(): { step: number; startedAt: number } | null {
+    const rows = this.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta WHERE key IN ('quiz_step', 'step_started_at')").toArray();
+    const values = new Map(rows.map((r) => [r.key, r.value]));
+    const step = Number(values.get("quiz_step"));
+    const startedAt = Number(values.get("step_started_at"));
+    return Number.isInteger(step) && Number.isFinite(startedAt) ? { step, startedAt } : null;
+  }
+
+  setSyncProgress(step: number, startedAt: number): void {
+    // 段と開始時刻は必ず同じ書き込みで更新する。分けると、途中で止まったときに新しい段へ古い開始時刻が残り、全員の締切と切替時刻がずれる
+    this.sql.exec(
+      "INSERT INTO meta (key, value) VALUES ('quiz_step', ?), ('step_started_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(step),
+      String(startedAt),
+    );
+  }
+
   participant(pid: string): ParticipantRow | null {
     const row = this.sql
       .exec<ParticipantSql>("SELECT pid, nickname, cursor, delivered_at, finished_at, rejoined_at FROM participants WHERE pid = ?", pid)
@@ -151,6 +168,11 @@ export class RoomStore {
     this.sql.exec("UPDATE participants SET delivered_at = ? WHERE pid = ? AND delivered_at IS NULL", now, pid);
   }
 
+  /** 同期クイズでは全員が同じ段にいる。問題なら共通の配信時刻、ランキングや完走なら空にする */
+  moveAllToStep(step: number, deliveredAt: number | null): void {
+    this.sql.exec("UPDATE participants SET cursor = ?, delivered_at = ?", step, deliveredAt);
+  }
+
   /** 名前での再入場があった行に印を付ける。印のある行は「打ち間違いの直し」による改名を許可しない */
   markRejoined(pid: string, now: number): void {
     this.sql.exec("UPDATE participants SET rejoined_at = ? WHERE pid = ? AND rejoined_at IS NULL", now, pid);
@@ -163,6 +185,29 @@ export class RoomStore {
       pid,
       expectedCursor,
     );
+  }
+
+  /** 未回答の全員へ時間切れの行を 1 回の SQL で入れる。すでに行のある人（受付済みの回答を含む）は主キーで飛ばす */
+  insertTimeoutsForUnanswered(qIndex: number, a: Answer, now: number): void {
+    this.sql.exec(
+      `INSERT OR IGNORE INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at)
+       SELECT pid, ?, ?, ?, ?, ?, ?, ? FROM participants`,
+      qIndex,
+      a.qid,
+      a.choiceIndex,
+      a.correct ? 1 : 0,
+      a.elapsedMs,
+      a.timedOut ? 1 : 0,
+      now,
+    );
+  }
+
+  /** その問題に回答の行（時間切れを含む）がある参加者の一覧。全員分の確定をまとめて調べるときに使う */
+  answeredPids(qIndex: number): string[] {
+    return this.sql
+      .exec<{ pid: string }>("SELECT pid FROM answers WHERE q_index = ?", qIndex)
+      .toArray()
+      .map((row) => row.pid);
   }
 
   answer(pid: string, qIndex: number): Answer | null {
@@ -197,9 +242,11 @@ export class RoomStore {
       a.timedOut ? 1 : 0,
       now,
     );
-    if (qIndex === TOTAL_QUESTIONS - 1) {
-      this.sql.exec("UPDATE participants SET finished_at = ? WHERE pid = ? AND finished_at IS NULL", now, pid);
-    }
+  }
+
+  /** 全員を完走扱いにする。同期クイズでは、個別の第10問の回答時ではなく全員が完走の段へ移った時刻を使う */
+  finishAll(now: number): void {
+    this.sql.exec("UPDATE participants SET finished_at = ? WHERE finished_at IS NULL", now);
   }
 
   /** 参加者と、その人の回答をすべて消す */

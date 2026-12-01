@@ -15,7 +15,7 @@ export interface JudgeInput {
 }
 
 export function isExpired(deliveredAt: number, now: number): boolean {
-  return now > deliveredAt + TIME_LIMIT_MS + GRACE_MS;
+  return now >= deliveredAt + TIME_LIMIT_MS + GRACE_MS;
 }
 
 export function timeoutAnswer(qid: string): Answer {

@@ -24,12 +24,12 @@ describe("judgeAnswer", () => {
   });
 
   test("30 秒を過ぎても 3 秒の猶予内なら有効で、経過時間は 30 秒で頭打ち", () => {
-    const a = judgeAnswer({ qid: "q1", deliveredAt, receivedAt: deliveredAt + TIME_LIMIT_MS + GRACE_MS, choiceIndex: 1, answerIndex: 1 });
+    const a = judgeAnswer({ qid: "q1", deliveredAt, receivedAt: deliveredAt + TIME_LIMIT_MS + GRACE_MS - 1, choiceIndex: 1, answerIndex: 1 });
     expect(a).toMatchObject({ correct: true, timedOut: false, elapsedMs: TIME_LIMIT_MS });
   });
 
-  test("猶予を 1ms でも過ぎたら時間切れで不正解", () => {
-    const a = judgeAnswer({ qid: "q1", deliveredAt, receivedAt: deliveredAt + TIME_LIMIT_MS + GRACE_MS + 1, choiceIndex: 1, answerIndex: 1 });
+  test("猶予ちょうどで時間切れで不正解", () => {
+    const a = judgeAnswer({ qid: "q1", deliveredAt, receivedAt: deliveredAt + TIME_LIMIT_MS + GRACE_MS, choiceIndex: 1, answerIndex: 1 });
     expect(a).toEqual(timeoutAnswer("q1"));
   });
 
@@ -46,9 +46,9 @@ describe("timeoutAnswer", () => {
 });
 
 describe("isExpired", () => {
-  test("締切 + 猶予ちょうどはまだ有効、それを過ぎたら期限切れ", () => {
-    expect(isExpired(deliveredAt, deliveredAt + 33_000)).toBe(false);
-    expect(isExpired(deliveredAt, deliveredAt + 33_001)).toBe(true);
+  test("締切 + 猶予ちょうどで期限切れになる", () => {
+    expect(isExpired(deliveredAt, deliveredAt + 32_999)).toBe(false);
+    expect(isExpired(deliveredAt, deliveredAt + 33_000)).toBe(true);
   });
 });
 

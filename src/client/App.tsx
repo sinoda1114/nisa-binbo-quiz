@@ -13,6 +13,20 @@ export function App() {
   let revision = 0;
   let terminalReveal = false;
   let lastResultCheck = 0;
+  let transitionTimer: number | undefined;
+
+  function scheduleTransitionRefresh(nextState: StateView) {
+    if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
+    transitionTimer = undefined;
+    if (typeof nextState.nextChangeMs !== "number" || !Number.isFinite(nextState.nextChangeMs)) return;
+    // サーバー時計で補正した残り時間に、判定の境界をまたぐための短い余裕を足す
+    transitionTimer = window.setTimeout(() => {
+      transitionTimer = undefined;
+      // 出題や判定の時刻に古い取得が詰まっていると、その端末だけ共通の制限時間を失う。止めて取り直す
+      pollAbort?.abort();
+      void refresh(true);
+    }, nextState.nextChangeMs + 40);
+  }
 
   function acceptState(nextState: StateView, source: StateSource) {
     const decision = stateAcceptance(state(), nextState, terminalReveal, source);
@@ -20,6 +34,7 @@ export function App() {
     terminalReveal = decision.terminalReveal;
     if (decision.progressed) revision += 1;
     setState(nextState);
+    scheduleTransitionRefresh(nextState);
     setBootError(false);
   }
 
@@ -28,6 +43,8 @@ export function App() {
     revision += 1;
     return revision;
   }
+
+  let pollAbort: AbortController | null = null;
 
   async function refresh(force = false) {
     if (refreshing) {
@@ -39,12 +56,18 @@ export function App() {
       do {
         refreshAgain = false;
         const started = revision;
+        const controller = new AbortController();
+        pollAbort = controller;
         try {
-          const nextState = await api.getState();
+          const nextState = await api.getState(controller.signal);
           if (started === revision) acceptState(nextState, "poll");
           setBootError(false);
         } catch {
-          setBootError(true);
+          // 回答などの操作が先に確定しているなら、この古い取得の失敗で通信警告を出さない。
+          // 切替時刻に自分で止めた取得も警告を出さない
+          if (started === revision && !controller.signal.aborted) setBootError(true);
+        } finally {
+          if (pollAbort === controller) pollAbort = null;
         }
       } while (refreshAgain);
     } finally {
@@ -84,8 +107,11 @@ export function App() {
         return;
       }
       void refresh();
-    }, 2500);
-    onCleanup(() => clearInterval(timer));
+    }, 1500);
+    onCleanup(() => {
+      clearInterval(timer);
+      if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
+    });
   });
 
   return (
@@ -110,12 +136,33 @@ export function App() {
         }
       >
         {(s) => (
-          <Switch>
+          <>
+          <Show when={bootError()}>
+            <p class="warning" role="alert">通信が途切れています。画面は自動で追いつきます。通信を確かめてください。</p>
+          </Show>
+          <Switch
+            fallback={
+              <section class="sheet">
+                <p class="kicker">NISA貧乏クイズ</p>
+                <h1 class="title">画面を更新してください</h1>
+                <p class="lead">アプリが新しくなりました。再読み込みすると続きから参加できます。</p>
+                <button class="btn btn-primary" type="button" onClick={() => window.location.reload()}>
+                  再読み込み
+                </button>
+              </section>
+            }
+          >
             <Match when={s().phase === "lobby" || s().phase === "closed"}>
               <JoinScreen state={s()} onJoined={receiveJoin} beginAction={beginAction} />
             </Match>
+            <Match when={s().phase === "waiting-start"}>
+              <WaitingStartScreen state={s()} />
+            </Match>
             <Match when={s().phase === "practice" || s().phase === "question"}>
               <QuestionScreen state={s()} onAnswered={receiveAction} refresh={refresh} beginAction={beginAction} />
+            </Match>
+            <Match when={s().phase === "answer-wait"}>
+              <AnswerWaitScreen state={s()} />
             </Match>
             <Match when={s().phase === "feedback"}>
               <FeedbackScreen state={s()} onNext={receiveAction} refresh={refresh} beginAction={beginAction} />
@@ -130,6 +177,7 @@ export function App() {
               <ResultScreen state={s()} />
             </Match>
           </Switch>
+          </>
         )}
       </Show>
     </main>
@@ -248,6 +296,36 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
         </form>
       </Show>
       <p class="fineprint">LINE などのアプリ内ブラウザで開いている場合は、標準のブラウザで開いてください。</p>
+    </section>
+  );
+}
+
+function WaitingStartScreen(props: { state: StateView }) {
+  let headingRef!: HTMLHeadingElement;
+  onMount(() => headingRef?.focus());
+  return (
+    <section class="sheet">
+      <p class="kicker">受付完了</p>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>{props.state.nickname} さん、準備できました</h1>
+      <div class="notice">
+        <p class="lead">全員の準備が整うと、本番の第 1 問が同時に始まります。画面をこのままお待ちください。</p>
+      </div>
+    </section>
+  );
+}
+
+function AnswerWaitScreen(props: { state: StateView }) {
+  let headingRef!: HTMLHeadingElement;
+  onMount(() => headingRef?.focus());
+  return (
+    <section class="sheet">
+      <p class="kicker">集計中です</p>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>
+        {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
+      </h1>
+      <div class="notice">
+        <p class="lead">全員分の受付が終わると、正誤と解説が同時に表示されます。</p>
+      </div>
     </section>
   );
 }
@@ -404,9 +482,18 @@ function FeedbackScreen(props: {
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
-        {busy() ? "進んでいます…" : "次へ進む"}
-      </button>
+      <Show
+        when={result()?.isPractice || props.state.nextChangeMs === undefined}
+        fallback={
+          <p class="fineprint">
+            {props.state.nextChangeMs === null ? "結果を確かめています。まもなく切り替わります。" : "次の画面へ自動で進みます。"}
+          </p>
+        }
+      >
+        <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
+          {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
+        </button>
+      </Show>
     </section>
   );
 }
@@ -439,10 +526,11 @@ function RankingScreen(props: {
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
 }) {
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal("");
   let headingRef!: HTMLHeadingElement;
   onMount(() => headingRef?.focus());
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+
   async function advance() {
     if (busy()) return;
     setBusy(true);
@@ -457,6 +545,7 @@ function RankingScreen(props: {
       setBusy(false);
     }
   }
+
   return (
     <section class="sheet">
       <p class="kicker">途中経過</p>
@@ -467,9 +556,18 @@ function RankingScreen(props: {
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
-        {busy() ? "進んでいます…" : "次へ進む"}
-      </button>
+      <Show
+        when={props.state.nextChangeMs === undefined}
+        fallback={
+          <p class="fineprint">
+            {props.state.nextChangeMs === null ? "結果を確かめています。まもなく切り替わります。" : "次の画面へ自動で進みます。"}
+          </p>
+        }
+      >
+        <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
+          {busy() ? "進んでいます…" : "次の画面へ進む"}
+        </button>
+      </Show>
     </section>
   );
 }

@@ -10,7 +10,7 @@ import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
 import { normalizeRoomState } from "./room-state";
 import { matchesSecret } from "./secret-match";
-import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, statusBody } from "./schemas";
+import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, startBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
 
@@ -158,6 +158,13 @@ admin.post("/status", async (c) => {
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).setStatus(body.status);
   return result.ok ? c.json({ eventStatus: result.status }) : fail(c, 409, "invalid-transition");
+});
+
+admin.post("/start", async (c) => {
+  const body = await readBody(c, startBody);
+  if (!body) return fail(c, 400, "invalid-request");
+  const result = await room(c).start();
+  return result.ok ? c.json({ ok: true, eventStatus: result.status }) : c.json({ error: "invalid-transition", reason: result.reason }, 409);
 });
 
 admin.post("/remove", async (c) => {
