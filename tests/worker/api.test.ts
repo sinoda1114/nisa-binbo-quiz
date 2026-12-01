@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
 import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, setStatus, startQuiz } from "./helpers";
@@ -289,20 +289,28 @@ describe("参加", () => {
     if (!q) throw new Error("unknown question");
     const right = st.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
     // 30 秒の表示制限は過ぎたが通信猶予に 2.5 秒残る時点で、HTTP で答える。
-    // 開始時刻は相対的にずらさず絶対時刻で合わせる（準備にかかった時間が通信猶予の余裕を削らないように）。
-    // 表示制限を過ぎても正誤は公開前なので、応答の result は null でなければならない。
-    // 応答の state でも判定が隠れていることを確かめる（render が先に判定を入れる退行を検出する）
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 30_500));
-    });
-    const res = await p.answerJson(qid, right);
-    expect(res.result).toBeNull();
-    expect(res.state.phase).toBe("answer-wait");
-    expect(res.state.lastResult).toBeNull();
-    // 回答そのものは受け付けられ、判定の公開後には正しい判定が見える
-    await moveSyncToFeedback();
-    const fb = await p.state();
-    expect(fb.lastResult?.correct).toBe(true);
+    // Workers の Vitest では Worker も Durable Object もテストと同じ isolate で動き、Date を固定すると
+    // Durable Object 内の Date.now も同じ値を返す。時計を止めてから絶対時刻で合わせるので、
+    // 回答の往復に実時間がかかっても受付時刻は変わらず、通信猶予の窓への受付は決定的になる
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const frozen = Date.now();
+      await runRoom(async (_instance, state) => {
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(frozen - 30_500));
+      });
+      const res = await p.answerJson(qid, right);
+      // 表示制限を過ぎても正誤は公開前なので、応答の result は null でなければならない。
+      // 応答の state でも判定が隠れていることを確かめる（render が先に判定を入れる退行を検出する）
+      expect(res.result).toBeNull();
+      expect(res.state.phase).toBe("answer-wait");
+      expect(res.state.lastResult).toBeNull();
+      // 回答そのものは受け付けられ、判定の公開後には正しい判定が見える
+      await moveSyncToFeedback();
+      const fb = await p.state();
+      expect(fb.lastResult?.correct).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 
