@@ -149,7 +149,8 @@ export class EventRoom extends DurableObject<Env> {
   async start(): Promise<{ ok: true; status: EventStatus } | { ok: false; reason: StartRejectReason }> {
     if (this.revealClosing) return { ok: false, reason: "closing" };
     // 保存済みの段だけで判定すると、誰も状態を取らない間に終わった回へ成功を返す。先に現在時刻へ追いつかせる
-    this.ensureSyncProgress(this.expiryNow(Date.now()));
+    const now = Date.now();
+    this.ensureSyncProgress(this.expiryNow(now));
     // 発表済みの部屋は受付へ戻せないので、同期進行の有無にかかわらず先に判定する（管理者へリセットを案内できるように）
     if (this.store.status() === "revealed") return { ok: false, reason: "already-finished" };
     const existingSync = this.store.syncProgress();
@@ -173,7 +174,6 @@ export class EventRoom extends DurableObject<Env> {
     ) {
       return { ok: false, reason: "stale-data" };
     }
-    const now = Date.now();
     const startsAt = now + START_DELAY_MS;
     this.store.setStatus("closed");
     this.store.setSyncProgress(FIRST_MAIN_STEP, startsAt);

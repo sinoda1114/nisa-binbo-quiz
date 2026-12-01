@@ -117,9 +117,10 @@ export class RoomStore {
   }
 
   setSyncProgress(step: number, startedAt: number): void {
-    this.sql.exec("INSERT INTO meta (key, value) VALUES ('quiz_step', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(step));
+    // 段と開始時刻は必ず同じ書き込みで更新する。分けると、途中で止まったときに新しい段へ古い開始時刻が残り、全員の締切と切替時刻がずれる
     this.sql.exec(
-      "INSERT INTO meta (key, value) VALUES ('step_started_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      "INSERT INTO meta (key, value) VALUES ('quiz_step', ?), ('step_started_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(step),
       String(startedAt),
     );
   }
