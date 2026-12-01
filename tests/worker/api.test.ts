@@ -278,6 +278,28 @@ describe("参加", () => {
   });
 
 
+  test("通信猶予の間は、HTTP の回答応答も正誤を返さない", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("ゆうよ");
+    await startQuiz();
+    const st = await p.state();
+    const qid = st.question?.qid ?? "";
+    const q = questions.find((x) => x.id === qid);
+    if (!q) throw new Error("unknown question");
+    const right = st.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
+    // 30 秒の表示制限は過ぎたが通信猶予に 2 秒残る時点で、HTTP で答える。
+    // 表示制限を過ぎても正誤は公開前なので、応答の result は null でなければならない
+    await rewindSync(31_000);
+    const res = await p.answerJson(qid, right);
+    expect(res.result).toBeNull();
+    // 回答そのものは受け付けられ、判定の公開後には正しい判定が見える
+    await moveSyncToFeedback();
+    const fb = await p.state();
+    expect(fb.lastResult?.correct).toBe(true);
+  });
+
+
   test("回答の受付から記録までが 1 回の同期処理で終わる（途中で他の処理が割り込めない）", async () => {
     await setStatus("open");
     const p = new Player();
