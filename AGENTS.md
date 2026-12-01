@@ -41,3 +41,11 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 
 - 正解（`answerIndex`）はサーバーだけが持つ。`src/questions/*.json` をクライアント側のコードから import しない。
 - 選択肢の並びは `shuffleOrder(SHUFFLE_SECRET, pid, qid, 4)`（鍵つき HMAC が種）で決まる。クライアントから届く番号は画面上の番号なので、採点前に元の番号へ戻す。
+
+## テストの絞り込み実行（Vitest）
+
+- 作業中の確認は、影響を受けるテストだけに絞ってよい。
+  - `npx vitest run --changed`: 未コミットの変更が影響するテスト
+  - `npx vitest run --changed origin/HEAD`: 既定ブランチとの差分が影響するテスト
+  - Vitest 5.1 以上のみ: `npx vitest run --since-last-run`（前回実行以降の変更と前回の失敗。実験的機能。4.x 以下では `Unknown option` で止まる）
+- push 前・CI では絞らず全件を流す。
