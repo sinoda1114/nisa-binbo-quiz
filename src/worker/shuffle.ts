@@ -1,4 +1,5 @@
 import { MIN_SECRET_LENGTH } from "./cookie";
+import { hmacSha256 } from "./hmac-sha256";
 
 /** 種つきの擬似乱数（mulberry32）。0 以上 1 未満を返す関数。 */
 function mulberry32(seed: number): () => number {
@@ -26,14 +27,12 @@ export function orderFromSeed(seed: number, length: number): number[] {
  * 参加者ごとの選択肢の並び順。種は HMAC-SHA256(secret, `${pid}:${qid}`) なので、
  * 同じ参加者・同じ問題なら必ず同じ並びになり、鍵を知らない参加者には計算できない。
  */
-export async function shuffleOrder(secret: string, pid: string, qid: string, length: number): Promise<number[]> {
+export function shuffleOrder(secret: string, pid: string, qid: string, length: number): number[] {
   if (pid.includes(":")) throw new Error("pid must not contain ':'");
   if (secret.length < MIN_SECRET_LENGTH) throw new Error(`SHUFFLE_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
   const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-  ]);
-  const mac = new DataView(await crypto.subtle.sign("HMAC", key, enc.encode(`${pid}:${qid}`)));
+  // 回答の受付から記録までを await なしで終わらせるため、同期実装の HMAC を使う（出力は Web Crypto と同じ）
+  const mac = new DataView(hmacSha256(enc.encode(secret), enc.encode(`${pid}:${qid}`)).buffer);
   return orderFromSeed(mac.getUint32(0), length);
 }
 

@@ -187,11 +187,14 @@ export class EventRoom extends DurableObject<Env> {
     this.ensureSyncProgress(this.expiryNow(now));
     const row = pid ? this.progressPractice(pid, now, status) : null;
     if (!row) return { ...anonymousView(status), clockNow: now };
-    return { ...(await this.render(row, status, now, now)), clockNow: now };
+    return { ...this.render(row, status, now, now), clockNow: now };
   }
 
   /** displayIndex は画面上の番号（0〜3）。参加者ごとの並びから元の番号に戻して採点する */
   async answer(pid: string, qid: string, displayIndex: number): Promise<RoomResult<ClockedAnswer>> {
+    // 受付から記録までは await を置かず 1 回の同期処理で終わらせる。並びの種（HMAC）も同期実装なので、
+    // 処理の途中で Durable Object が止められて受付済みの回答だけ消える経路はない。
+    // 途中で止まった場合は書き込み自体が無いので、再送が新しい回答として正しく処理される
     // 締切と回答時間は、回答を受け付けた時刻で決める（並びの計算を待つ時間を含めない）
     const receivedAt = Date.now();
     const qIndex = qIndexOfId(qid);
@@ -223,7 +226,7 @@ export class EventRoom extends DurableObject<Env> {
       this.store.answer(pid, qIndex) === null;
     const pending: PendingAnswer = { pid, promise: Promise.resolve() };
     const execution = (async (): Promise<RoomResult<ClockedAnswer>> => {
-      const order = await this.orderFor(pid, qid, questionAt(qIndex).choices.length);
+      const order = this.orderFor(pid, qid, questionAt(qIndex).choices.length);
       const now = Date.now();
       this.ensureSyncProgress(this.expiryNow(now));
       const status = this.store.status();
@@ -262,7 +265,7 @@ export class EventRoom extends DurableObject<Env> {
         ok: true,
         value: {
           result: recorded && !hideUntilDeadline ? resultView(qIndex, recorded) : null,
-          state: await this.render(current, status, now, now, pending),
+          state: this.render(current, status, now, now, pending),
           clockNow: now,
         },
       };
@@ -467,9 +470,8 @@ export class EventRoom extends DurableObject<Env> {
   private settleSyncQuestion(qIndex: number, startedAt: number): void {
     if (this.store.status() === "revealed" || this.settledSyncQuestions.has(qIndex)) return;
     const settledAt = feedbackStartsAt(startedAt);
-    // 処理中の回答にも仮の時間切れを書いておく。締切内に届いていれば、処理の完了時に recordAnswer が本物の回答で上書きする。
-    // 仮の行がないまま Durable Object が起き直すと、処理中だったことは消え、その人だけ順位から欠ける。
-    // 既存の行は INSERT OR IGNORE で飛ばすので、受付済みの回答は変わらない
+    // 回答の処理は同期的なので、ここで未回答なのは本当に答えていない人だけ。万一の欠けに備え、
+    // 既存の行は INSERT OR IGNORE で飛ばし、timed_out の行だけは recordAnswer が本物の回答で上書きできるようにしてある
     this.store.insertTimeoutsForUnanswered(qIndex, timeoutAnswer(questionAt(qIndex).id), settledAt);
     this.settledSyncQuestions.add(qIndex);
   }
@@ -540,13 +542,13 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 読み込みはすべて同期で先に済ませ、最後に並びの計算（非同期）だけを待つ。待つ間に書き込みはしない */
-  private async render(
+  private render(
     row: ParticipantRow,
     status: EventStatus,
     now: number,
     clockNow: number,
     exceptPending?: PendingAnswer,
-  ): Promise<StateView> {
+  ): StateView {
     const sync = this.store.syncProgress();
     const step = stepAt(sync?.step ?? row.cursor);
     const qIndex = questionIndexOf(step);
@@ -580,7 +582,7 @@ export class EventRoom extends DurableObject<Env> {
       if (qIndex !== PRACTICE_INDEX) return { ...base, phase: "waiting-start", questionNumber: null };
       const answered = this.store.answer(row.pid, qIndex);
       if (answered) return { ...base, phase: "feedback", lastResult: resultView(qIndex, answered) };
-      return { ...base, phase: "practice", question: await this.questionView(row, qIndex, row.deliveredAt ?? now, clockNow) };
+      return { ...base, phase: "practice", question: this.questionView(row, qIndex, row.deliveredAt ?? now, clockNow) };
     }
     if (step.kind === "ranking") {
       // 締切内に受け付けた回答の確定を待つ。先に順位を公開すると、確定後に表示中の順位が変わる
@@ -601,7 +603,7 @@ export class EventRoom extends DurableObject<Env> {
       return { ...base, phase: "feedback", lastResult: resultView(qIndex, result) };
     }
     if (answered) return { ...base, phase: "answer-wait" };
-    return { ...base, phase: "question", question: await this.questionView(row, qIndex, sync?.startedAt ?? now, clockNow) };
+    return { ...base, phase: "question", question: this.questionView(row, qIndex, sync?.startedAt ?? now, clockNow) };
   }
 
   private dropOrderCache(pid: string): void {
@@ -609,18 +611,18 @@ export class EventRoom extends DurableObject<Env> {
     for (const key of this.orderCache.keys()) if (key.startsWith(prefix)) this.orderCache.delete(key);
   }
 
-  private async orderFor(pid: string, qid: string, length: number): Promise<number[]> {
+  private orderFor(pid: string, qid: string, length: number): number[] {
     const key = `${pid}:${qid}`;
     const cached = this.orderCache.get(key);
     if (cached) return cached;
-    const order = await shuffleOrder(this.env.SHUFFLE_SECRET, pid, qid, length);
+    const order = shuffleOrder(this.env.SHUFFLE_SECRET, pid, qid, length);
     this.orderCache.set(key, order);
     return order;
   }
 
-  private async questionView(row: ParticipantRow, qIndex: number, deliveredAt: number, now: number): Promise<QuestionView> {
+  private questionView(row: ParticipantRow, qIndex: number, deliveredAt: number, now: number): QuestionView {
     const q = questionAt(qIndex);
-    const order = await this.orderFor(row.pid, q.id, q.choices.length);
+    const order = this.orderFor(row.pid, q.id, q.choices.length);
     return {
       qid: q.id,
       text: q.text,

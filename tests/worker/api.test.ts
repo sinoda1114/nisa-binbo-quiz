@@ -21,7 +21,6 @@ type RoomInternals = {
   adminStats(): Promise<AdminStats>;
   ranking(pid: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
   start(): Promise<{ ok: true; status: string } | { ok: false }>;
-  orderFor(pid: string, qid: string, length: number): Promise<number[]>;
 };
 
 /** Durable Object の中で、回答と割り込みの順序を決定的に再現する */
@@ -239,96 +238,89 @@ describe("参加", () => {
   });
 
 
-  test("並びの計算を待つ間に締切をまたいでも、受付時刻が猶予内なら時間切れを上書きできる", async () => {
+  test("通信猶予の終わり際に届いた回答は正しく採点され、あとの時間切れ確定で上書きされない", async () => {
     await setStatus("open");
     const p = new Player();
-    await p.join("きょうそう2");
+    await p.join("ぎりぎり2");
     await startQuiz();
-    const s = await p.state();
-    expect(s.phase).toBe("question");
-    const qid = s.question?.qid ?? "";
-    await insertTimedOutAnswer("きょうそう2", 0, qid);
+    const st = await p.state();
+    expect(st.phase).toBe("question");
+    const qid = st.question?.qid ?? "";
     const q = questions.find((x) => x.id === qid);
     if (!q) throw new Error("unknown question");
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const pid = pidOf(state, "きょうそう2");
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async () => {
-        await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        // 受付時点では猶予に 500ms 残す。並びの計算を 700ms 待たせると、完了時点では猶予を 200ms 過ぎる
-        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
-        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
-        const pending = room.answer(pid, qid, q.answerIndex);
-        await new Promise((resolve) => setTimeout(resolve, 700));
-        release();
-        return await pending;
-      } finally {
-        room.orderFor = original;
-      }
+    // 受付時点で通信猶予に 500ms 残る時刻へ合わせる（回答は同期的に処理されるので、受付時刻だけが効く）
+    await runRoom(async (_instance, state) => {
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
     });
-    expect(res.ok).toBe(true);
-    if (!res.ok) throw new Error("answer failed");
-    expect(res.value.result?.correct).toBe(true);
-    expect(res.value.result?.timedOut).toBe(false);
+    const before = await p.state();
+    const right = before.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
+    const res = await p.answerJson(qid, right);
+    // 判定は締切まで隠れるので、応答の result は null。採点はストレージと公開後の判定で確かめる
+    expect(res.result).toBeNull();
+    // 判定の公開時刻を過ぎると、未回答者だけが時間切れとして確定する。受付済みの回答は INSERT OR IGNORE で残る
+    await moveSyncToFeedback();
+    const fb = await p.state();
+    expect(fb.lastResult?.correct).toBe(true);
+    expect(fb.lastResult?.timedOut).toBe(false);
+    await adminRequest("/api/admin/stats");
+    const row = await runRoom(async (_instance, state) => {
+      const pid = pidOf(state, "ぎりぎり2");
+      return state.storage.sql
+        .exec<{ correct: number; timed_out: number }>("SELECT correct, timed_out FROM answers WHERE pid = ? AND q_index = 0", pid)
+        .toArray()[0];
+    });
+    expect(row).toMatchObject({ correct: 1, timed_out: 0 });
   });
 
 
-  test("受付済み回答の処理中に次へ進んでも、受付済み回答で時間切れを上書きする", async () => {
+  test("回答の受付から記録までが 1 回の同期処理で終わる（途中で他の処理が割り込めない）", async () => {
     await setStatus("open");
     const p = new Player();
-    await p.join("こうほ");
+    await p.join("どうき");
     await startQuiz();
-    const s = await p.state();
-    expect(s.phase).toBe("question");
-    const qid = s.question?.qid ?? "";
+    const st = await p.state();
+    expect(st.phase).toBe("question");
+    const qid = st.question?.qid ?? "";
+    const written = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      const pid = pidOf(state, "どうき");
+      // await する前に同期的に読む。応答を待つ前に行があれば、受付から記録までに await が無い証拠になる
+      const pending = room.answer(pid, qid, 0);
+      const syncRow = state.storage.sql
+        .exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pid)
+        .toArray()[0]?.n;
+      const result = await pending;
+      return { syncRow, ok: result.ok };
+    });
+    expect(written.syncRow).toBe(1);
+    expect(written.ok).toBe(true);
+  });
+
+
+  test("同じ問題への再送は、問題が切り替わったあとも同じ判定を返す", async () => {
+    await setStatus("open");
+    const p = new Player();
+    await p.join("さいそう");
+    await startQuiz();
+    const st = await p.state();
+    const qid = st.question?.qid ?? "";
     const q = questions.find((x) => x.id === qid);
     if (!q) throw new Error("unknown question");
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const pid = pidOf(state, "こうほ");
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async () => {
-        await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        // 受付済み回答が並びを待つ間に、別の状態取得が時間切れを確定して「次へ」が進む競合を再現する
-        const pending = room.answer(pid, qid, q.answerIndex);
-        state.storage.sql.exec(
-          "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, 0, ?, NULL, 0, 30000, 1, ?)",
-          pid,
-          qid,
-          Date.now(),
-        );
-        const row = state.storage.sql.exec<{ cursor: number }>("SELECT cursor FROM participants WHERE pid = ?", pid).toArray()[0];
-        if (!row) throw new Error("participant not found");
-        const nextResult = room.next(pid, row.cursor);
-        release();
-        const answerResult = await pending;
-        await nextResult;
-        const stored = state.storage.sql
-          .exec<{ correct: number; timed_out: number }>("SELECT correct, timed_out FROM answers WHERE pid = ? AND q_index = 0", pid)
-          .toArray()[0];
-        return { answerResult, stored };
-      } finally {
-        room.orderFor = original;
-      }
-    });
-    expect(res.answerResult.ok).toBe(true);
-    expect(res.stored).toMatchObject({ correct: 1, timed_out: 0 });
+    const stateBefore = await p.state();
+    const right = stateBefore.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
+    // 締切前に答える（判定はまだ隠れる）
+    const first = await p.answerJson(qid, right);
+    expect(first.result).toBeNull();
+    // 判定の公開と次の問題への切り替えを過ぎてから、同じ回答を再送する
+    await finishSyncStep();
+    const resend = await p.answerJson(qid, right);
+    expect(resend.result?.correct).toBe(true);
+    expect(resend.result?.timedOut).toBe(false);
+    // もう一度送っても同じ判定が変わらない
+    const again = await p.answerJson(qid, right);
+    expect(again.result?.correct).toBe(true);
   });
+
 
   test("結果発表への切り替えと競合しても、発表前に届いた回答を記録する", async () => {
     await setStatus("open");
@@ -358,103 +350,41 @@ describe("参加", () => {
   });
 
 
-  test("同期判定の公開前に、締切前に受け付けた回答の確定を待つ", async () => {
+  test("締切の終わり際に届いた回答は、判定と順位に正しく反映される", async () => {
     await setStatus("open");
     const [a, b] = [new Player(), new Player()];
-    await a.join("おくれない");
-    await b.join("こたえない");
+    await a.join("ぎりぎり3");
+    await b.join("みている3");
     await startQuiz();
-    const s = await a.state();
-    const qid = s.question?.qid ?? "";
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async (pid) => {
-        if (pid === pidOf(state, "おくれない")) await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        // 受付時点では通信猶予に 500ms 残し、そのあと判定公開時刻を過ぎたことにする
-        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
-        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
-        const pending = room.answer(pidOf(state, "おくれない"), qid, 2);
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 1000 WHERE key = 'step_started_at'");
-        await room.adminStats();
-        const beforeRows = state.storage.sql
-          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "こたえない"))
-          .one().n;
-        const before = await room.getState(pidOf(state, "こたえない"));
-        release();
-        const answerResult = await pending;
-        const after = await room.getState(pidOf(state, "こたえない"));
-        const correct = state.storage.sql
-          .exec<{ correct: number }>("SELECT correct FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "おくれない"))
-          .one().correct;
-        return { beforeRows, before, answerResult, after, correct };
-      } finally {
-        room.orderFor = original;
-      }
+    const st = await a.state();
+    const qid = st.question?.qid ?? "";
+    const q = questions.find((x) => x.id === qid);
+    if (!q) throw new Error("unknown question");
+    // 通信猶予に 500ms 残す時点で答える
+    await runRoom(async (_instance, state) => {
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
     });
-    // 未回答者の時間切れは確定してよい。確定済みでも、遅れている受付済み回答が残る間は判定を公開しない
-    expect(res.beforeRows).toBe(1);
-    expect(res.before.phase).toBe("answer-wait");
-    expect(res.before.lastResult).toBeNull();
-    expect(res.answerResult.ok).toBe(true);
-    expect(res.correct).toBe(1);
-    expect(res.after.phase).toBe("feedback");
-    expect(res.after.lastResult?.timedOut).toBe(true);
+    const before = await a.state();
+    const right = before.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
+    await a.answerJson(qid, right);
+    // 判定の公開へ進める。終わり際の回答も正しく判定へ反映される
+    await moveSyncToFeedback();
+    const [fa, fb] = [await a.state(), await b.state()];
+    expect(fa.phase).toBe("feedback");
+    expect(fa.lastResult?.correct).toBe(true);
+    expect(fa.lastResult?.timedOut).toBe(false);
+    expect(fb.lastResult?.timedOut).toBe(true);
+    // 次の段へ進んでも採点は変わらない
+    await finishSyncStep();
+    const row = await runRoom(async (_instance, state) => {
+      const pid = pidOf(state, "ぎりぎり3");
+      return state.storage.sql
+        .exec<{ correct: number; timed_out: number }>("SELECT correct, timed_out FROM answers WHERE pid = ? AND q_index = 0", pid)
+        .toArray()[0];
+    });
+    expect(row).toMatchObject({ correct: 1, timed_out: 0 });
   });
 
-  test("受付済み回答の確定が遅れても、部屋全体の同期進行は止まらない", async () => {
-    await setStatus("open");
-    const [a, b] = [new Player(), new Player()];
-    await a.join("おそいひと");
-    await b.join("みているひと");
-    await startQuiz();
-    const s = await a.state();
-    const qid = s.question?.qid ?? "";
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async (pid) => {
-        if (pid === pidOf(state, "おそいひと")) await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        // 受付時点では通信猶予に残し、そのあと第1問全体の終了時刻を過ぎたことにする
-        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
-        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
-        const pending = room.answer(pidOf(state, "おそいひと"), qid, questions[0].answerIndex);
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
-        await room.adminStats();
-        const during = await room.getState(pidOf(state, "みているひと"));
-        const stepDuring = Number(state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'quiz_step'").one().value);
-        release();
-        const answerResult = await pending;
-        const correct = state.storage.sql
-          .exec<{ correct: number }>("SELECT correct FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "おそいひと"))
-          .one().correct;
-        return { during, stepDuring, answerResult, correct };
-      } finally {
-        room.orderFor = original;
-      }
-    });
-    expect(res.stepDuring).toBe(2);
-    expect(res.during.phase).toBe("question");
-    expect(res.during.question?.qid).toBe("q2");
-    expect(res.answerResult.ok).toBe(true);
-    if (!res.answerResult.ok) throw new Error("answer failed");
-    expect(res.answerResult.value.result?.correct).toBe(true);
-    expect(res.correct).toBe(1);
-  });
 
   test("対象外の回答の処理中でも、現在の問題の時間切れ確定を飛ばさない", async () => {
     await setStatus("open");
@@ -464,147 +394,17 @@ describe("参加", () => {
     await p.state();
     const res = await runRoom(async (instance, state) => {
       const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async (_pid, qid) => {
-        if (qid === questions[1].id) await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 33000 WHERE key = 'step_started_at'");
-        const pending = room.answer(pidOf(state, "さきよみ"), questions[1].id, 0);
-        await room.adminStats();
-        const rows = state.storage.sql
-          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "さきよみ"))
-          .one().n;
-        release();
-        const result = await pending;
-        return { rows, result };
-      } finally {
-        room.orderFor = original;
-      }
+      state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 33000 WHERE key = 'step_started_at'");
+      const pending = room.answer(pidOf(state, "さきよみ"), questions[1].id, 0);
+      await room.adminStats();
+      const rows = state.storage.sql
+        .exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "さきよみ"))
+        .one().n;
+      const result = await pending;
+      return { rows, result };
     });
     expect(res.rows).toBe(1);
     expect(res.result).toEqual({ ok: false, error: "not-current" });
-  });
-
-  test("締切内の回答の確定が遅れている間は、途中順位を公開しない", async () => {
-    await setStatus("open");
-    const [a, b] = [new Player(), new Player()];
-    await a.join("おくれる");
-    await b.join("まっている");
-    await startQuiz();
-    const q5 = questions[4];
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      const now = Date.now();
-      for (const nickname of ["おくれる", "まっている"]) {
-        const pid = pidOf(state, nickname);
-        for (let qIndex = 0; qIndex < 4; qIndex++) {
-          state.storage.sql.exec(
-            "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 30000, 1, ?)",
-            pid,
-            qIndex,
-            questions[qIndex].id,
-            now,
-          );
-        }
-      }
-      state.storage.sql.exec("UPDATE meta SET value = '5' WHERE key = 'quiz_step'");
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(now - 32_500));
-      state.storage.sql.exec("UPDATE participants SET cursor = 5, delivered_at = ?", now - 32_500);
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async (pid) => {
-        if (pid === pidOf(state, "おくれる")) await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        const pending = room.answer(pidOf(state, "おくれる"), q5.id, q5.answerIndex);
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
-        await room.adminStats();
-        const during = await room.getState(pidOf(state, "まっている"));
-        const rankingDuring = await room.ranking(pidOf(state, "まっている"));
-        release();
-        const answerResult = await pending;
-        const after = await room.getState(pidOf(state, "まっている"));
-        const rankingAfter = await room.ranking(pidOf(state, "まっている"));
-        return { during, rankingDuring, answerResult, after, rankingAfter };
-      } finally {
-        room.orderFor = original;
-      }
-    });
-    expect(res.during.step).toBe(6);
-    expect(res.during.phase).toBe("answer-wait");
-    expect(res.during.ranking).toBeNull();
-    expect(res.rankingDuring).toEqual({ ok: true, value: null });
-    expect(res.answerResult.ok).toBe(true);
-    expect(res.after.phase).toBe("ranking");
-    expect(res.after.ranking?.summary.total).toBe(2);
-    expect(res.rankingAfter).toEqual({ ok: true, value: res.after.ranking });
-  });
-
-  test("第10問の締切内回答の確定が遅れている間は、完走集計を公開しない", async () => {
-    await setStatus("open");
-    const [a, b] = [new Player(), new Player()];
-    await a.join("おくれる10");
-    await b.join("まっている10");
-    await startQuiz();
-    const q10 = questions[9];
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      const now = Date.now();
-      for (const nickname of ["おくれる10", "まっている10"]) {
-        const pid = pidOf(state, nickname);
-        for (let qIndex = 0; qIndex < 9; qIndex++) {
-          state.storage.sql.exec(
-            "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 30000, 1, ?)",
-            pid,
-            qIndex,
-            questions[qIndex].id,
-            now,
-          );
-        }
-      }
-      state.storage.sql.exec("UPDATE meta SET value = '12' WHERE key = 'quiz_step'");
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(now - 32_500));
-      state.storage.sql.exec("UPDATE participants SET cursor = 12, delivered_at = ?", now - 32_500);
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async (pid) => {
-        if (pid === pidOf(state, "おくれる10")) await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        const pending = room.answer(pidOf(state, "おくれる10"), q10.id, q10.answerIndex);
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 13000 WHERE key = 'step_started_at'");
-        await room.adminStats();
-        const during = await room.getState(pidOf(state, "まっている10"));
-        release();
-        const answerResult = await pending;
-        const after = await room.getState(pidOf(state, "まっている10"));
-        return { during, answerResult, after };
-      } finally {
-        room.orderFor = original;
-      }
-    });
-    expect(res.during.step).toBe(13);
-    expect(res.during.phase).toBe("answer-wait");
-    expect(res.during.ranking).toBeNull();
-    expect(res.during.summary).toBeNull();
-    expect(res.answerResult.ok).toBe(true);
-    expect(res.after.phase).toBe("waiting-reveal");
-    expect(res.after.summary?.answers).toHaveLength(10);
-    expect(res.after.ranking?.summary.total).toBe(2);
   });
 
   test("締切後に届いた回答の処理中でも、公開済みの判定を締切待ちに戻さない", async () => {
@@ -617,26 +417,12 @@ describe("参加", () => {
     const qid = s.question?.qid ?? "";
     const res = await runRoom(async (instance, state) => {
       const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async (pid) => {
-        if (pid === pidOf(state, "おくれた")) await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 33000 WHERE key = 'step_started_at'");
-        const before = await room.getState(pidOf(state, "みている"));
-        const pending = room.answer(pidOf(state, "おくれた"), qid, 0);
-        const during = await room.getState(pidOf(state, "みている"));
-        release();
-        const answerResult = await pending;
-        return { before, during, answerResult };
-      } finally {
-        room.orderFor = original;
-      }
+      state.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) - 33000 WHERE key = 'step_started_at'");
+      const before = await room.getState(pidOf(state, "みている"));
+      const pending = room.answer(pidOf(state, "おくれた"), qid, 0);
+      const during = await room.getState(pidOf(state, "みている"));
+      const answerResult = await pending;
+      return { before, during, answerResult };
     });
     expect(res.before.phase).toBe("feedback");
     expect(res.during.phase).toBe("feedback");
@@ -685,130 +471,28 @@ describe("参加", () => {
     expect(res.status).toBe(409);
   });
 
-  test("結果発表の待ち時間に届いた回答は記録せず、not-current で拒否する", async () => {
-    await setStatus("open");
-    const [before, during] = [new Player(), new Player()];
-    await before.join("まえのひと");
-    await during.join("あとのひと");
-    await startQuiz();
-    const s1 = await before.state();
-    const s2 = await during.state();
-    expect(s1.phase).toBe("question");
-    expect(s2.phase).toBe("question");
-    const qid = s1.question?.qid ?? "";
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async () => {
-        await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        const first = room.answer(pidOf(state, "まえのひと"), qid, 0);
-        const revealing = room.setStatus("revealed");
-        const starting = room.start();
-        const late = room.answer(pidOf(state, "あとのひと"), qid, 1);
-        release();
-        const firstResult = await first;
-        const lateResult = await late;
-        const startResult = await starting;
-        await revealing;
-        return { firstResult, lateResult, startResult };
-      } finally {
-        room.orderFor = original;
-      }
-    });
-    expect(res.firstResult.ok).toBe(true);
-    if (!res.firstResult.ok) throw new Error("answer failed");
-    expect(res.firstResult.value.result).toBeNull();
-    expect(res.lateResult).toEqual({ ok: false, error: "not-current" });
-    expect(res.startResult).toEqual({ ok: false, reason: "closing" });
-  });
-
-
-  test("結果発表の待ち時間に猶予が切れても、受付停止時点では未回答の人を時間切れにしない", async () => {
+  test("本番の途中で結果発表しても、その問題の受付が終わっていなければ未回答の人を時間切れにしない", async () => {
     await setStatus("open");
     const [a, b] = [new Player(), new Player()];
-    await a.join("まえぎり");
-    await b.join("まだこたえない");
+    await a.join("こたえる");
+    await b.join("こたえない2");
     await startQuiz();
-    const s1 = await a.state();
-    const s2 = await b.state();
-    expect(s1.phase).toBe("question");
-    expect(s2.phase).toBe("question");
-    const qid = s1.question?.qid ?? "";
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async () => {
-        await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        // 受付停止時点では猶予に 500ms 残す。発表待ちを 700ms 取ると、完了時点では締切を過ぎる
-        // 経過時間をちょうど 32.5 秒に固定する（引き算だと、準備にかかった時間の分だけ猶予が削れてしまう）
-        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
-        const pending = room.answer(pidOf(state, "まえぎり"), qid, 0);
-        const revealing = room.setStatus("revealed");
-        await new Promise((resolve) => setTimeout(resolve, 700));
-        release();
-        await pending;
-        await revealing;
-        const rows = state.storage.sql
-          .exec<{ timed_out: number }>("SELECT timed_out FROM answers WHERE pid = ? AND q_index = 0", pidOf(state, "まだこたえない"))
-          .toArray();
-        return rows;
-      } finally {
-        room.orderFor = original;
-      }
+    const st = await a.state();
+    expect(st.phase).toBe("question");
+    const qid = st.question?.qid ?? "";
+    // 第 1 問の受付中（配信から 10 秒）に発表する
+    await runRoom(async (_instance, state) => {
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 10_000));
     });
-    expect(res).toHaveLength(0);
+    const res = await adminRequest("/api/admin/status", { status: "revealed" });
+    expect(res.status).toBe(200);
+    const rows = await runRoom(async (_instance, state) => {
+      const pid = pidOf(state, "こたえない2");
+      return state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM answers WHERE pid = ?", pid).toArray()[0]?.n ?? 0;
+    });
+    expect(rows).toBe(0);
   });
 
-  test("結果発表の待ち時間にリセットされても、waiting から revealed に上書きしない", async () => {
-    await setStatus("open");
-    const p = new Player();
-    await p.join("りせっと");
-    await startQuiz();
-    const s = await p.state();
-    expect(s.phase).toBe("question");
-    const qid = s.question?.qid ?? "";
-    const res = await runRoom(async (instance, state) => {
-      const room = instance as unknown as RoomInternals;
-      const original = room.orderFor;
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      room.orderFor = async () => {
-        await gate;
-        return [0, 1, 2, 3];
-      };
-      try {
-        const pending = room.answer(pidOf(state, "りせっと"), qid, 0);
-        const revealing = room.setStatus("revealed");
-        await room.reset();
-        await room.setStatus("open");
-        release();
-        await pending;
-        const revealResult = await revealing;
-        const row = state.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'status'").toArray()[0];
-        return { revealResult, status: row?.value ?? "waiting" };
-      } finally {
-        room.orderFor = original;
-      }
-    });
-    expect(res.revealResult.ok).toBe(false);
-    expect(res.status).toBe("open");
-  });
 
   test("練習中に使用中の名前へ直そうとしても、元の参加者は消えず 409", async () => {
     await setStatus("open");

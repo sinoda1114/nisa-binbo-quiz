@@ -39,12 +39,25 @@ describe("shuffleOrder", () => {
   });
 });
 
-test("pid に区切りの : が入っていたら例外にする", async () => {
-  await expect(shuffleOrder(secret, "a:b", "q1", 4)).rejects.toThrow();
+test("pid に区切りの : が入っていたら例外にする", () => {
+  expect(() => shuffleOrder(secret, "a:b", "q1", 4)).toThrow();
 });
 
-test("鍵が 32 文字未満なら例外にする", async () => {
-  await expect(shuffleOrder("short", "pid-1", "q1", 4)).rejects.toThrow();
+test("鍵が 32 文字未満なら例外にする", () => {
+  expect(() => shuffleOrder("short", "pid-1", "q1", 4)).toThrow();
+});
+
+test("Web Crypto の HMAC-SHA256 から種を取る従来の計算と同じ並びになる（回帰）", async () => {
+  const enc = new TextEncoder();
+  for (const [pid, qid] of [
+    ["pid-1", "q1"],
+    ["550e8400-e29b-41d4-a716-446655440000", "q10"],
+    ["another-participant", "practice"],
+  ]) {
+    const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = new DataView(await crypto.subtle.sign("HMAC", key, enc.encode(`${pid}:${qid}`)));
+    expect(shuffleOrder(secret, pid, qid, 4)).toEqual(orderFromSeed(mac.getUint32(0), 4));
+  }
 });
 
 describe("orderFromSeed", () => {
