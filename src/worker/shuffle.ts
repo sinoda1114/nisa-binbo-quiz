@@ -32,7 +32,8 @@ export function shuffleOrder(secret: string, pid: string, qid: string, length: n
   if (secret.length < MIN_SECRET_LENGTH) throw new Error(`SHUFFLE_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
   const enc = new TextEncoder();
   // 回答の受付から記録までを await なしで終わらせるため、同期実装の HMAC を使う（出力は Web Crypto と同じ）
-  const mac = new DataView(hmacSha256(enc.encode(secret), enc.encode(`${pid}:${qid}`)).buffer);
+  const bytes = hmacSha256(enc.encode(secret), enc.encode(`${pid}:${qid}`));
+  const mac = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return orderFromSeed(mac.getUint32(0), length);
 }
 

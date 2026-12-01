@@ -3,6 +3,8 @@
  * 回答の受付から記録までを await なしの 1 回の同期処理で終わらせるために使う
  *（crypto.subtle は非同期なので、待っている間に Durable Object が止まると受付済みの回答が消える）。
  * 出力は Web Crypto の HMAC-SHA256 と同じ（tests/unit/hmac-sha256.test.ts で突合する）。
+ * 選択肢の並びの種専用。認証・署名・秘密の比較には使わず、そちらは crypto.subtle を使うこと
+ *（自前実装は検証済みライブラリほど監査されていないため）。
  */
 
 const K = new Uint32Array([

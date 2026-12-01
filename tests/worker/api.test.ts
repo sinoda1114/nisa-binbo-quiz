@@ -248,13 +248,18 @@ describe("参加", () => {
     const qid = st.question?.qid ?? "";
     const q = questions.find((x) => x.id === qid);
     if (!q) throw new Error("unknown question");
-    // 受付時点で通信猶予に 500ms 残る時刻へ合わせる（回答は同期的に処理されるので、受付時刻だけが効く）
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
-    });
+    // 表示上の正解番号は、時刻を動かす前に取る（通信猶予をリクエストの実行時間に依存させない）
     const before = await p.state();
     const right = before.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
-    const res = await p.answerJson(qid, right);
+    // 受付時点で通信猶予に 500ms 残る時刻へ合わせて、同じコールバックの中でそのまま回答する。
+    // 時刻の設定と受付が 1 回の同期的な処理なので、CI の負荷で受付時刻がずれない
+    const res = await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
+      const result = await room.answer(pidOf(state, "ぎりぎり2"), qid, right);
+      if (!result.ok) throw new Error("answer rejected");
+      return result.value;
+    });
     // 判定は締切まで隠れるので、応答の result は null。採点はストレージと公開後の判定で確かめる
     expect(res.result).toBeNull();
     // 判定の公開時刻を過ぎると、未回答者だけが時間切れとして確定する。受付済みの回答は INSERT OR IGNORE で残る
@@ -360,13 +365,16 @@ describe("参加", () => {
     const qid = st.question?.qid ?? "";
     const q = questions.find((x) => x.id === qid);
     if (!q) throw new Error("unknown question");
-    // 通信猶予に 500ms 残す時点で答える
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
-    });
+    // 表示上の正解番号は、時刻を動かす前に取る（通信猶予をリクエストの実行時間に依存させない）
     const before = await a.state();
     const right = before.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
-    await a.answerJson(qid, right);
+    // 通信猶予に 500ms 残す時点で答える。時刻の設定と受付は 1 回の同期的な処理なので、CI の負荷で受付時刻がずれない
+    await runRoom(async (instance, state) => {
+      const room = instance as unknown as RoomInternals;
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
+      const result = await room.answer(pidOf(state, "ぎりぎり3"), qid, right);
+      if (!result.ok) throw new Error("answer rejected");
+    });
     // 判定の公開へ進める。終わり際の回答も正しく判定へ反映される
     await moveSyncToFeedback();
     const [fa, fb] = [await a.state(), await b.state()];
@@ -374,8 +382,12 @@ describe("参加", () => {
     expect(fa.lastResult?.correct).toBe(true);
     expect(fa.lastResult?.timedOut).toBe(false);
     expect(fb.lastResult?.timedOut).toBe(true);
-    // 次の段へ進んでも採点は変わらない
+    // 段を終わらせ、状態の取得で次の段へ実際に進んだことを確かめる（SQL の参照だけでは進行が実行されない）
     await finishSyncStep();
+    const advanced = await a.state();
+    expect(advanced.phase).toBe("question");
+    expect(advanced.question?.qid).not.toBe(qid);
+    // 段の切り替えをまたいでも採点は変わらない
     const row = await runRoom(async (_instance, state) => {
       const pid = pidOf(state, "ぎりぎり3");
       return state.storage.sql

@@ -73,7 +73,8 @@ export class EventRoom extends DurableObject<Env> {
   private readonly store: RoomStore;
   /** 参加者・問題ごとの選択肢の並び。Durable Object が起き直しても、同じ種から同じ並びを計算できる */
   private readonly orderCache = new Map<string, number[]>();
-  /** 発表前に受け付け、並びの計算や描画を待っている回答。結果発表はこれらが終わるまで公開を待つ */
+  /** 受付済みで記録の終わっていない回答。回答の処理は同期的なので外からはほぼ見えず、
+      同じ tick の中で割り込んだ呼び出し（テストなど）に対する保険。結果発表はこれらが終わるまで公開を待つ */
   private readonly pendingAnswers = new Map<number, Set<PendingAnswer>>();
   /** 結果発表への切り替えを始めたか。true の間に届いた回答は、発表後の回答として記録しない */
   private revealClosing = false;
@@ -195,7 +196,7 @@ export class EventRoom extends DurableObject<Env> {
     // 受付から記録までは await を置かず 1 回の同期処理で終わらせる。並びの種（HMAC）も同期実装なので、
     // 処理の途中で Durable Object が止められて受付済みの回答だけ消える経路はない。
     // 途中で止まった場合は書き込み自体が無いので、再送が新しい回答として正しく処理される
-    // 締切と回答時間は、回答を受け付けた時刻で決める（並びの計算を待つ時間を含めない）
+    // 締切と回答時間は、回答を受け付けた時刻で決める（受付後の処理時間を含めない）
     const receivedAt = Date.now();
     const qIndex = qIndexOfId(qid);
     if (qIndex === null) return { ok: false, error: "not-current" };
@@ -234,11 +235,11 @@ export class EventRoom extends DurableObject<Env> {
       if (!row) return { ok: false, error: "no-participant" };
       // 同じ問題への再送は記録を変えず、その問題の判定と、今の進行状態を別々に返す（仕様書 §4）
       const stored = this.store.answer(pid, qIndex);
-      // 並びの計算を待つ間に結果発表へ切り替わっても、受付時点では発表前だった回答は残す。
-      // 結果発表は pendingAnswers が空になるまで待つので、公開済みの最終順位があとから変わらない
+      // 受付時点では発表前だった回答は残す。処理は同期的なので結果発表へ途中で切り替わることはないが、
+      // 結果発表は pendingAnswers が空になるまで待ち、公開済みの最終順位があとから変わらないようにする
       if (statusAtReceive !== "revealed") {
         if (!stored && !wasCurrent) return { ok: false, error: "not-current" };
-        // 並びの計算を待つ間に時間切れの確定が割り込んでも、受付時刻が猶予内なら届いた回答で上書きする
+        // 時間切れの確定で仮の行が先に入っていても、受付時刻が猶予内なら届いた回答で上書きする
         if (wasCurrent && deliveredAt !== null && (!stored || stored.timedOut)) {
           const q = questionAt(qIndex);
           const judged = judgeAnswer({
@@ -541,7 +542,7 @@ export class EventRoom extends DurableObject<Env> {
     return rankingView(kind, this.rankInputs(), row.pid);
   }
 
-  /** 読み込みはすべて同期で先に済ませ、最後に並びの計算（非同期）だけを待つ。待つ間に書き込みはしない */
+  /** 読み込みも並びの計算もすべて同期。await を置かないので、描画の途中で他の処理は割り込めない */
   private render(
     row: ParticipantRow,
     status: EventStatus,
