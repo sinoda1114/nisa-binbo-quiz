@@ -160,6 +160,8 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | 負荷 | 20 人分の疑似参加で、回答 API の応答時間を測る |
 | 実機 | 本番前に、iPhone と Android の標準ブラウザで通しで回答する |
 
+ブラウザーテストは `npm ci` と `npx playwright install chromium` のあと、`npm run test:e2e` で実行する。テスト用のローカル Worker、固定のテスト値、永続化しない Durable Object を使い、通常の開発データや本番には接続しない。10 問の通しは実時間で約 8 分かかる。参加者 2 人を画面で操作し、順位の確認に 4 人の API セッションを加える。通信断の復帰と Cookie を失った場合の再入場も検証する。
+
 ## 7. 配置・運用
 
 - Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。初回だけ、Worker にシークレットがないため、本番用の値だけを入れたファイルをプロジェクトの外（例: `~/.config/nisa-binbo-quiz/prod.vars`、権限は 600）に作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file ~/.config/nisa-binbo-quiz/prod.vars` でシークレットごと登録する。登録が済んだらこの平文ファイルは消し、2 回目以降は通常のデプロイ経路に戻す。Preview では本番のシークレットを引き継がないため、本番とは別の値を `npx wrangler preview base-config secret put COOKIE_SECRET`（`SHUFFLE_SECRET`・`ADMIN_TOKEN`・`JOIN_CODE` も同様）で Previews Base に登録する。
