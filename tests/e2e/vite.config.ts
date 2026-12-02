@@ -7,8 +7,8 @@ import { TEST_BINDINGS } from "./test-config.js";
 
 // Wrangler がテスト専用ディレクトリのローカル環境ファイルを読み込まないようにする。
 const testDir = fileURLToPath(new URL(".", import.meta.url));
+const appDir = fileURLToPath(new URL("./app/", import.meta.url));
 const clientSrcDir = fileURLToPath(new URL("../../src", import.meta.url));
-const nodeModulesDir = fileURLToPath(new URL("../../node_modules", import.meta.url));
 if (readdirSync(testDir).some((name) => name === ".dev.vars" || name.startsWith(".dev.vars.") || name === ".env" || name.startsWith(".env."))) {
   throw new Error("tests/e2e に環境ファイルを置かないでください");
 }
@@ -23,12 +23,11 @@ export default defineConfig(({ command }) => {
     throw new Error("tests/e2e/vite.config.ts は開発サーバー専用です。build や deploy に使わないでください");
   }
   return {
-    root: testDir,
-    envDir: testDir,
+    root: appDir,
     plugins: [
       solid(),
       cloudflare({
-        configPath: "./wrangler.jsonc",
+        configPath: "../wrangler.jsonc",
         config: { vars: TEST_BINDINGS },
         persistState: false,
         remoteBindings: false,
@@ -38,7 +37,7 @@ export default defineConfig(({ command }) => {
     ],
     server: {
       fs: {
-        allow: [testDir, clientSrcDir, nodeModulesDir],
+        allow: [appDir, clientSrcDir],
         deny: [
           ".env",
           ".env.*",
