@@ -10,6 +10,7 @@ const testDir = fileURLToPath(new URL(".", import.meta.url));
 const appDir = fileURLToPath(new URL("./app/", import.meta.url));
 const clientSrcDir = fileURLToPath(new URL("../../src/client", import.meta.url));
 const sharedSrcDir = fileURLToPath(new URL("../../src/shared", import.meta.url));
+const cacheDir = fileURLToPath(new URL("../../node_modules/.vite-e2e", import.meta.url));
 for (const dir of [testDir, appDir]) {
   if (readdirSync(dir).some((name) => {
     const lower = name.toLowerCase();
@@ -30,6 +31,7 @@ export default defineConfig(({ command }) => {
   }
   return {
     root: appDir,
+    cacheDir,
     plugins: [
       solid(),
       cloudflare({
