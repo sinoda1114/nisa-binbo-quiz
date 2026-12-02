@@ -240,6 +240,15 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       await expect(b.getByRole("list", { name: "全問の結果" }).locator("li").first()).toContainText("時間切れ");
       await confirmButton(admin, "結果を発表");
       await Promise.all([a, b].map((page) => expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 10_000 })));
+      await Promise.all([a, b].map(async (page) => {
+        await expect(page.locator(".ranking-list li")).toHaveCount(5);
+      }));
+      const finalTop = await a.locator(".ranking-list li").allTextContents();
+      expect(await b.locator(".ranking-list li").allTextContents()).toEqual(finalTop);
+      await expect(a.locator(".score-card")).toContainText("10点");
+      await expect(a.locator(".my-rank")).toContainText("6 位 / 6 人");
+      await expect(b.locator(".score-card")).toContainText("90点");
+      await expect(b.locator(".ranking-list .me")).toContainText(names[1]);
       const returning = await (await createContext(true)).newPage();
       await returning.goto(QR_URL);
       await returning.getByRole("button", { name: "途中から戻る" }).click();
