@@ -245,6 +245,13 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       }));
       const finalTop = await a.locator(".ranking-list li").allTextContents();
       expect(await b.locator(".ranking-list li").allTextContents()).toEqual(finalTop);
+      expect(finalTop.slice(0, 4).every((row) => row.includes("100点"))).toBe(true);
+      expect(finalTop[4]).toContain("5位");
+      expect(finalTop[4]).toContain(names[1]);
+      expect(finalTop[4]).toContain("90点");
+      const finalStateResponse = await aContext.request.get(`${BASE_URL}/api/state`);
+      expect(finalStateResponse.ok()).toBeTruthy();
+      expect(((await finalStateResponse.json()) as StateView).ranking?.final).toBe(true);
       await expect(a.locator(".score-card")).toContainText("10点");
       await expect(a.locator(".my-rank")).toContainText("6 位 / 6 人");
       await expect(b.locator(".score-card")).toContainText("90点");
