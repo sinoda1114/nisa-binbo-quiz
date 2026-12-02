@@ -7,6 +7,8 @@ describe("isAdminTokenFormat", () => {
     expect(isAdminTokenFormat("!x~".repeat(11))).toBe(true);
 
     expect(isAdminTokenFormat("")).toBe(false);
+    expect(isAdminTokenFormat(undefined)).toBe(false);
+    expect(isAdminTokenFormat(null)).toBe(false);
     expect(isAdminTokenFormat("0123456789abcdef 0123456789abcdef")).toBe(false);
     expect(isAdminTokenFormat("0123456789abcdef0123456789abcdef ")).toBe(false);
     expect(isAdminTokenFormat("0123456789abcdef\t0123456789abcdef")).toBe(false);

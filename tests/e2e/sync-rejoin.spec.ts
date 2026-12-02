@@ -124,12 +124,35 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       }));
       await confirmButton(admin, "同期クイズを開始");
       await expect(admin.locator(".admin-status")).toContainText("受付終了");
+
+      const lateContext = await createContext(true);
+      const late = await lateContext.newPage();
+      await late.goto(QR_URL);
+      await expect(late.getByText("受付は終了しました")).toBeVisible();
+      await expect(late.getByLabel("ニックネーム（12文字まで）")).toBeDisabled();
+      await expect(late.getByRole("button", { name: "参加する" })).toBeDisabled();
+      const lateJoin = await lateContext.request.post(`${BASE_URL}/api/join`, {
+        headers: { Origin: BASE_URL },
+        data: { nickname: "おそい", code: JOIN_CODE },
+      });
+      expect(lateJoin.status()).toBe(409);
+      expect(await lateJoin.json()).toEqual({ error: "not-open" });
     });
 
     for (let number = 1; number <= 10; number++) {
       await test.step(`第 ${number} 問を回答して次の画面へ進む`, async () => {
         await Promise.all([waitForQuestion(a, number), waitForQuestion(b, number)]);
         await expect(a.locator(".question-text")).toHaveText(await b.locator(".question-text").innerText());
+
+        let correctResend: { qid: string; choiceIndex: number } | null = null;
+        if (number === 2) {
+          const stateResponse = await aContext.request.get(`${BASE_URL}/api/state`);
+          expect(stateResponse.ok()).toBeTruthy();
+          const state = await stateResponse.json() as StateView;
+          const choiceIndex = state.question!.choices.indexOf(answerText(number, true));
+          expect(choiceIndex).toBeGreaterThanOrEqual(0);
+          correctResend = { qid: state.question!.qid, choiceIndex };
+        }
 
         if (number === 2) {
           const choices = await b.locator(".btn-choice span:nth-child(2)").allTextContents();
@@ -140,6 +163,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
           expect(Number(await b.locator(".count-number").innerText())).toBeLessThanOrEqual(beforeReload);
 
           await bContext.clearCookies();
+          await b.goto("about:blank");
           await b.goto(QR_URL);
           await b.getByRole("button", { name: "途中から戻る" }).click();
           await b.getByLabel("ニックネーム（12文字まで）").fill(names[1]);
@@ -156,6 +180,14 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
         await Promise.all(extraContexts.map((context) => answerThroughApi(context, number)));
         await answerOnScreen(a, number, number === 1);
+        if (correctResend) {
+          const duplicate = await aContext.request.post(`${BASE_URL}/api/answer`, {
+            headers: { Origin: BASE_URL },
+            data: correctResend,
+          });
+          expect(duplicate.ok()).toBeTruthy();
+          expect((await duplicate.json()).result).toBeNull();
+        }
         if (number === 1) {
           await expect(a.locator(".stamp")).toHaveCount(0);
           await expect(b.locator(".count-number")).toHaveText("0", { timeout: 35_000 });
