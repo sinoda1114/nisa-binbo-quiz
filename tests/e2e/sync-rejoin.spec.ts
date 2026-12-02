@@ -133,9 +133,14 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       }));
       const aFirstQuestionSeen = waitForQuestion(a, 1).then(() => Date.now());
       const bFirstQuestionSeen = waitForQuestion(b, 1).then(() => Date.now());
-      await confirmButton(admin, "同期クイズを開始");
-      await expect(admin.locator(".admin-status")).toContainText("受付終了");
-      const [aSeenAt, bSeenAt] = await Promise.all([aFirstQuestionSeen, bFirstQuestionSeen]);
+      const [, aSeenAt, bSeenAt] = await Promise.all([
+        (async () => {
+          await confirmButton(admin, "同期クイズを開始");
+          await expect(admin.locator(".admin-status")).toContainText("受付終了");
+        })(),
+        aFirstQuestionSeen,
+        bFirstQuestionSeen,
+      ]);
       expect(Math.abs(aSeenAt - bSeenAt)).toBeLessThanOrEqual(2_500);
 
       const lateContext = await createContext(true);
