@@ -987,7 +987,7 @@ describe("管理", () => {
     await p.next(fb.step);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.byStep["waiting-start"]).toBe(1);
-    expect(stats.byStep.q1 ?? 0).toBe(0);
+    expect(stats.byStep.q1).toBe(0);
   });
 
   test("同期開始は予告の時間を置いて始まり、予告中は問題の配信も回答の受付もない", async () => {

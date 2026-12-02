@@ -20,8 +20,8 @@ describe("結果発表後の管理集計", () => {
     await setStatus("revealed");
     const justRevealed = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(justRevealed.byStep.result).toBe(1);
-    expect(justRevealed.byStep["waiting-start"] ?? 0).toBe(0);
-    expect(justRevealed.byStep.q1 ?? 0).toBe(0);
+    expect(justRevealed.byStep["waiting-start"]).toBe(0);
+    expect(justRevealed.byStep.q1).toBe(0);
     await runRoom(async (_instance, state) => {
       state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 1_000));
     });
