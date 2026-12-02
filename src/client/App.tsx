@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
 import { explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
@@ -327,7 +327,7 @@ function AnswerWaitScreen(props: { state: StateView }) {
         <p class="lead">全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。</p>
       </div>
       <Show when={typeof props.state.nextChangeMs === "number"}>
-        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} />
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
       </Show>
     </section>
   );
@@ -440,13 +440,20 @@ function QuestionScreen(props: {
   );
 }
 
-
-/** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す */
-function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined }) {
+/** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
+ *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
+ *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown }) {
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
   let deadlineAt = 0;
+  let lastKey: unknown;
   createEffect(() => {
+    const key = props.resetKey;
     const ms = props.nextChangeMs;
+    if (key !== lastKey) {
+      lastKey = key;
+      deadlineAt = 0;
+    }
     if (typeof ms !== "number" || !Number.isFinite(ms)) {
       setLeftMs(null);
       return;
@@ -475,6 +482,8 @@ function FeedbackScreen(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const result = () => props.state.lastResult;
+  // 解説の文字列が変わらない限り行配列を使い回す。状態取得のたびに段落を作り直すと、参加者が選択した範囲が失われる
+  const lines = createMemo(() => explanationLines(result()?.explanation ?? ""));
   let stampRef!: HTMLDivElement;
   onMount(() => stampRef?.focus());
 
@@ -507,7 +516,7 @@ function FeedbackScreen(props: {
         <p class="answer-text">{result()?.correctText}</p>
       </div>
       <div class="explanation">
-        <For each={explanationLines(result()?.explanation ?? "")}>
+        <For each={lines()}>
           {(line) => (
             <p class="explanation-line">
               <For each={line}>{(segment) => (segment.bold ? <strong>{segment.text}</strong> : segment.text)}</For>
@@ -521,7 +530,7 @@ function FeedbackScreen(props: {
       </Show>
       <Show
         when={result()?.isPractice || props.state.nextChangeMs === undefined}
-        fallback={<AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} />}
+        fallback={<AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />}
       >
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
@@ -591,7 +600,7 @@ function RankingScreen(props: {
       </Show>
       <Show
         when={props.state.nextChangeMs === undefined}
-        fallback={<AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} />}
+        fallback={<AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />}
       >
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : "次の画面へ進む"}

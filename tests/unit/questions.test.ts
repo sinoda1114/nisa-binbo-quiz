@@ -38,6 +38,17 @@ describe("問題データ", () => {
   test("解説は記号ではなく答えの文面で示す（「A です」などを含まない）", () => {
     for (const q of all) expect(q.explanation).not.toMatch(/(^|[^A-Za-z])[A-D]\s*(です|が正解)/);
   });
+
+  test("解説の太字の印（**）は閉じられていて、画面には記号が残らない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    for (const q of all) {
+      for (const line of explanationLines(q.explanation)) {
+        for (const segment of line) {
+          expect(segment.text).not.toContain("**");
+        }
+      }
+    }
+  });
 });
 
 describe("validateQuestions", () => {
