@@ -20,7 +20,7 @@
     "@happy-dom/global-registrator": "21.0.4",
     "@playwright/test": "1.65.2",
     "happy-dom": "21.0.4",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "vite": "8.4.0",
     "vite-plugin-solid": "2.11.17",
     "vitest": "4.1.12",
