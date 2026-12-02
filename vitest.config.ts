@@ -1,5 +1,6 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import solid from "vite-plugin-solid";
 
 /** 結合テスト専用の秘密の値（本物の値は .dev.vars と Cloudflare のシークレットに置き、ここには書かない） */
 const TEST_SECRETS = {
@@ -13,7 +14,7 @@ export default defineConfig({
   test: {
     projects: [
       // 純粋ロジックの単体テスト（Node で動かす）
-      { test: { name: "unit", include: ["tests/unit/**/*.test.ts", "tests/client/**/*.test.ts"], environment: "node" } },
+      { plugins: [solid()], test: { name: "unit", include: ["tests/unit/**/*.test.ts", "tests/client/**/*.test.ts"], environment: "node" } },
       // Worker と Durable Object の結合テスト（Workers のランタイムで動かす）
       {
         plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" }, miniflare: { bindings: TEST_SECRETS } })],

@@ -93,6 +93,15 @@ export class Player {
   }
 }
 
+/** Durable Object の中で、回答と割り込みの順序を決定的に再現する */
+export async function runRoom<T>(f: (instance: unknown, state: DurableObjectState) => Promise<T>): Promise<T> {
+  const { env } = await import("cloudflare:workers");
+  const { runInDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
+  return runInDurableObject(stub, f);
+}
+
 export async function adminRequest(path: string, body?: unknown, token = ADMIN_TOKEN): Promise<Response> {
   const headers = new Headers({ Authorization: `Bearer ${token}`, Origin: ORIGIN });
   if (body !== undefined) headers.set("Content-Type", "application/json");

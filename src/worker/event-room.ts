@@ -323,15 +323,25 @@ export class EventRoom extends DurableObject<Env> {
     this.settleExpiredPractice(now);
     const participants = this.store.allParticipants();
     const sync = this.store.syncProgress();
-    const byStep: Record<string, number> = { ...Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0])), "waiting-start": 0 };
+    const status = this.store.status();
+    const byStep: Record<string, number> = {
+      ...Object.fromEntries(STEPS.map((s) => [stepLabel(s), 0])),
+      "waiting-start": 0,
+      result: 0,
+    };
     for (const p of participants) {
       // 練習を終えて開始待ちにいる人は cursor が第1問を指すが、同期開始前なので出題済みではない。
       // 開始の予告中（startedAt が未来）も、参加者の画面と同じく開始待ちとして数える
-      const label = (!sync || now < sync.startedAt) && p.cursor >= FIRST_MAIN_STEP ? "waiting-start" : stepLabel(stepAt(p.cursor));
+      const label =
+        status === "revealed"
+          ? "result"
+          : (!sync || now < sync.startedAt) && p.cursor >= FIRST_MAIN_STEP
+            ? "waiting-start"
+            : stepLabel(stepAt(p.cursor));
       byStep[label] = (byStep[label] ?? 0) + 1;
     }
     return {
-      eventStatus: this.store.status(),
+      eventStatus: status,
       participants: participants.length,
       finished: participants.filter((p) => p.finishedAt !== null).length,
       byStep,

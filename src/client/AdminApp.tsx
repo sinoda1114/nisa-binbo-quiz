@@ -1,11 +1,6 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { adminStepLabel, adminTokenErrorMessage } from "./admin-ui-logic";
 import type { AdminStats, EventStatus } from "../shared/types";
-
-const STEP_LABELS: Record<string, string> = {
-  practice: "練習",
-  "waiting-start": "開始待ち",
-  done: "完走",
-};
 
 const START_REJECT_MESSAGES: Record<string, string> = {
   closing: "結果の発表を処理しています。終わってからもう一度押してください",
@@ -21,13 +16,6 @@ const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   closed: "受付終了",
   revealed: "結果発表済み",
 };
-
-function stepLabel(step: string): string {
-  if (STEP_LABELS[step]) return STEP_LABELS[step];
-  if (/^q\d+$/.test(step)) return `第 ${step.slice(1)} 問`;
-  if (/^r\d+$/.test(step)) return `${step.slice(1)} 問目の順位`;
-  return step;
-}
 
 async function adminRequest<T>(path: string, token: string, body?: unknown): Promise<T> {
   const controller = new AbortController();
@@ -127,9 +115,10 @@ export function AdminApp() {
 
   function signIn(event: SubmitEvent) {
     event.preventDefault();
-    // 制御文字や全角文字の混ざったトークンは Authorization ヘッダに載せられず、fetch 自体が失敗する。先に確かめる
-    if (!/^[\x21-\x7E]+$/.test(token())) {
-      showError("stats", "管理トークンに使えない文字が入っています。貼り付けを確かめてください");
+    // 管理トークンは空白を含まない表示 ASCII に限定する。サーバー側の設定要件と同じ基準で先に確かめる
+    const tokenError = adminTokenErrorMessage(token());
+    if (tokenError) {
+      showError("stats", tokenError);
       return;
     }
     session += 1;
@@ -228,7 +217,7 @@ export function AdminApp() {
                   <h2 class="subhead">現在の位置</h2>
                   <Show when={entries().length > 0} fallback={<p class="fineprint">参加者はいません</p>}>
                     <ul class="admin-list">
-                      <For each={entries()}>{([step, count]) => <li><span>{stepLabel(step)}</span><strong>{count} 人</strong></li>}</For>
+                      <For each={entries()}>{([step, count]) => <li><span>{adminStepLabel(step)}</span><strong>{count} 人</strong></li>}</For>
                     </ul>
                   </Show>
                 </section>
