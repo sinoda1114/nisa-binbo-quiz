@@ -131,8 +131,12 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
         });
         expect(response.ok()).toBeTruthy();
       }));
+      const aFirstQuestionSeen = waitForQuestion(a, 1).then(() => Date.now());
+      const bFirstQuestionSeen = waitForQuestion(b, 1).then(() => Date.now());
       await confirmButton(admin, "同期クイズを開始");
       await expect(admin.locator(".admin-status")).toContainText("受付終了");
+      const [aSeenAt, bSeenAt] = await Promise.all([aFirstQuestionSeen, bFirstQuestionSeen]);
+      expect(Math.abs(aSeenAt - bSeenAt)).toBeLessThanOrEqual(2_500);
 
       const lateContext = await createContext(true);
       const late = await lateContext.newPage();
@@ -150,11 +154,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
     for (let number = 1; number <= 10; number++) {
       await test.step(`第 ${number} 問を回答して次の画面へ進む`, async () => {
-        const [aSeenAt, bSeenAt] = await Promise.all([
-          waitForQuestion(a, number).then(() => Date.now()),
-          waitForQuestion(b, number).then(() => Date.now()),
-        ]);
-        if (number === 1) expect(Math.abs(aSeenAt - bSeenAt)).toBeLessThanOrEqual(2_500);
+        await Promise.all([waitForQuestion(a, number), waitForQuestion(b, number)]);
         await expect(a.locator(".question-text")).toHaveText(await b.locator(".question-text").innerText());
 
         let correctResend: { qid: string; choiceIndex: number } | null = null;
@@ -237,6 +237,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
         await expect(page.getByRole("list", { name: "全問の結果" }).locator("li")).toHaveCount(10);
         await expect(page.getByRole("heading", { name: "暫定順位" })).toBeVisible();
       }
+      await expect(b.getByRole("list", { name: "全問の結果" }).locator("li").first()).toContainText("時間切れ");
       await confirmButton(admin, "結果を発表");
       await Promise.all([a, b].map((page) => expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 10_000 })));
       const returning = await (await createContext(true)).newPage();
