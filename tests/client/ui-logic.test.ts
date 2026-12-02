@@ -196,6 +196,17 @@ describe("explanationLines", () => {
     expect(lines[1]).toEqual([{ text: "補足です。", bold: false }]);
   });
 
+  it("中身のない **** は記号ごと平文にし、後ろの太字は残る", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("a****b**c**です。");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual([
+      { text: "a****b", bold: false },
+      { text: "c", bold: true },
+      { text: "です。", bold: false },
+    ]);
+  });
+
   it("空行を作らない", async () => {
     const { explanationLines } = await import("../../src/client/ui-logic");
     expect(explanationLines("")).toEqual([]);

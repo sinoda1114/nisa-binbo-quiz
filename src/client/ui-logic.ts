@@ -99,9 +99,16 @@ export function explanationLines(explanation: string): ExplanationSegment[][] {
       break;
     }
     const close = rest.indexOf("**", open + 2);
-    if (close === -1 || close === open + 2) {
+    if (close === -1) {
       segments.push({ text: rest, bold: false });
       break;
+    }
+    if (close === open + 2) {
+      // 中身のない **** は記号ごと平文にして解析を続ける。止めると後ろの正しい ** まで残る
+      if (open > 0) segments.push({ text: rest.slice(0, open), bold: false });
+      segments.push({ text: "****", bold: false });
+      rest = rest.slice(close + 2);
+      continue;
     }
     if (open > 0) segments.push({ text: rest.slice(0, open), bold: false });
     segments.push({ text: rest.slice(open + 2, close), bold: true });
