@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { rankAtCheckpoint, rankFinal, rankProvisional, summarize, type RankInput } from "../../src/worker/ranking";
+import { rankAtCheckpoint, rankFinal, summarize, type RankInput } from "../../src/worker/ranking";
 import type { Answer } from "../../src/shared/types";
 
 const ok = (ms: number): Answer => ({ qid: "x", choiceIndex: 0, correct: true, elapsedMs: ms, timedOut: false });
@@ -28,13 +28,6 @@ describe("rankAtCheckpoint", () => {
   });
 });
 
-describe("rankProvisional", () => {
-  test("完走した人だけが対象", () => {
-    const full = Array.from({ length: 10 }, () => ok(1000));
-    const list = [p("a", full), p("b", full.slice(0, 9))];
-    expect(rankProvisional(list, 10).map((e) => e.pid)).toEqual(["a"]);
-  });
-});
 
 describe("rankFinal", () => {
   test("未完走の人も含め、未回答は 0 点・30 秒として数える", () => {

@@ -240,7 +240,9 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
         await expect(page.getByRole("heading", { name: "お疲れさまでした" })).toBeVisible({ timeout: 20_000 });
         await expect(page.locator(".score-card")).toContainText(`${score}点`);
         await expect(page.getByRole("list", { name: "全問の結果" }).locator("li")).toHaveCount(10);
-        await expect(page.getByRole("heading", { name: "暫定順位" })).toBeVisible();
+        // 順位は結果発表まで出さない。待ち画面に暫定順位が残っていると、発表との切り替わりが分からない
+        await expect(page.getByRole("heading", { name: "暫定順位" })).toHaveCount(0);
+        await expect(page.locator(".ranking-list li")).toHaveCount(0);
       }
       const bResults = b.getByRole("list", { name: "全問の結果" }).locator("li");
       await expect(bResults.first()).toContainText("時間切れ");

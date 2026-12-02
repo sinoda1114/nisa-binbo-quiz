@@ -545,9 +545,9 @@ export class EventRoom extends DurableObject<Env> {
     const sync = this.store.syncProgress();
     const step = stepAt(sync?.step ?? row.cursor);
     let kind: RankingKind | null = null;
+    // 完走から発表までの順位は返さない。返すと開発者ツールで覗けるうえ、表示の切り替わりが曖昧になる
     if (status === "revealed") kind = { kind: "final" };
     else if (sync && step.kind === "ranking") kind = { kind: "checkpoint", checkpoint: step.checkpoint };
-    else if (sync && step.kind === "done") kind = { kind: "provisional" };
     if (!kind) return null;
     return rankingView(kind, this.rankInputs(), row.pid);
   }

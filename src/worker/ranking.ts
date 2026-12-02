@@ -36,10 +36,6 @@ export function rankAtCheckpoint(participants: readonly RankInput[], k: number):
   return assignRanks(participants.filter((p) => p.answers.length >= k).map((p) => scoreFirst(p, k)));
 }
 
-/** 完走後の暫定順位: 完走した人どうしで並べる。 */
-export function rankProvisional(participants: readonly RankInput[], totalQuestions: number): RankedEntry[] {
-  return rankAtCheckpoint(participants, totalQuestions);
-}
 
 /** 結果発表後の最終順位: 全員が対象。未回答は 0 点・30 秒として数える。 */
 export function rankFinal(participants: readonly RankInput[], totalQuestions: number): RankedEntry[] {

@@ -129,3 +129,87 @@ describe("server clock compensation", () => {
     expect(remainingAtArrival(10_000, 1_000, 10_500, 1_000)).toBe(0);
   });
 });
+
+describe("explanationLines", () => {
+  it("句点ごとに行へ分ける", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("一つ目の文です。二つ目の文です。");
+    expect(lines).toHaveLength(2);
+    expect(lines[0].map((s) => s.text).join("")).toBe("一つ目の文です。");
+    expect(lines[1].map((s) => s.text).join("")).toBe("二つ目の文です。");
+  });
+
+  it("** で囲まれた部分を太字として返す", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("合計は**年 360 万円**です。");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual([
+      { text: "合計は", bold: false },
+      { text: "年 360 万円", bold: true },
+      { text: "です。", bold: false },
+    ]);
+  });
+
+  it("1 行の中に太字が複数あっても分ける", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("**120 万円**と**240 万円**です。");
+    expect(lines[0]).toEqual([
+      { text: "120 万円", bold: true },
+      { text: "と", bold: false },
+      { text: "240 万円", bold: true },
+      { text: "です。", bold: false },
+    ]);
+  });
+
+  it("閉じられていない ** は記号ごと平文として残す", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("これは**壊れた印です。");
+    expect(lines[0]).toEqual([{ text: "これは**壊れた印です。", bold: false }]);
+  });
+
+  it("句点がなければ 1 行になる", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("句点のない文");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].map((s) => s.text).join("")).toBe("句点のない文");
+  });
+
+  it("括弧の中の句点では行を分けない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("本文です（補足です。さらに補足）。次の文です。");
+    expect(lines).toHaveLength(2);
+    expect(lines[0].map((s) => s.text).join("")).toBe("本文です（補足です。さらに補足）。");
+    expect(lines[1].map((s) => s.text).join("")).toBe("次の文です。");
+  });
+
+  it("かぎ括弧の中の句点でも行を分けない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("「言った。と伝えられる」という書き方です。");
+    expect(lines).toHaveLength(1);
+  });
+
+  it("太字が文をまたいでも記号は残らず行に分かれる", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("**重要です。**補足です。");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toEqual([{ text: "重要です。", bold: true }]);
+    expect(lines[1]).toEqual([{ text: "補足です。", bold: false }]);
+  });
+
+  it("中身のない **** は記号ごと平文にし、後ろの太字は残る", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("a****b**c**です。");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual([
+      { text: "a****b", bold: false },
+      { text: "c", bold: true },
+      { text: "です。", bold: false },
+    ]);
+  });
+
+  it("空行を作らない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    expect(explanationLines("")).toEqual([]);
+    expect(explanationLines("。")).toHaveLength(1);
+  });
+});

@@ -1,7 +1,7 @@
-import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
-import { joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
+import { explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -324,8 +324,11 @@ function AnswerWaitScreen(props: { state: StateView }) {
         {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
       </h1>
       <div class="notice">
-        <p class="lead">全員分の受付が終わると、正誤と解説が同時に表示されます。</p>
+        <p class="lead">全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。</p>
       </div>
+      <Show when={typeof props.state.nextChangeMs === "number"}>
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+      </Show>
     </section>
   );
 }
@@ -437,6 +440,39 @@ function QuestionScreen(props: {
   );
 }
 
+/** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
+ *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
+ *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown }) {
+  const [leftMs, setLeftMs] = createSignal<number | null>(null);
+  let deadlineAt = 0;
+  let lastKey: unknown;
+  createEffect(() => {
+    const key = props.resetKey;
+    const ms = props.nextChangeMs;
+    if (key !== lastKey) {
+      lastKey = key;
+      deadlineAt = 0;
+    }
+    if (typeof ms !== "number" || !Number.isFinite(ms)) {
+      setLeftMs(null);
+      return;
+    }
+    const estimate = performance.now() + ms;
+    deadlineAt = deadlineAt === 0 ? estimate : Math.min(deadlineAt, estimate);
+    const tick = () => setLeftMs(Math.max(0, deadlineAt - performance.now()));
+    tick();
+    const interval = setInterval(tick, 200);
+    onCleanup(() => clearInterval(interval));
+  });
+  const text = () => {
+    const left = leftMs();
+    if (left === null || left === 0) return "まもなく切り替わります。";
+    return `あと ${secondsLeft(left)} 秒で次の画面へ進みます。`;
+  };
+  return <p class="fineprint">{text()}</p>;
+}
+
 function FeedbackScreen(props: {
   state: StateView;
   onNext: (state: StateView, actionRevision: number) => void;
@@ -446,6 +482,10 @@ function FeedbackScreen(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const result = () => props.state.lastResult;
+  // 解説の文字列を先にメモ化し、文字列が変わったときだけ行配列を作り直す。
+  // 配列を直接メモ化すると、状態取得ごとの新しい配列が「変更」と見なされ、段落が作り直されて選択範囲が失われる
+  const explanationText = createMemo(() => result()?.explanation ?? "");
+  const lines = createMemo(() => explanationLines(explanationText()));
   let stampRef!: HTMLDivElement;
   onMount(() => stampRef?.focus());
 
@@ -470,6 +510,9 @@ function FeedbackScreen(props: {
       <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
       </div>
+      <Show when={!result()?.isPractice && props.state.nextChangeMs !== undefined}>
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+      </Show>
       <Show when={result()?.chosenText}>
         {(chosen) => <p class="lead">あなたの答え: {chosen()}</p>}
       </Show>
@@ -477,19 +520,20 @@ function FeedbackScreen(props: {
         <p class="answer-label">正解</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
-      <p class="explanation">{result()?.explanation}</p>
+      <div class="explanation">
+        <For each={lines()}>
+          {(line) => (
+            <p class="explanation-line">
+              <For each={line}>{(segment) => (segment.bold ? <strong>{segment.text}</strong> : segment.text)}</For>
+            </p>
+          )}
+        </For>
+      </div>
       <p class="fineprint">{DISCLAIMER}</p>
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <Show
-        when={result()?.isPractice || props.state.nextChangeMs === undefined}
-        fallback={
-          <p class="fineprint">
-            {props.state.nextChangeMs === null ? "結果を確かめています。まもなく切り替わります。" : "次の画面へ自動で進みます。"}
-          </p>
-        }
-      >
+      <Show when={result()?.isPractice || props.state.nextChangeMs === undefined}>
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
         </button>
@@ -550,20 +594,16 @@ function RankingScreen(props: {
     <section class="sheet">
       <p class="kicker">途中経過</p>
       <h1 class="headline" tabindex="-1" ref={headingRef}>{props.state.ranking?.checkpoint} 問目までの順位</h1>
+      <Show when={props.state.nextChangeMs !== undefined}>
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+      </Show>
       <Show when={props.state.ranking?.summary}>
         {(summary) => <RankingList summary={summary()} />}
       </Show>
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <Show
-        when={props.state.nextChangeMs === undefined}
-        fallback={
-          <p class="fineprint">
-            {props.state.nextChangeMs === null ? "結果を確かめています。まもなく切り替わります。" : "次の画面へ自動で進みます。"}
-          </p>
-        }
-      >
+      <Show when={props.state.nextChangeMs === undefined}>
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : "次の画面へ進む"}
         </button>
@@ -602,14 +642,6 @@ function FinishedScreen(props: { state: StateView }) {
         <span class="score-label">得点</span>
         <strong>{props.state.summary?.score ?? 0}点</strong>
       </div>
-      <Show when={props.state.ranking?.summary}>
-        {(summary) => (
-          <>
-            <h2 class="subhead">暫定順位</h2>
-            <RankingList summary={summary()} />
-          </>
-        )}
-      </Show>
       <AnswerOutcomes state={props.state} />
       <div class="notice">
         <p class="lead">結果発表をお待ちください。発表されると、この画面が最終順位に切り替わります。</p>
