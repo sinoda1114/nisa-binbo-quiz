@@ -88,8 +88,22 @@ export type ExplanationSegment = { text: string; bold: boolean };
 export function explanationLines(explanation: string): ExplanationSegment[][] {
   if (explanation === "") return [];
   const lines: ExplanationSegment[][] = [];
-  // 句点の直後で分ける。行またぎの ** は使わない前提で、行ごとに太字を分ける
-  const rawLines = explanation.split(/(?<=。)/).filter((line) => line !== "");
+  // 句点の直後で分ける。ただし（）や「」の中の句点では分けない。行またぎの ** は使わない前提で、行ごとに太字を分ける
+  const rawLines: string[] = [];
+  {
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < explanation.length; i += 1) {
+      const ch = explanation[i];
+      if (ch === "（" || ch === "「") depth += 1;
+      else if (ch === "）" || ch === "」") depth = Math.max(0, depth - 1);
+      else if (ch === "。" && depth === 0) {
+        rawLines.push(explanation.slice(start, i + 1));
+        start = i + 1;
+      }
+    }
+    if (start < explanation.length) rawLines.push(explanation.slice(start));
+  }
   for (const rawLine of rawLines) {
     const segments: ExplanationSegment[] = [];
     let rest = rawLine;

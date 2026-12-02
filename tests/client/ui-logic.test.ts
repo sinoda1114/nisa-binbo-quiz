@@ -174,6 +174,20 @@ describe("explanationLines", () => {
     expect(lines[0].map((s) => s.text).join("")).toBe("句点のない文");
   });
 
+  it("括弧の中の句点では行を分けない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("本文です（補足です。さらに補足）。次の文です。");
+    expect(lines).toHaveLength(2);
+    expect(lines[0].map((s) => s.text).join("")).toBe("本文です（補足です。さらに補足）。");
+    expect(lines[1].map((s) => s.text).join("")).toBe("次の文です。");
+  });
+
+  it("かぎ括弧の中の句点でも行を分けない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("「言った。と伝えられる」という書き方です。");
+    expect(lines).toHaveLength(1);
+  });
+
   it("空行を作らない", async () => {
     const { explanationLines } = await import("../../src/client/ui-logic");
     expect(explanationLines("")).toEqual([]);

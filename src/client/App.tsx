@@ -482,8 +482,10 @@ function FeedbackScreen(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const result = () => props.state.lastResult;
-  // 解説の文字列が変わらない限り行配列を使い回す。状態取得のたびに段落を作り直すと、参加者が選択した範囲が失われる
-  const lines = createMemo(() => explanationLines(result()?.explanation ?? ""));
+  // 解説の文字列を先にメモ化し、文字列が変わったときだけ行配列を作り直す。
+  // 配列を直接メモ化すると、状態取得ごとの新しい配列が「変更」と見なされ、段落が作り直されて選択範囲が失われる
+  const explanationText = createMemo(() => result()?.explanation ?? "");
+  const lines = createMemo(() => explanationLines(explanationText()));
   let stampRef!: HTMLDivElement;
   onMount(() => stampRef?.focus());
 
@@ -508,6 +510,9 @@ function FeedbackScreen(props: {
       <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
       </div>
+      <Show when={!result()?.isPractice && props.state.nextChangeMs !== undefined}>
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+      </Show>
       <Show when={result()?.chosenText}>
         {(chosen) => <p class="lead">あなたの答え: {chosen()}</p>}
       </Show>
@@ -528,10 +533,7 @@ function FeedbackScreen(props: {
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <Show
-        when={result()?.isPractice || props.state.nextChangeMs === undefined}
-        fallback={<AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />}
-      >
+      <Show when={result()?.isPractice || props.state.nextChangeMs === undefined}>
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
         </button>
@@ -592,16 +594,16 @@ function RankingScreen(props: {
     <section class="sheet">
       <p class="kicker">途中経過</p>
       <h1 class="headline" tabindex="-1" ref={headingRef}>{props.state.ranking?.checkpoint} 問目までの順位</h1>
+      <Show when={props.state.nextChangeMs !== undefined}>
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+      </Show>
       <Show when={props.state.ranking?.summary}>
         {(summary) => <RankingList summary={summary()} />}
       </Show>
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <Show
-        when={props.state.nextChangeMs === undefined}
-        fallback={<AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />}
-      >
+      <Show when={props.state.nextChangeMs === undefined}>
         <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
           {busy() ? "進んでいます…" : "次の画面へ進む"}
         </button>
