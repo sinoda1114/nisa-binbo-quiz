@@ -1,10 +1,12 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { isAdminTokenFormat } from "../shared/admin-token";
 import type { AdminStats, EventStatus } from "../shared/types";
 
 const STEP_LABELS: Record<string, string> = {
   practice: "練習",
   "waiting-start": "開始待ち",
   done: "完走",
+  result: "結果発表",
 };
 
 const START_REJECT_MESSAGES: Record<string, string> = {
@@ -127,8 +129,8 @@ export function AdminApp() {
 
   function signIn(event: SubmitEvent) {
     event.preventDefault();
-    // 制御文字や全角文字の混ざったトークンは Authorization ヘッダに載せられず、fetch 自体が失敗する。先に確かめる
-    if (!/^[\x21-\x7E]+$/.test(token())) {
+    // 管理トークンは空白を含まない表示 ASCII に限定する。サーバー側の設定要件と同じ基準で先に確かめる
+    if (!isAdminTokenFormat(token())) {
       showError("stats", "管理トークンに使えない文字が入っています。貼り付けを確かめてください");
       return;
     }

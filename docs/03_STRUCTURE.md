@@ -26,7 +26,8 @@ nisa-binbo-quiz/
 │  │  ├─ cookie.ts            # HMAC 署名 Cookie
 │  │  └─ schemas.ts           # 入力検証
 │  ├─ shared/
-│  │  └─ types.ts             # API の型（client / worker 共通）
+│  │  ├─ types.ts             # API の型（client / worker 共通）
+│  │  └─ admin-token.ts       # 管理トークンの文字種（client / worker 共通）
 │  └─ questions/
 │     ├─ practice.json        # 練習問題 1 問
 │     └─ questions.json       # 本番 10 問（正解を含む。クライアントに出さない）

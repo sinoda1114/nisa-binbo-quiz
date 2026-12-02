@@ -93,7 +93,8 @@ describe("同期クイズ", () => {
     expect(after.phase).toBe("result");
     expect(after.step).toBe(1);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as { byStep: Record<string, number>; finished: number };
-    expect(stats.byStep.q1).toBe(1);
+    expect(stats.byStep.q1 ?? 0).toBe(0);
+    expect(stats.byStep.result).toBe(1);
     expect(stats.byStep.done ?? 0).toBe(0);
     expect(stats.finished).toBe(0);
   });
