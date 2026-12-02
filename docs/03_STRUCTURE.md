@@ -15,6 +15,7 @@ nisa-binbo-quiz/
 │  │  ├─ App.tsx              # phase に応じて画面を切り替える
 │  │  ├─ api.ts               # /api/* の呼び出し
 │  │  ├─ AdminApp.tsx         # 管理ページ（受付・同期開始・結果発表・進捗）
+│  │  ├─ admin-ui-logic.ts    # 管理画面の表示名と入力検査（純粋ロジック）
 │  │  └─ ui-logic.ts          # 画面遷移と残り時間の純粋ロジック
 │  ├─ worker/
 │  │  ├─ index.ts             # Hono。ルーティング、Cookie 検証、管理トークン検証
@@ -32,7 +33,8 @@ nisa-binbo-quiz/
 │     ├─ practice.json        # 練習問題 1 問
 │     └─ questions.json       # 本番 10 問（正解を含む。クライアントに出さない）
 ├─ tests/
-│  ├─ unit/                   # scoring / ranking / shuffle / name / cookie
+│  ├─ unit/                   # scoring / ranking / shuffle / name / cookie / admin-token
+│  ├─ client/                 # 参加者・管理画面のロジックと描画
 │  ├─ worker/                 # API + Durable Object の結合
 │  └─ e2e/                    # Playwright
 ├─ wrangler.jsonc             # Worker、Durable Object、Static Assets の設定

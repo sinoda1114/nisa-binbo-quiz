@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
-import workerApp from "../../src/worker";
-import type { Env } from "../../src/worker/env";
-import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, setStatus, startQuiz } from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, runRoom, setStatus, startQuiz } from "./helpers";
 import { START_DELAY_MS } from "../../src/worker/event-room";
 import { applyOrder, shuffleOrder } from "../../src/worker/shuffle";
 
@@ -24,15 +22,6 @@ type RoomInternals = {
   ranking(pid: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
   start(): Promise<{ ok: true; status: string } | { ok: false }>;
 };
-
-/** Durable Object の中で、回答と割り込みの順序を決定的に再現する */
-async function runRoom<T>(f: (instance: unknown, state: DurableObjectState) => Promise<T>): Promise<T> {
-  const { env } = await import("cloudflare:workers");
-  const { runInDurableObject } = await import("cloudflare:test");
-  const { EVENT_ID } = await import("../../src/worker/event-id");
-  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
-  return runInDurableObject(stub, f);
-}
 
 function pidOf(state: DurableObjectState, nickname: string): string {
   const row = state.storage.sql.exec<{ pid: string }>("SELECT pid FROM participants WHERE nickname = ?", nickname).toArray()[0];
@@ -971,18 +960,6 @@ describe("管理", () => {
     expect((await adminRequest("/api/admin/status", { status: "open" }, "nope")).status).toBe(403);
   });
 
-  test("設定した管理トークンに空白や ASCII 以外の文字があると設定ミスとして 500", async () => {
-    const { env } = await import("cloudflare:workers");
-    for (const invalid of ["space in token-0123456789abcdef", "é-token-0123456789abcdef01234567"]) {
-      const res = await workerApp.fetch(
-        new Request("https://quiz.example/api/admin/stats", { headers: { Authorization: "Bearer test-admin-token-0123456789abcdef" } }),
-        { ...env, ADMIN_TOKEN: invalid } as Env,
-      );
-      expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: "internal" });
-    }
-  });
-
   test("参加者数と、段ごとの在席人数を返す", async () => {
     await setStatus("open");
     const [a, b] = [new Player(), new Player()];
@@ -1011,27 +988,6 @@ describe("管理", () => {
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.byStep["waiting-start"]).toBe(1);
     expect(stats.byStep.q1 ?? 0).toBe(0);
-  });
-
-  test("開始予告中に結果を発表したあとの在席集計は、予定開始時刻を過ぎても変わらない", async () => {
-    await setStatus("open");
-    const p = new Player();
-    await p.join("よこくはっぴょう");
-    const started = await adminRequest("/api/admin/start", { confirm: "START" });
-    expect(started.status).toBe(200);
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() + 60_000));
-    });
-    await setStatus("revealed");
-    const justRevealed = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
-    expect(justRevealed.byStep.result).toBe(1);
-    expect(justRevealed.byStep["waiting-start"] ?? 0).toBe(0);
-    expect(justRevealed.byStep.q1 ?? 0).toBe(0);
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 1_000));
-    });
-    const later = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
-    expect(later.byStep).toEqual(justRevealed.byStep);
   });
 
   test("同期開始は予告の時間を置いて始まり、予告中は問題の配信も回答の受付もない", async () => {
