@@ -1,6 +1,10 @@
 import { defineConfig } from "@playwright/test";
 import { BASE_URL } from "./tests/e2e/test-config";
 
+const loopbackHosts = ["127.0.0.1", "localhost", "::1"];
+const noProxy = (process.env.NO_PROXY ?? process.env.no_proxy ?? "").split(",").map((host) => host.trim()).filter(Boolean);
+process.env.NO_PROXY = [...new Set([...noProxy, ...loopbackHosts])].join(",");
+
 export default defineConfig({
   testDir: "./tests/e2e",
   workers: 1,

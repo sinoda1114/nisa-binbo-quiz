@@ -172,7 +172,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
           correctResend = { qid: state.question!.qid, choiceIndex };
         }
 
-        if (number === 2) {
+        if (number === 3) {
           const choices = await b.locator(".btn-choice span:nth-child(2)").allTextContents();
           await expect.poll(async () => questionSeconds(b), { timeout: 8_000 }).toBeLessThanOrEqual(25);
           const beforeReload = await questionSeconds(b);
@@ -242,7 +242,9 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
         await expect(page.getByRole("list", { name: "全問の結果" }).locator("li")).toHaveCount(10);
         await expect(page.getByRole("heading", { name: "暫定順位" })).toBeVisible();
       }
-      await expect(b.getByRole("list", { name: "全問の結果" }).locator("li").first()).toContainText("時間切れ");
+      const bResults = b.getByRole("list", { name: "全問の結果" }).locator("li");
+      await expect(bResults.first()).toContainText("時間切れ");
+      await expect(bResults.nth(1)).toContainText("正解");
       await confirmButton(admin, "結果を発表");
       await Promise.all([a, b].map((page) => expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 10_000 })));
       await Promise.all([a, b].map(async (page) => {
