@@ -17,7 +17,9 @@
     "@cloudflare/vite-plugin": "1.70.2",
     "@cloudflare/vitest-plugin": "1.10.0",
     "@cloudflare/workers-types": "5.20261128.1",
+    "@happy-dom/global-registrator": "21.0.4",
     "@playwright/test": "1.65.2",
+    "happy-dom": "21.0.4",
     "typescript": "6.0.3",
     "vite": "8.4.0",
     "vite-plugin-solid": "2.11.17",
@@ -28,5 +30,8 @@
     "hono": "4.13.23",
     "solid-js": "1.9.20",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }

@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
+import { isAdminTokenFormat } from "../shared/admin-token";
 import type { ApiErrorCode, StateView } from "../shared/types";
 import { signPid, verifyPid } from "./cookie";
 import type { Env } from "./env";
@@ -145,6 +146,7 @@ const admin = new Hono<AppEnv>();
 
 // 管理 API は Authorization: Bearer <ADMIN_TOKEN> を要求する
 admin.use(async (c, next) => {
+  if (!isAdminTokenFormat(c.env.ADMIN_TOKEN)) throw new Error("ADMIN_TOKEN must contain only visible ASCII characters (no whitespace)");
   const header = c.req.header("Authorization");
   const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
   if (!(await matchesSecret(token, c.env.ADMIN_TOKEN, "ADMIN_TOKEN"))) return fail(c, 403, "forbidden");

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
-import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, setStatus, startQuiz } from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, runRoom, setStatus, startQuiz } from "./helpers";
 import { START_DELAY_MS } from "../../src/worker/event-room";
 import { applyOrder, shuffleOrder } from "../../src/worker/shuffle";
 
@@ -22,15 +22,6 @@ type RoomInternals = {
   ranking(pid: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
   start(): Promise<{ ok: true; status: string } | { ok: false }>;
 };
-
-/** Durable Object の中で、回答と割り込みの順序を決定的に再現する */
-async function runRoom<T>(f: (instance: unknown, state: DurableObjectState) => Promise<T>): Promise<T> {
-  const { env } = await import("cloudflare:workers");
-  const { runInDurableObject } = await import("cloudflare:test");
-  const { EVENT_ID } = await import("../../src/worker/event-id");
-  const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID));
-  return runInDurableObject(stub, f);
-}
 
 function pidOf(state: DurableObjectState, nickname: string): string {
   const row = state.storage.sql.exec<{ pid: string }>("SELECT pid FROM participants WHERE nickname = ?", nickname).toArray()[0];
@@ -996,7 +987,7 @@ describe("管理", () => {
     await p.next(fb.step);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.byStep["waiting-start"]).toBe(1);
-    expect(stats.byStep.q1 ?? 0).toBe(0);
+    expect(stats.byStep.q1).toBe(0);
   });
 
   test("同期開始は予告の時間を置いて始まり、予告中は問題の配信も回答の受付もない", async () => {
