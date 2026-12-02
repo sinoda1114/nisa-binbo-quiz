@@ -244,7 +244,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       }
       const bResults = b.getByRole("list", { name: "全問の結果" }).locator("li");
       await expect(bResults.first()).toContainText("時間切れ");
-      await expect(bResults.nth(1)).toContainText("正解");
+      await expect(bResults.nth(1).locator(".outcome-label")).toHaveText("正解");
       await confirmButton(admin, "結果を発表");
       await Promise.all([a, b].map((page) => expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 10_000 })));
       await Promise.all([a, b].map(async (page) => {
