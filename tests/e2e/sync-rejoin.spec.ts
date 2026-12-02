@@ -22,6 +22,15 @@ async function waitForQuestion(page: Page, number: number) {
   await expect(page.locator(".btn-choice")).toHaveCount(4);
 }
 
+async function questionSeconds(page: Page): Promise<number> {
+  return Number(await page.locator(".count-number").innerText());
+}
+
+async function expectQuestionSecondsClose(page: Page, peer: Page) {
+  const [mine, peers] = await Promise.all([questionSeconds(page), questionSeconds(peer)]);
+  expect(Math.abs(mine - peers)).toBeLessThanOrEqual(2);
+}
+
 function answerText(number: number, correct: boolean): string {
   const question = questions[number - 1];
   const index = correct ? question.answerIndex : (question.answerIndex + 1) % question.choices.length;
@@ -141,7 +150,11 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
     for (let number = 1; number <= 10; number++) {
       await test.step(`第 ${number} 問を回答して次の画面へ進む`, async () => {
-        await Promise.all([waitForQuestion(a, number), waitForQuestion(b, number)]);
+        const [aSeenAt, bSeenAt] = await Promise.all([
+          waitForQuestion(a, number).then(() => Date.now()),
+          waitForQuestion(b, number).then(() => Date.now()),
+        ]);
+        if (number === 1) expect(Math.abs(aSeenAt - bSeenAt)).toBeLessThanOrEqual(2_500);
         await expect(a.locator(".question-text")).toHaveText(await b.locator(".question-text").innerText());
 
         let correctResend: { qid: string; choiceIndex: number } | null = null;
@@ -156,11 +169,13 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
         if (number === 2) {
           const choices = await b.locator(".btn-choice span:nth-child(2)").allTextContents();
-          const beforeReload = Number(await b.locator(".count-number").innerText());
+          await expect.poll(async () => questionSeconds(b), { timeout: 8_000 }).toBeLessThanOrEqual(25);
+          const beforeReload = await questionSeconds(b);
           await b.reload();
           await waitForQuestion(b, number);
           expect(await b.locator(".btn-choice span:nth-child(2)").allTextContents()).toEqual(choices);
-          expect(Number(await b.locator(".count-number").innerText())).toBeLessThanOrEqual(beforeReload);
+          expect(await questionSeconds(b)).toBeLessThanOrEqual(beforeReload);
+          await expectQuestionSecondsClose(b, a);
 
           await bContext.clearCookies();
           await b.goto("about:blank");
@@ -170,7 +185,8 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
           await b.getByRole("button", { name: "続きから戻る" }).click();
           await waitForQuestion(b, number);
           expect(await b.locator(".btn-choice span:nth-child(2)").allTextContents()).toEqual(choices);
-          expect(Number(await b.locator(".count-number").innerText())).toBeLessThanOrEqual(beforeReload);
+          expect(await questionSeconds(b)).toBeLessThanOrEqual(beforeReload);
+          await expectQuestionSecondsClose(b, a);
           const response = await adminContext.request.get(`${BASE_URL}/api/admin/stats`, {
             headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
           });
