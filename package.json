@@ -9,13 +9,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "dev:e2e": "vite --config tests/e2e/vite.config.ts --host 127.0.0.1 --port 4178 --strictPort",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.70.2",
     "@cloudflare/vitest-plugin": "1.10.0",
     "@cloudflare/workers-types": "5.20261128.1",
     "@happy-dom/global-registrator": "21.0.4",
+    "@playwright/test": "1.65.2",
     "happy-dom": "21.0.4",
     "typescript": "6.0.3",
     "vite": "8.4.0",

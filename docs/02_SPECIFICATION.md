@@ -160,9 +160,12 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | 負荷 | 20 人分の疑似参加で、回答 API の応答時間を測る |
 | 実機 | 本番前に、iPhone と Android の標準ブラウザで通しで回答する |
 
+ブラウザーテストは `npm ci` と `npx playwright install chromium` のあと、`npm run test:e2e` で実行する。テスト用のローカル Worker、固定のテスト値、永続化しない Durable Object を使い、通常の開発データや本番には接続しない。10 問の通しは実時間で約 8 分かかる。参加者 2 人を画面で操作し、順位の確認に 4 人の API セッションを加える。通信断の復帰と Cookie を失った場合の再入場も検証する。
+
 ## 7. 配置・運用
 
 - Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。初回だけ、Worker にシークレットがないため、本番用の値だけを入れたファイルをプロジェクトの外（例: `~/.config/nisa-binbo-quiz/prod.vars`、権限は 600）に作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file ~/.config/nisa-binbo-quiz/prod.vars` でシークレットごと登録する。登録が済んだらこの平文ファイルは消し、2 回目以降は通常のデプロイ経路に戻す。Preview では本番のシークレットを引き継がないため、本番とは別の値を `npx wrangler preview base-config secret put COOKIE_SECRET`（`SHUFFLE_SECRET`・`ADMIN_TOKEN`・`JOIN_CODE` も同様）で Previews Base に登録する。
+- 管理トークンの文字種検査を入れた版を初めて本番へ出すときは、マージ前に本番・Preview の `ADMIN_TOKEN` が空白を含まない表示 ASCII だけかを確かめる。Cloudflare のシークレットは値を読み戻せないため、確かめられないときは `openssl rand -hex 24` で作り直して入れ替え、運営者の控えも更新する。ヘルスチェックはこの設定を見ないため、デプロイ後は管理画面の認証まで確かめる。
 - 管理トークン・Cookie の署名鍵・並べ替えの鍵・参加コードは、Cloudflare のシークレットに置く。管理トークンは 32 文字以上で、空白を含まない表示 ASCII（`!`〜`~`）だけにする。参加コードは会場の QR コードの URL のフラグメントにだけ載せる。`SHUFFLE_SECRET` は配信済みの問題の並びも決めるため、イベントの途中で変更しない。変えるときは参加者・回答を全消去してからにする。
 - イベント終了後に、問題ごとの正答率だけを控え（`GET /api/admin/stats` の `questions`）、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。
 - 問題の正解と解説は、金融庁・国税庁などの公開情報で裏取りし、`docs/06_QUESTIONS_SELECTED.md` に出典を残す。
