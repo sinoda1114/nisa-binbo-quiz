@@ -7,6 +7,8 @@ import { TEST_BINDINGS } from "./test-config.js";
 
 // Wrangler がテスト専用ディレクトリのローカル環境ファイルを読み込まないようにする。
 const testDir = fileURLToPath(new URL(".", import.meta.url));
+const clientSrcDir = fileURLToPath(new URL("../../src", import.meta.url));
+const nodeModulesDir = fileURLToPath(new URL("../../node_modules", import.meta.url));
 if (readdirSync(testDir).some((name) => name === ".dev.vars" || name.startsWith(".dev.vars.") || name === ".env" || name.startsWith(".env."))) {
   throw new Error("tests/e2e に環境ファイルを置かないでください");
 }
@@ -36,6 +38,7 @@ export default defineConfig(({ command }) => {
     ],
     server: {
       fs: {
+        allow: [testDir, clientSrcDir, nodeModulesDir],
         deny: [
           ".env",
           ".env.*",
