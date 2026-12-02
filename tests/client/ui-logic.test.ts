@@ -188,6 +188,14 @@ describe("explanationLines", () => {
     expect(lines).toHaveLength(1);
   });
 
+  it("太字が文をまたいでも記号は残らず行に分かれる", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("**重要です。**補足です。");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toEqual([{ text: "重要です。", bold: true }]);
+    expect(lines[1]).toEqual([{ text: "補足です。", bold: false }]);
+  });
+
   it("空行を作らない", async () => {
     const { explanationLines } = await import("../../src/client/ui-logic");
     expect(explanationLines("")).toEqual([]);

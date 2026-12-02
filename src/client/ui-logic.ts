@@ -84,47 +84,55 @@ export function joinErrorMessage(code: string, reason?: string, rejoin = false):
 
 export type ExplanationSegment = { text: string; bold: boolean };
 
-/** 解説文を句点（。）ごとの行へ分け、**で囲まれた部分を太字の区切りとして返す。閉じられていない ** は記号ごと平文に残す */
+/** 解説文を句点（。）ごとの行へ分け、**で囲まれた部分を太字の区切りとして返す。
+ *  太字を先に分けるので、太字が文をまたいでも記号は残らない。
+ *  （）や「」の中の句点では分けない。閉じられていない ** は記号ごと平文に残す */
 export function explanationLines(explanation: string): ExplanationSegment[][] {
   if (explanation === "") return [];
+  // 太字の区切りへ分ける
+  const segments: ExplanationSegment[] = [];
+  let rest = explanation;
+  while (rest !== "") {
+    const open = rest.indexOf("**");
+    if (open === -1) {
+      segments.push({ text: rest, bold: false });
+      break;
+    }
+    const close = rest.indexOf("**", open + 2);
+    if (close === -1 || close === open + 2) {
+      segments.push({ text: rest, bold: false });
+      break;
+    }
+    if (open > 0) segments.push({ text: rest.slice(0, open), bold: false });
+    segments.push({ text: rest.slice(open + 2, close), bold: true });
+    rest = rest.slice(close + 2);
+  }
+  // 行に分ける。括弧の深さは区切りをまたいで数える
   const lines: ExplanationSegment[][] = [];
-  // 句点の直後で分ける。ただし（）や「」の中の句点では分けない。行またぎの ** は使わない前提で、行ごとに太字を分ける
-  const rawLines: string[] = [];
-  {
-    let depth = 0;
-    let start = 0;
-    for (let i = 0; i < explanation.length; i += 1) {
-      const ch = explanation[i];
+  let line: ExplanationSegment[] = [];
+  let depth = 0;
+  const pushPiece = (text: string, bold: boolean) => {
+    if (text === "") return;
+    const last = line[line.length - 1];
+    if (last && last.bold === bold) last.text += text;
+    else line.push({ text, bold });
+  };
+  for (const segment of segments) {
+    let piece = "";
+    for (const ch of segment.text) {
+      piece += ch;
       if (ch === "（" || ch === "「") depth += 1;
       else if (ch === "）" || ch === "」") depth = Math.max(0, depth - 1);
       else if (ch === "。" && depth === 0) {
-        rawLines.push(explanation.slice(start, i + 1));
-        start = i + 1;
+        pushPiece(piece, segment.bold);
+        piece = "";
+        lines.push(line);
+        line = [];
       }
     }
-    if (start < explanation.length) rawLines.push(explanation.slice(start));
+    pushPiece(piece, segment.bold);
   }
-  for (const rawLine of rawLines) {
-    const segments: ExplanationSegment[] = [];
-    let rest = rawLine;
-    while (rest !== "") {
-      const open = rest.indexOf("**");
-      if (open === -1) {
-        segments.push({ text: rest, bold: false });
-        break;
-      }
-      const close = rest.indexOf("**", open + 2);
-      if (close === -1 || close === open + 2) {
-        // 閉じられていない、または中身のない印は記号ごと平文にする
-        segments.push({ text: rest, bold: false });
-        break;
-      }
-      if (open > 0) segments.push({ text: rest.slice(0, open), bold: false });
-      segments.push({ text: rest.slice(open + 2, close), bold: true });
-      rest = rest.slice(close + 2);
-    }
-    lines.push(segments);
-  }
+  if (line.length > 0) lines.push(line);
   return lines;
 }
 

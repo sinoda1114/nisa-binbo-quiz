@@ -866,8 +866,8 @@ describe("ランキング", () => {
     expect(done.phase).toBe("waiting-reveal");
     expect(done.summary?.score).toBe(90);
     expect(done.summary?.answers[2]).toEqual({ qid: "q3", outcome: "wrong" });
-    expect(done.ranking).toMatchObject({ checkpoint: null, final: false });
-    expect(done.ranking?.summary.total).toBe(2);
+    // 発表前の完走の段では順位を返さない（開発者ツールで覗けないようにする）
+    expect(done.ranking).toBeNull();
     await setStatus("revealed");
     const fa = await a.state();
     const fbState = await b.state();

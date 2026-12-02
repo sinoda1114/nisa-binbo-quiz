@@ -1,6 +1,6 @@
 import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
 import { type Question, PRACTICE, QUESTIONS } from "./questions";
-import { rankAtCheckpoint, rankFinal, rankProvisional, summarize, type RankInput } from "./ranking";
+import { rankAtCheckpoint, rankFinal, summarize, type RankInput } from "./ranking";
 import { PRACTICE_INDEX } from "./room-store";
 import { TIME_LIMIT_MS, scoreOf, totalTimeMs } from "./scoring";
 import { type Step, TOTAL_QUESTIONS } from "./steps";
@@ -54,7 +54,7 @@ export function finishSummary(answers: readonly Answer[]): FinishSummary {
   };
 }
 
-export type RankingKind = { kind: "checkpoint"; checkpoint: number } | { kind: "provisional" } | { kind: "final" };
+export type RankingKind = { kind: "checkpoint"; checkpoint: number } | { kind: "final" };
 
 export function rankingView(kind: RankingKind, participants: readonly RankInput[], pid: string): RankingView {
   if (kind.kind === "checkpoint") {
@@ -62,12 +62,9 @@ export function rankingView(kind: RankingKind, participants: readonly RankInput[
     return { checkpoint: kind.checkpoint, final: false, summary };
   }
   // 最終順位は、本番を 1 問も答えていない人（名前を変えて参加し直す前の行など）を外す
-  const ranked =
-    kind.kind === "final"
-      ? rankFinal(
-          participants.filter((p) => p.answers.length > 0),
-          TOTAL_QUESTIONS,
-        )
-      : rankProvisional(participants, TOTAL_QUESTIONS);
-  return { checkpoint: null, final: kind.kind === "final", summary: summarize(ranked, pid) };
+  const ranked = rankFinal(
+    participants.filter((p) => p.answers.length > 0),
+    TOTAL_QUESTIONS,
+  );
+  return { checkpoint: null, final: true, summary: summarize(ranked, pid) };
 }
