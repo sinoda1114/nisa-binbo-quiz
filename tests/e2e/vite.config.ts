@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
-import { TEST_BINDINGS } from "./test-config";
+import { TEST_BINDINGS } from "./test-config.js";
 
 // Wrangler がテスト専用ディレクトリのローカル環境ファイルを読み込まないようにする。
 const testDir = fileURLToPath(new URL(".", import.meta.url));
@@ -16,17 +16,37 @@ for (const key of Object.keys(process.env)) {
 process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV = "false";
 process.env.CLOUDFLARE_INCLUDE_PROCESS_ENV = "false";
 
-export default defineConfig({
-  envDir: testDir,
-  plugins: [
-    solid(),
-    cloudflare({
-      configPath: "./tests/e2e/wrangler.jsonc",
-      config: { vars: TEST_BINDINGS },
-      persistState: false,
-      remoteBindings: false,
-      tunnel: false,
-      inspectorPort: false,
-    }),
-  ],
+export default defineConfig(({ command }) => {
+  if (command !== "serve") {
+    throw new Error("tests/e2e/vite.config.ts は開発サーバー専用です。build や deploy に使わないでください");
+  }
+  return {
+    root: testDir,
+    envDir: testDir,
+    plugins: [
+      solid(),
+      cloudflare({
+        configPath: "./wrangler.jsonc",
+        config: { vars: TEST_BINDINGS },
+        persistState: false,
+        remoteBindings: false,
+        tunnel: false,
+        inspectorPort: false,
+      }),
+    ],
+    server: {
+      fs: {
+        deny: [
+          ".env",
+          ".env.*",
+          ".dev.vars",
+          ".dev.vars.*",
+          "*.{crt,pem,key,p12,pfx,cer,der}",
+          ".npmrc",
+          ".yarnrc.yml",
+          "**/.git/**",
+        ],
+      },
+    },
+  };
 });
