@@ -82,6 +82,38 @@ export function joinErrorMessage(code: string, reason?: string, rejoin = false):
   return JOIN_MESSAGES[code as ApiErrorCode] ?? "参加できませんでした。通信を確かめて、もう一度お試しください";
 }
 
+export type ExplanationSegment = { text: string; bold: boolean };
+
+/** 解説文を句点（。）ごとの行へ分け、**で囲まれた部分を太字の区切りとして返す。閉じられていない ** は記号ごと平文に残す */
+export function explanationLines(explanation: string): ExplanationSegment[][] {
+  if (explanation === "") return [];
+  const lines: ExplanationSegment[][] = [];
+  // 句点の直後で分ける。行またぎの ** は使わない前提で、行ごとに太字を分ける
+  const rawLines = explanation.split(/(?<=。)/).filter((line) => line !== "");
+  for (const rawLine of rawLines) {
+    const segments: ExplanationSegment[] = [];
+    let rest = rawLine;
+    while (rest !== "") {
+      const open = rest.indexOf("**");
+      if (open === -1) {
+        segments.push({ text: rest, bold: false });
+        break;
+      }
+      const close = rest.indexOf("**", open + 2);
+      if (close === -1 || close === open + 2) {
+        // 閉じられていない、または中身のない印は記号ごと平文にする
+        segments.push({ text: rest, bold: false });
+        break;
+      }
+      if (open > 0) segments.push({ text: rest.slice(0, open), bold: false });
+      segments.push({ text: rest.slice(open + 2, close), bold: true });
+      rest = rest.slice(close + 2);
+    }
+    lines.push(segments);
+  }
+  return lines;
+}
+
 export function outcomeLabel(outcome: QuestionOutcome): { mark: string; label: string } {
   switch (outcome) {
     case "correct":

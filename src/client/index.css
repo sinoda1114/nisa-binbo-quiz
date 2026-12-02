@@ -424,6 +424,14 @@ input {
   line-height: 1.8;
 }
 
+.explanation-line {
+  margin: 0;
+}
+
+.explanation-line + .explanation-line {
+  margin-top: 0.45rem;
+}
+
 .ranking-box {
   display: flex;
   flex-direction: column;
