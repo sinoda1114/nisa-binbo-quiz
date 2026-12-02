@@ -11,7 +11,10 @@ const appDir = fileURLToPath(new URL("./app/", import.meta.url));
 const clientSrcDir = fileURLToPath(new URL("../../src/client", import.meta.url));
 const sharedSrcDir = fileURLToPath(new URL("../../src/shared", import.meta.url));
 for (const dir of [testDir, appDir]) {
-  if (readdirSync(dir).some((name) => name === ".dev.vars" || name.startsWith(".dev.vars.") || name === ".env" || name.startsWith(".env."))) {
+  if (readdirSync(dir).some((name) => {
+    const lower = name.toLowerCase();
+    return lower === ".dev.vars" || lower.startsWith(".dev.vars.") || lower === ".env" || lower.startsWith(".env.");
+  })) {
     throw new Error("tests/e2e に環境ファイルを置かないでください");
   }
 }
