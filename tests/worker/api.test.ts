@@ -858,7 +858,7 @@ describe("ランキング", () => {
     expect((await p.request("/api/ranking")).status).toBe(409);
   });
 
-  test("完走後は暫定順位と全問の正誤、結果発表後は全員を含む最終順位に切り替わる", async () => {
+  test("完走後は順位を出さず全問の正誤を返し、結果発表後は全員を含む最終順位に切り替わる", async () => {
     const [a, b] = [new Player(), new Player()];
     await a.join("E");
     await b.join("F");
@@ -868,6 +868,7 @@ describe("ランキング", () => {
     expect(done.summary?.answers[2]).toEqual({ qid: "q3", outcome: "wrong" });
     // 発表前の完走の段では順位を返さない（開発者ツールで覗けないようにする）
     expect(done.ranking).toBeNull();
+    expect((await a.request("/api/ranking")).status).toBe(409);
     await setStatus("revealed");
     const fa = await a.state();
     const fbState = await b.state();
