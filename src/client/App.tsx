@@ -412,6 +412,7 @@ function QuestionScreen(props: {
       <div class="meter" style={{ "--fill": `${(leftMs() / 30000) * 100}%` }} />
       <Show when={isPractice()}>
         <p class="practice-stamp">練習です</p>
+        <p class="practice-note">答えは点数に入りません</p>
       </Show>
       <h1 class="question-text" tabindex="-1" ref={headingRef}>{question()?.text}</h1>
       <div class="choices" aria-label="回答の選択肢">
@@ -481,13 +482,19 @@ function FeedbackScreen(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう
+  const [showPreMain, setShowPreMain] = createSignal(false);
   const result = () => props.state.lastResult;
   // 解説の文字列を先にメモ化し、文字列が変わったときだけ行配列を作り直す。
   // 配列を直接メモ化すると、状態取得ごとの新しい配列が「変更」と見なされ、段落が作り直されて選択範囲が失われる
   const explanationText = createMemo(() => result()?.explanation ?? "");
   const lines = createMemo(() => explanationLines(explanationText()));
   let stampRef!: HTMLDivElement;
+  let preMainRef!: HTMLHeadingElement;
   onMount(() => stampRef?.focus());
+  createEffect(() => {
+    if (showPreMain()) preMainRef?.focus();
+  });
 
   async function advance() {
     if (busy()) return;
@@ -504,7 +511,25 @@ function FeedbackScreen(props: {
     }
   }
 
+  // 本番への切り替えを告げる中間画面。サーバーの段ではなく、練習の判定と待機画面の間に画面側で挟む
+  const preMain = (
+    <section class="sheet">
+      <p class="kicker">練習終了</p>
+      <h1 class="headline" tabindex="-1" ref={preMainRef}>ここから本番です</h1>
+      <div class="notice">
+        <p class="lead">次から {props.state.totalQuestions} 問はすべて採点されます。全員で同時に始めるので、準備ができたら進んでください。</p>
+      </div>
+      <Show when={error()}>
+        <p class="error" role="alert">{error()}</p>
+      </Show>
+      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
+        {busy() ? "進んでいます…" : "本番の待機画面へ進む"}
+      </button>
+    </section>
+  );
+
   return (
+    <Show when={!showPreMain()} fallback={preMain}>
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
       <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
@@ -534,11 +559,17 @@ function FeedbackScreen(props: {
         <p class="error" role="alert">{error()}</p>
       </Show>
       <Show when={result()?.isPractice || props.state.nextChangeMs === undefined}>
-        <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
-          {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
+        <button
+          class="btn btn-primary"
+          type="button"
+          disabled={busy()}
+          onClick={() => (result()?.isPractice ? setShowPreMain(true) : void advance())}
+        >
+          {busy() ? "進んでいます…" : result()?.isPractice ? "次へ進む" : "次の画面へ進む"}
         </button>
       </Show>
     </section>
+    </Show>
   );
 }
 

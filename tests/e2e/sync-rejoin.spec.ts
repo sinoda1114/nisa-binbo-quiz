@@ -13,6 +13,8 @@ async function joinFromScreen(page: Page, nickname: string) {
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   await page.locator(".btn-choice").first().click();
   await expect(page.getByText("練習の判定")).toBeVisible();
+  await page.getByRole("button", { name: "次へ進む" }).click();
+  await expect(page.getByRole("heading", { name: "ここから本番です" })).toBeVisible();
   await page.getByRole("button", { name: "本番の待機画面へ進む" }).click();
   await expect(page.getByRole("heading", { name: /準備できました/ })).toBeVisible();
 }
