@@ -119,6 +119,9 @@ test("案内画面にとどまったまま本番の判定へ追いついても�
     const page = await context.newPage();
     // 練習を終えて「ここから本番です」の案内画面で止める
     await joinToInterstitial(page, names[1]);
+    // 再読み込みしても案内画面から再開する
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "ここから本番です" })).toBeVisible();
     // 端末をロックした場合を模して通信を止め、第 1 問の出題と締切が過ぎるまで待つ
     await context.setOffline(true);
     const start = await request.post(`${BASE_URL}/api/admin/start`, {

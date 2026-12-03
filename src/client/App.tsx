@@ -482,8 +482,29 @@ function FeedbackScreen(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう
-  const [showPreMain, setShowPreMain] = createSignal(false);
+  // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう。
+  // 開いたことは sessionStorage に覚え、再読み込みで練習の判定へ戻っても案内から再開できるようにする
+  const PREMAIN_KEY = "premain-open";
+  const readPreMain = () => {
+    try {
+      return sessionStorage.getItem(PREMAIN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const [showPreMain, setShowPreMainRaw] = createSignal(readPreMain());
+  const setShowPreMain = (open: boolean) => {
+    setShowPreMainRaw(open);
+    try {
+      if (open) {
+        sessionStorage.setItem(PREMAIN_KEY, "1");
+      } else {
+        sessionStorage.removeItem(PREMAIN_KEY);
+      }
+    } catch {
+      // プライベートモードなどで保存できなくても、画面上の動きは変えない
+    }
+  };
   const result = () => props.state.lastResult;
   // 解説の文字列を先にメモ化し、文字列が変わったときだけ行配列を作り直す。
   // 配列を直接メモ化すると、状態取得ごとの新しい配列が「変更」と見なされ、段落が作り直されて選択範囲が失われる
@@ -539,7 +560,7 @@ function FeedbackScreen(props: {
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
+      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => { setShowPreMain(false); void advance(); }}>
         {busy() ? "進んでいます…" : "本番の待機画面へ進む"}
       </button>
     </section>
