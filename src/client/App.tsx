@@ -511,7 +511,8 @@ function FeedbackScreen(props: {
     }
   }
 
-  // 本番への切り替えを告げる中間画面。サーバーの段ではなく、練習の判定と待機画面の間に画面側で挟む
+  // 本番への切り替えを告げる中間画面。サーバーの段ではなく、練習の判定と待機画面の間に画面側で挟む。
+  // 開いたまま端末をロックして本番に追いつかれたときは、定期取得で練習以外の結果が届くので閉じる
   const preMain = (
     <section class="sheet">
       <p class="kicker">練習終了</p>
@@ -529,7 +530,7 @@ function FeedbackScreen(props: {
   );
 
   return (
-    <Show when={!showPreMain()} fallback={preMain}>
+    <Show when={!(showPreMain() && result()?.isPractice)} fallback={preMain}>
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
       <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
