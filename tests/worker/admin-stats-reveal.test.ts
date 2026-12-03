@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { AdminStats } from "../../src/shared/types";
-import { Player, adminRequest, runRoom, setStatus } from "./helpers";
+import { Player, adminRequest, runRoom, setStatus, resetAll} from "./helpers";
 
 beforeEach(async () => {
-  const res = await adminRequest("/api/admin/reset", { confirm: "RESET" });
+  const res = await resetAll();
   expect(res.status).toBe(200);
 });
 

@@ -9,8 +9,8 @@ type WorkersSubtle = SubtleCrypto & { timingSafeEqual(a: ArrayBuffer, b: ArrayBu
  * 送られた値が秘密の値（管理トークン・参加コード）と同じかを定数時間で比べる。
  * 長さの違いも漏らさないよう、両方を SHA-256 にかけてから比べる。設定された値が短すぎるときは、設定ミスとして例外にする。
  */
-export async function matchesSecret(given: string | undefined, expected: string, name: string): Promise<boolean> {
-  if (expected.length < MIN_SECRET_LENGTH) throw new Error(`${name} must be at least ${MIN_SECRET_LENGTH} characters`);
+export async function matchesSecret(given: string | undefined, expected: string, name: string, minLength = MIN_SECRET_LENGTH): Promise<boolean> {
+  if (expected.length < minLength) throw new Error(`${name} must be at least ${minLength} characters`);
   if (!given) return false;
   const [a, b] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(given)),

@@ -107,6 +107,34 @@ export class RoomStore {
     this.sql.exec("INSERT INTO meta (key, value) VALUES ('status', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", status);
   }
 
+  metaValue(key: string): string | null {
+    return this.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key).toArray()[0]?.value ?? null;
+  }
+
+  setMetaValue(key: string, value: string): void {
+    this.sql.exec("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
+  }
+
+  /** 認証記録（admin-auth:）以外のイベント行だけを消す。認証行には触れないので、途中で止まってもロックは残る */
+  deleteEventRows(keepMetaPrefix: string): void {
+    this.sql.exec("DELETE FROM answers");
+    this.sql.exec("DELETE FROM participants");
+    // LIKE のワイルドカードや大小文字の揺れを避けるため、先頭からの一致で確実に比べる
+    this.sql.exec("DELETE FROM meta WHERE substr(key, 1, ?) != ?", keepMetaPrefix.length, keepMetaPrefix);
+  }
+
+  deleteMetaPrefix(prefix: string): void {
+    this.sql.exec("DELETE FROM meta WHERE substr(key, 1, ?) = ?", prefix.length, prefix);
+  }
+
+  deleteMetaValue(key: string): void {
+    this.sql.exec("DELETE FROM meta WHERE key = ?", key);
+  }
+
+  metaEntries(prefix: string): { key: string; value: string }[] {
+    return this.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta WHERE substr(key, 1, ?) = ?", prefix.length, prefix).toArray();
+  }
+
   /** 同期クイズの現在の段と、その段が始まった時刻。未開始なら null */
   syncProgress(): { step: number; startedAt: number } | null {
     const rows = this.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta WHERE key IN ('quiz_step', 'step_started_at')").toArray();

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
-import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, runRoom, setStatus, startQuiz } from "./helpers";
+import { RESET_ANSWER, JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, runRoom, setStatus, startQuiz, resetAll} from "./helpers";
 import { START_DELAY_MS } from "../../src/worker/event-room";
+import { EVENT_ID } from "../../src/worker/event-id";
 import { applyOrder, shuffleOrder } from "../../src/worker/shuffle";
 
 /** vitest.config.ts で結合テストへ入れる秘密の値と同じもの */
@@ -30,7 +31,10 @@ function pidOf(state: DurableObjectState, nickname: string): string {
 }
 
 beforeEach(async () => {
-  const res = await adminRequest("/api/admin/reset", { confirm: "RESET" });
+  // 誤答のテストが残す永久カウント（リセット回答・PIN の累計）を分離する。残ると後のリセットが locked になる
+  const { env } = await import("cloudflare:workers");
+  await (env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID)) as unknown as { testOnlyClearAdminAuth(): void }).testOnlyClearAdminAuth();
+  const res = await resetAll();
   expect(res.status).toBe(200);
 });
 
@@ -1061,9 +1065,30 @@ describe("管理", () => {
     await setStatus("open");
     await new Player().join("J");
     expect((await adminRequest("/api/admin/reset", {})).status).toBe(400);
-    expect((await adminRequest("/api/admin/reset", { confirm: "RESET" })).status).toBe(200);
+    expect((await resetAll()).status).toBe(200);
+    const generation = ((await (await adminRequest("/api/admin/stats")).json()) as AdminStats).generation;
+    expect((await adminRequest("/api/admin/reset", { confirm: "RESET", answer: "wrong", generation })).status).toBe(403);
+    expect((await adminRequest("/api/admin/reset", { confirm: "RESET" } as never)).status).toBe(400);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats).toMatchObject({ eventStatus: "waiting", participants: 0 });
+  });
+
+  test("受付を再開すると世代が進み、古い世代のリセットは再開後の参加者を消せない", async () => {
+    await setStatus("open");
+    await new Player().join("ひとりめ");
+    await setStatus("closed");
+    const closedGeneration = ((await (await adminRequest("/api/admin/stats")).json()) as AdminStats).generation;
+    // 受付を開き直すと参加者が増え得るので、世代が進む
+    await setStatus("open");
+    const reopenedGeneration = ((await (await adminRequest("/api/admin/stats")).json()) as AdminStats).generation;
+    expect(reopenedGeneration).toBeGreaterThan(closedGeneration);
+    await new Player().join("ふたりめ");
+    // 受付を閉じた時点の世代で確かめたリセットは、再開後の参加者まで消せないよう拒否される
+    const stale = await adminRequest("/api/admin/reset", { confirm: "RESET", answer: RESET_ANSWER, generation: closedGeneration });
+    expect(stale.status).toBe(409);
+    expect(((await stale.json()) as { error: string }).error).toBe("stale-generation");
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.participants).toBe(2);
   });
 });
 

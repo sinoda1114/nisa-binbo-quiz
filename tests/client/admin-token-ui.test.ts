@@ -6,6 +6,7 @@ describe("adminTokenErrorMessage", () => {
     const message = "管理トークンに使えない文字が入っています。貼り付けを確かめてください";
     expect(adminTokenErrorMessage("0123456789abcdef0123456789abcdef")).toBeNull();
     expect(adminTokenErrorMessage("!x~".repeat(11))).toBeNull();
+    expect(adminTokenErrorMessage("1234567")).toBe("管理トークンは8文字以上で入力してください");
     expect(adminTokenErrorMessage("0123456789abcdef 0123456789abcdef")).toBe(message);
     expect(adminTokenErrorMessage("é123456789abcdef0123456789abcdef")).toBe(message);
   });

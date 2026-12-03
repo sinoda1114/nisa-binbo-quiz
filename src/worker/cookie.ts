@@ -32,6 +32,13 @@ function importKey(secret: string): Promise<CryptoKey> {
 
 const PID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+
+export async function hmacSha256Hex(value: string, secret: string): Promise<string> {
+  const sig = await crypto.subtle.sign("HMAC", await importKey(secret), encoder.encode(value));
+  return [...new Uint8Array(sig)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+
 export async function signPid(pid: string, secret: string): Promise<string> {
   if (!PID_PATTERN.test(pid)) throw new Error("pid must be a lowercase UUID");
   const sig = await crypto.subtle.sign("HMAC", await importKey(secret), encoder.encode(pid));
@@ -45,7 +52,8 @@ export async function verifyPid(value: string | undefined, secret: string): Prom
   const parts = value.split(".");
   if (parts.length !== 2) return null;
   const [pid, sigText] = parts;
-  if (!pid) return null;
+  // 署名するときだけでなく確かめる側でも UUID に限る。同じ鍵で別の用途に作った値を参加者の Cookie として流用できないようにする
+  if (!pid || !PID_PATTERN.test(pid)) return null;
   const sig = fromBase64Url(sigText);
   // 表記を 1 通りに限る（最後の文字の捨てられるビットだけ違う別表記を受け付けない）
   if (!sig || toBase64Url(sig.buffer) !== sigText) return null;

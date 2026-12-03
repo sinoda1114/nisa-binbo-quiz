@@ -116,6 +116,8 @@ export interface AdminStats {
   byStep: Record<string, number>;
   /** 本番の問題ごとの回答数と正答数（ニックネームを含まない。イベント後、全消去の前に控える。仕様書 §7） */
   questions: { qid: string; answered: number; correct: number }[];
+  /** イベントの世代。リセットのたびに進む。確認画面を開いた時点の値を送り、開いたままの画面からの消去を弾く */
+  generation: number;
 }
 
 export type ApiErrorCode =
@@ -132,4 +134,13 @@ export type ApiErrorCode =
   | "no-participant"
   | "not-current"
   | "not-available"
-  | "invalid-transition";
+  | "invalid-transition"
+  | "rate-limited"
+  | "server-misconfigured"
+  | "auth-expired"
+  | "pin-retired"
+  | "bad-reset-answer"
+  | "stale-generation"
+  | "reset-requires-recovery"
+  | "reset-locked"
+  | "config-skew";

@@ -11,12 +11,17 @@ export function stats(overrides: Partial<AdminStats> = {}): AdminStats {
     finished: 0,
     byStep: { practice: 0, "waiting-start": 0, done: 0, result: 1 },
     questions: [],
+    generation: 0,
     ...overrides,
   };
 }
 
 export function jsonResponse(body: unknown): Response {
   return { ok: true, json: async () => body } as Response;
+}
+
+export function forbiddenResponse(): Response {
+  return { ok: false, json: async () => ({ error: "forbidden" }), headers: { get: () => null } } as unknown as Response;
 }
 
 export async function registerAdminDom(): Promise<void> {
@@ -27,6 +32,8 @@ export async function renderAdmin(fetchImpl: typeof fetch): Promise<{ dispose: D
   const fetchMock = vi.fn(fetchImpl);
   vi.stubGlobal("fetch", fetchMock);
   window.fetch = fetchMock as unknown as typeof fetch;
+  // AdminApp はモジュール内にログアウトの確認状態を持つ。テスト間で漏れないよう読み込み直す
+  vi.resetModules();
   const [{ render }, { createComponent }, { AdminApp }] = await Promise.all([
     import("solid-js/web"),
     import("solid-js"),
@@ -41,6 +48,7 @@ export async function flush(times = 2): Promise<void> {
 }
 
 export async function submitToken(token: string): Promise<void> {
+  await flush(5);
   const input = document.querySelector<HTMLInputElement>("input[type=password]");
   const form = document.querySelector("form");
   if (!input || !form) throw new Error("sign-in form not rendered");
@@ -53,6 +61,8 @@ export async function submitToken(token: string): Promise<void> {
 export function cleanupAdminDom(): void {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
+  // ログアウト未確認の永続フラグがテスト間に漏れないようにする
+  window.localStorage.clear();
 }
 
 export async function unregisterAdminDom(): Promise<void> {

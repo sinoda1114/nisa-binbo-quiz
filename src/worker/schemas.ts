@@ -19,7 +19,7 @@ export const removeBody = z.object({ nickname: z.string().max(512) });
 export const statusBody = z.object({ status: z.enum(["open", "closed", "revealed"]) });
 
 /** 取り消せない操作なので、決まった文字列を添えたときだけ受け付ける */
-export const resetBody = z.object({ confirm: z.literal("RESET") });
+export const resetBody = z.object({ confirm: z.literal("RESET"), answer: z.string().trim().min(1), generation: z.number().int() });
 
 /** 同期クイズの開始も受付を閉じる操作なので、決まった文字列を添えたときだけ受け付ける */
 export const startBody = z.object({ confirm: z.literal("START") });
