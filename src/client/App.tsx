@@ -476,8 +476,8 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
   return <p class="fineprint">{text()}</p>;
 }
 
-// 「ここから本番です」の案内を開いたことは localStorage に覚え、再読み込みやブラウザの開き直しでも案内から再開できるようにする。
-// 前の参加の名残が次の参加に混ざらないよう、新しい参加が始まるとき・待機画面へ進めたとき・本番に追いついたときは忘れる
+// 「ここから本番です」の案内を開いたことは、開いた人の名前とともに localStorage に覚え、再読み込みやブラウザの開き直しでも案内から再開できるようにする。
+// 名残がほかの参加に混ざらないよう、新しい参加が始まるとき・待機画面へ進めたとき・本番に追いついたときは忘れ、違う名前で残っていれば復元しない
 const PREMAIN_KEY = "premain-open";
 function clearPreMainFlag() {
   try {
@@ -497,9 +497,16 @@ function FeedbackScreen(props: {
   const [error, setError] = createSignal("");
   // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう。
   // 開いたことの保存と復元は、再読み込みで練習の判定へ戻っても案内から再開するためのもの
+  // 復元するのは同じ名前の参加のときだけ。違う名前で残っていた名残はここで捨てる
   const readPreMain = () => {
     try {
-      return window.localStorage.getItem(PREMAIN_KEY) === "1";
+      const saved = window.localStorage.getItem(PREMAIN_KEY);
+      if (saved === null) return false;
+      if (saved !== (props.state.nickname ?? "")) {
+        window.localStorage.removeItem(PREMAIN_KEY);
+        return false;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -509,7 +516,7 @@ function FeedbackScreen(props: {
     setShowPreMainRaw(open);
     try {
       if (open) {
-        window.localStorage.setItem(PREMAIN_KEY, "1");
+        window.localStorage.setItem(PREMAIN_KEY, props.state.nickname ?? "");
       } else {
         window.localStorage.removeItem(PREMAIN_KEY);
       }
