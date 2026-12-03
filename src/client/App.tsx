@@ -234,7 +234,12 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
     const asRejoin = rejoin();
     const actionRevision = props.beginAction();
     try {
+      // 送信の前に消す。参加の識別子は画面側から見えず、同じ名前の別の参加に古い案内を復元できないため。
+      // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
+      clearPreMainFlag();
       const res = await api.join(nickname(), code(), asRejoin);
+      // 再入場でも消す。参加の識別子は画面側からは見えないので、同じ名前の別の参加に古い案内を復元しないための代償。
+      // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
       rememberJoinCode(code());
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       props.onJoined(res.state, actionRevision);
@@ -412,8 +417,9 @@ function QuestionScreen(props: {
       <div class="meter" style={{ "--fill": `${(leftMs() / 30000) * 100}%` }} />
       <Show when={isPractice()}>
         <p class="practice-stamp">練習です</p>
+        <p class="practice-note" id="practice-note">答えは点数に入りません</p>
       </Show>
-      <h1 class="question-text" tabindex="-1" ref={headingRef}>{question()?.text}</h1>
+      <h1 class="question-text" tabindex="-1" ref={headingRef} aria-describedby={isPractice() ? "practice-note" : undefined}>{question()?.text}</h1>
       <div class="choices" aria-label="回答の選択肢">
         <For each={question()?.choices ?? []}>
           {(choice, index) => (
@@ -473,6 +479,17 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
   return <p class="fineprint">{text()}</p>;
 }
 
+// 「ここから本番です」の案内を開いたことは、開いた人の名前とともに localStorage に覚え、再読み込みやブラウザの開き直しでも案内から再開できるようにする。
+// 名残がほかの参加に混ざらないよう、新しい参加が始まるとき・待機画面へ進めたとき・本番に追いついたときは忘れ、違う名前で残っていれば復元しない
+const PREMAIN_KEY = "premain-open";
+function clearPreMainFlag() {
+  try {
+    window.localStorage.removeItem(PREMAIN_KEY);
+  } catch {
+    // 保存できない環境でも動きは変えない
+  }
+}
+
 function FeedbackScreen(props: {
   state: StateView;
   onNext: (state: StateView, actionRevision: number) => void;
@@ -481,13 +498,64 @@ function FeedbackScreen(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう。
+  // 開いたことの保存と復元は、再読み込みで練習の判定へ戻っても案内から再開するためのもの
+  // 復元するのは同じ名前の参加のときだけ。違う名前で残っていた名残はここで捨てる
+  const readPreMain = () => {
+    try {
+      const saved = window.localStorage.getItem(PREMAIN_KEY);
+      if (saved === null) return false;
+      if (saved !== (props.state.nickname ?? "")) {
+        window.localStorage.removeItem(PREMAIN_KEY);
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const [showPreMain, setShowPreMainRaw] = createSignal(readPreMain());
+  const setShowPreMain = (open: boolean) => {
+    setShowPreMainRaw(open);
+    try {
+      if (open) {
+        window.localStorage.setItem(PREMAIN_KEY, props.state.nickname ?? "");
+      } else {
+        window.localStorage.removeItem(PREMAIN_KEY);
+      }
+    } catch {
+      // プライベートモードなどで保存できなくても、画面上の動きは変えない
+    }
+  };
   const result = () => props.state.lastResult;
   // 解説の文字列を先にメモ化し、文字列が変わったときだけ行配列を作り直す。
   // 配列を直接メモ化すると、状態取得ごとの新しい配列が「変更」と見なされ、段落が作り直されて選択範囲が失われる
   const explanationText = createMemo(() => result()?.explanation ?? "");
   const lines = createMemo(() => explanationLines(explanationText()));
   let stampRef!: HTMLDivElement;
+  let preMainRef!: HTMLHeadingElement;
   onMount(() => stampRef?.focus());
+  // 判定画面が外れるときは必ず保存を消す。本番の出題へ進むときは画面の内側ではなく外れるので、ここで掃除する
+  onCleanup(clearPreMainFlag);
+  // 案内画面の表示・非表示の切り替わりにだけフォーカスを移す。
+  // 通信復帰で本番の判定へ直接切り替わると部品は作り直されないので、onMount ではなくここで判定へフォーカスする
+  // 本番の結果へ追いついたら案内の状態自体も戻す。練習の結果がまた届く経路ができても案内が再び出ないようにする
+  createEffect(() => {
+    if (showPreMain() && result()?.isPractice === false) setShowPreMain(false);
+  });
+  let wasPreMain = false;
+  createEffect(() => {
+    const nowPreMain = showPreMain() && result()?.isPractice === true;
+    // 切り替わりの瞬間だけ移す。定期取得のたびに動かすと、ボタンへ進んだ利用者からフォーカスを奪い続ける
+    if (nowPreMain !== wasPreMain) {
+      if (nowPreMain) {
+        preMainRef?.focus();
+      } else {
+        stampRef?.focus();
+      }
+      wasPreMain = nowPreMain;
+    }
+  });
 
   async function advance() {
     if (busy()) return;
@@ -496,6 +564,8 @@ function FeedbackScreen(props: {
     const actionRevision = props.beginAction();
     try {
       props.onNext(await api.next(props.state.step), actionRevision);
+      // 進めたことが確定してから忘れる。応答待ちのあいだや失敗時は案内にとどまり、やり直せるようにする
+      setShowPreMain(false);
     } catch {
       setError("次へ進めませんでした。状態を確かめています…");
       await props.refresh(true);
@@ -504,7 +574,26 @@ function FeedbackScreen(props: {
     }
   }
 
+  // 本番への切り替えを告げる中間画面。サーバーの段ではなく、練習の判定と待機画面の間に画面側で挟む。
+  // 開いたまま端末をロックして本番に追いつかれたときは、定期取得で練習以外の結果が届くので閉じる
+  const preMain = (
+    <section class="sheet">
+      <p class="kicker">練習終了</p>
+      <h1 class="headline" tabindex="-1" ref={preMainRef}>ここから本番です</h1>
+      <div class="notice">
+        <p class="lead">次から {props.state.totalQuestions} 問はすべて採点されます。全員で同時に始めるので、準備ができたら進んでください。</p>
+      </div>
+      <Show when={error()}>
+        <p class="error" role="alert">{error()}</p>
+      </Show>
+      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
+        {busy() ? "進んでいます…" : "本番の待機画面へ進む"}
+      </button>
+    </section>
+  );
+
   return (
+    <Show when={!(showPreMain() && result()?.isPractice)} fallback={preMain}>
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
       <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
@@ -534,11 +623,17 @@ function FeedbackScreen(props: {
         <p class="error" role="alert">{error()}</p>
       </Show>
       <Show when={result()?.isPractice || props.state.nextChangeMs === undefined}>
-        <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
-          {busy() ? "進んでいます…" : result()?.isPractice ? "本番の待機画面へ進む" : "次の画面へ進む"}
+        <button
+          class="btn btn-primary"
+          type="button"
+          disabled={busy()}
+          onClick={() => (result()?.isPractice ? setShowPreMain(true) : void advance())}
+        >
+          {busy() ? "進んでいます…" : result()?.isPractice ? "次へ進む" : "次の画面へ進む"}
         </button>
       </Show>
     </section>
+    </Show>
   );
 }
 

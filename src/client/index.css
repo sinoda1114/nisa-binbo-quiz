@@ -296,6 +296,13 @@ input {
   transition: width 100ms linear;
 }
 
+.practice-note {
+  align-self: flex-start;
+  margin: 0.2rem 0 0;
+  font-weight: 700;
+  color: var(--vermillion);
+}
+
 .practice-stamp {
   align-self: flex-start;
   margin: 0;

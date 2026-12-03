@@ -6,13 +6,19 @@ import { ADMIN_TOKEN, BASE_URL, JOIN_CODE } from "./test-config";
 const QR_URL = `/#c=${encodeURIComponent(JOIN_CODE)}`;
 const names = ["あおい", "ひなた", "補助1", "補助2", "補助3", "補助4"];
 
-async function joinFromScreen(page: Page, nickname: string) {
+async function joinToInterstitial(page: Page, nickname: string) {
   await page.goto(QR_URL);
   await page.getByLabel("ニックネーム（12文字まで）").fill(nickname);
   await page.getByRole("button", { name: "参加する" }).click();
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   await page.locator(".btn-choice").first().click();
   await expect(page.getByText("練習の判定")).toBeVisible();
+  await page.getByRole("button", { name: "次へ進む" }).click();
+  await expect(page.getByRole("heading", { name: "ここから本番です" })).toBeVisible();
+}
+
+async function joinFromScreen(page: Page, nickname: string) {
+  await joinToInterstitial(page, nickname);
   await page.getByRole("button", { name: "本番の待機画面へ進む" }).click();
   await expect(page.getByRole("heading", { name: /準備できました/ })).toBeVisible();
 }
@@ -96,6 +102,41 @@ test("通信が戻ると警告が消え、同期開始に追いつく", async ({
     await context.setOffline(false);
     await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 25_000 });
     await waitForQuestion(page, 1);
+  } finally {
+    await context.close();
+  }
+});
+
+test("案内画面にとどまったまま本番の判定へ追いついても、案内が残らない", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const open = await request.post(`${BASE_URL}/api/admin/status`, {
+    headers: { Origin: BASE_URL, Authorization: `Bearer ${ADMIN_TOKEN}` },
+    data: { status: "open" },
+  });
+  expect(open.ok()).toBeTruthy();
+  const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 390, height: 844 } });
+  try {
+    const page = await context.newPage();
+    // 練習を終えて「ここから本番です」の案内画面で止める
+    await joinToInterstitial(page, names[1]);
+    // 再読み込みしても案内画面から再開する
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "ここから本番です" })).toBeVisible();
+    // 端末をロックした場合を模して通信を止め、第 1 問の出題と締切が過ぎるまで待つ
+    await context.setOffline(true);
+    const start = await request.post(`${BASE_URL}/api/admin/start`, {
+      headers: { Origin: BASE_URL, Authorization: `Bearer ${ADMIN_TOKEN}` },
+      data: { confirm: "START" },
+    });
+    expect(start.ok()).toBeTruthy();
+    await expect.poll(async () => {
+      const state = await context.request.get(`${BASE_URL}/api/state`);
+      return ((await state.json()) as StateView).phase;
+    }, { timeout: 60_000, intervals: [1_000] }).toBe("feedback");
+    // 通信が戻ると、練習と本番で同じ判定画面の部品が使い回されても案内は閉じ、本番の判定が出る
+    await context.setOffline(false);
+    await expect(page.getByRole("heading", { name: "ここから本番です" })).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("第 1 問の判定")).toBeVisible({ timeout: 15_000 });
   } finally {
     await context.close();
   }
