@@ -6,7 +6,7 @@ import { ADMIN_TOKEN, BASE_URL, JOIN_CODE } from "./test-config";
 const QR_URL = `/#c=${encodeURIComponent(JOIN_CODE)}`;
 const names = ["あおい", "ひなた", "補助1", "補助2", "補助3", "補助4"];
 
-async function joinFromScreen(page: Page, nickname: string) {
+async function joinToInterstitial(page: Page, nickname: string) {
   await page.goto(QR_URL);
   await page.getByLabel("ニックネーム（12文字まで）").fill(nickname);
   await page.getByRole("button", { name: "参加する" }).click();
@@ -15,6 +15,10 @@ async function joinFromScreen(page: Page, nickname: string) {
   await expect(page.getByText("練習の判定")).toBeVisible();
   await page.getByRole("button", { name: "次へ進む" }).click();
   await expect(page.getByRole("heading", { name: "ここから本番です" })).toBeVisible();
+}
+
+async function joinFromScreen(page: Page, nickname: string) {
+  await joinToInterstitial(page, nickname);
   await page.getByRole("button", { name: "本番の待機画面へ進む" }).click();
   await expect(page.getByRole("heading", { name: /準備できました/ })).toBeVisible();
 }
@@ -114,14 +118,7 @@ test("案内画面にとどまったまま本番の判定へ追いついても�
   try {
     const page = await context.newPage();
     // 練習を終えて「ここから本番です」の案内画面で止める
-    await page.goto(QR_URL);
-    await page.getByLabel("ニックネーム（12文字まで）").fill(names[1]);
-    await page.getByRole("button", { name: "参加する" }).click();
-    await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
-    await page.locator(".btn-choice").first().click();
-    await expect(page.getByText("練習の判定")).toBeVisible();
-    await page.getByRole("button", { name: "次へ進む" }).click();
-    await expect(page.getByRole("heading", { name: "ここから本番です" })).toBeVisible();
+    await joinToInterstitial(page, names[1]);
     // 端末をロックした場合を模して通信を止め、第 1 問の出題と締切が過ぎるまで待つ
     await context.setOffline(true);
     const start = await request.post(`${BASE_URL}/api/admin/start`, {

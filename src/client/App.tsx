@@ -494,6 +494,10 @@ function FeedbackScreen(props: {
   onMount(() => stampRef?.focus());
   // 案内画面の表示・非表示の切り替わりにだけフォーカスを移す。
   // 通信復帰で本番の判定へ直接切り替わると部品は作り直されないので、onMount ではなくここで判定へフォーカスする
+  // 本番の結果へ追いついたら案内の状態自体も戻す。練習の結果がまた届く経路ができても案内が再び出ないようにする
+  createEffect(() => {
+    if (showPreMain() && result()?.isPractice === false) setShowPreMain(false);
+  });
   let wasPreMain = false;
   createEffect(() => {
     const nowPreMain = showPreMain() && result()?.isPractice === true;
