@@ -235,8 +235,9 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
     const actionRevision = props.beginAction();
     try {
       const res = await api.join(nickname(), code(), asRejoin);
-      // 再入場は同じ参加の続きなので消さない。消すのは新しい参加が始まるときだけ
-      if (!asRejoin) clearPreMainFlag();
+      // 再入場でも消す。参加の識別子は画面側からは見えないので、同じ名前の別の参加に古い案内を復元しないための代償。
+      // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
+      clearPreMainFlag();
       rememberJoinCode(code());
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       props.onJoined(res.state, actionRevision);
