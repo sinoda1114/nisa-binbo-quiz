@@ -234,10 +234,12 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
     const asRejoin = rejoin();
     const actionRevision = props.beginAction();
     try {
+      // 送信の前に消す。参加の識別子は画面側から見えず、同じ名前の別の参加に古い案内を復元できないため。
+      // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
+      clearPreMainFlag();
       const res = await api.join(nickname(), code(), asRejoin);
       // 再入場でも消す。参加の識別子は画面側からは見えないので、同じ名前の別の参加に古い案内を復元しないための代償。
       // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
-      clearPreMainFlag();
       rememberJoinCode(code());
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       props.onJoined(res.state, actionRevision);
@@ -533,6 +535,8 @@ function FeedbackScreen(props: {
   let stampRef!: HTMLDivElement;
   let preMainRef!: HTMLHeadingElement;
   onMount(() => stampRef?.focus());
+  // 判定画面が外れるときは必ず保存を消す。本番の出題へ進むときは画面の内側ではなく外れるので、ここで掃除する
+  onCleanup(clearPreMainFlag);
   // 案内画面の表示・非表示の切り替わりにだけフォーカスを移す。
   // 通信復帰で本番の判定へ直接切り替わると部品は作り直されないので、onMount ではなくここで判定へフォーカスする
   // 本番の結果へ追いついたら案内の状態自体も戻す。練習の結果がまた届く経路ができても案内が再び出ないようにする
