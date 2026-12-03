@@ -7,4 +7,6 @@ export const TEST_BINDINGS = {
   SHUFFLE_SECRET: "test-shuffle-secret-0123456789abcdef",
   ADMIN_TOKEN,
   JOIN_CODE,
+  ADMIN_RECOVERY_TOKEN: "test-recovery-token-0123456789abcdef",
+  ADMIN_RESET_ANSWER: "test-reset-answer",
 };

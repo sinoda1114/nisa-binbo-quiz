@@ -101,7 +101,12 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、結果発表の後は戻せない。同期クイズの開始後に受付へは戻せない | F-09 |
 | `POST /api/admin/start` | `{ "confirm": "START" }` で同期クイズを始める（管理トークン必須）。受付を閉じ、全員を同じ第 1 問へ進める。開始の 3 秒前から予告し、その間は全員の画面が開始待ちで `nextChangeMs` が開始時刻を指す（予告中に届いた回答は `not-current`）。2 回目は何もしない。開始できないときは `409`（`invalid-transition`）に理由の `reason` を添える: `closing`（発表の処理中）/ `already-finished`（発表済み・完走済み）/ `not-open`（受付の状態が開始に合わない）/ `no-participants`（参加者 0 人）/ `stale-data`（旧版やリハーサルの回答・配信の記録が残る。reset が必要） | F-02, F-09 |
 | `POST /api/admin/remove` | `{ nickname }` の参加者を 1 人、回答ごと消す（荒らしの参加者の片づけ。管理トークン必須）。結果発表後は最終順位を確定させるため `409`（`not-available`）で消せない。終了後の消去は reset を使う | F-09 |
-| `POST /api/admin/reset` | `{ "confirm": "RESET" }` を添えたときだけ、参加者・回答・イベント状態をすべて消す（リハーサルの後とイベント終了後。管理トークン必須） | §7 |
+| `POST /api/admin/logout` | 管理セッション Cookie を消す。認証は要らない（自分の Cookie を消すだけ）。CSRF は Origin / Sec-Fetch-Site と SameSite=Strict で防ぐ | F-09 |
+| `POST /api/admin/reset` | `{ "confirm": "RESET", "answer": "<秘密の質問への回答>", "generation": <stats で確かめた世代> }` を添えたときだけ、参加者・回答・イベント状態を消す（リハーサルの後とイベント終了後。非常用トークン必須（PIN・管理セッションでは `403 reset-requires-recovery` で拒否。32 文字以上の管理トークンの運用では管理トークン）。世代が合わないときは `409 stale-generation` で、その要求は回答の誤り回数に数えない（照合より先に世代を見る）。PIN 認証の失敗回数とロックは残す。回答の誤りは認証の方法に関係なく全体で 3 回数えると完全にロックされ（`reset-locked`）、正解も受け付けない。解除はシークレット `ADMIN_RESET_ANSWER` の値を更新する（値ごとに数えるため）。10 分で解けないので、総当たりの試行は根本から 3 回に絞られる） | §7 |
+
+リセットには管理認証に加えて秘密の質問への正しい回答が要る。質問も回答も画面には出ず、回答は `ADMIN_RESET_ANSWER` シークレットにだけ置く。誤りは `403 bad-reset-answer`。誤りの回数は正解しても戻らず、同じ回答の値のままでは累積する。完全にロックされたときの解除は、回答を**新しい値へ**更新する（元の値へ戻しても古い回数が残っていて解けない）。シークレットを更新したらすぐ `/api/health` を確かめる。値の形式を誤ると全経路が `500 server-misconfigured` になるが、直ちに正しい値へ更新し直せば戻る。
+
+32 文字未満の管理トークンでは、同じ送信元で 5 回、または送信元を変えた合計で 100 回認証に失敗すると 10 分間 `429`（`rate-limited`）を返す。送信元は IPv4 アドレスごと、IPv6 は /64 の単位で数える（ホスト部を変えた回避を防ぐ）。正しいトークンが 1 回入ると、その送信元の失敗回数は消える。全体の失敗回数は時間窓まで残る。時間窓の上限とは別に、失敗は管理トークンの値ごとに累計 500 回まで数え、達すると PIN の認証は時間を置いても解けない `403 pin-retired` になる（時間窓の上限は繰り返し解けるため、累計で総当たりの総量を止める）。正しい PIN で入っても累計は消えない。累計は管理トークンの値に紐づくので、運営者が `ADMIN_TOKEN` を新しい値へ入れ替えれば数え直しになり解除される（時間窓のロックは送信元と全体で数える値なので入れ替えでは消えないが、10 分で自然に解ける）。非常用トークンと発行済みの管理セッションはこのロックの対象外。PIN は `12345678` のような推測されやすい値ではなく、乱数から作る。32 文字以上の管理トークンでは、このロックはかけない。PIN の認証に成功した端末には、現在の管理トークンに紐づく HttpOnly の管理セッションを 12 時間発行し、そのセッションはロックの対象外にする。セッションのある端末でも、Bearer トークンが添えられていれば Cookie ではなくその値を通常の上限つきで照合し、違えば `403` にする。Bearer スキームの大文字小文字は区別せず、壊れた Authorization はセッションへ逃がさない。32 文字以上の `ADMIN_RECOVERY_TOKEN` はデプロイ必須で、必ず先に登録してから管理トークンを PIN に切り替える（逆順だと切り替え直後に全経路が止まる）。これはロックの対象外の非常用トークンとし、32 文字以上の管理トークンの運用では受け付けない。非常用トークンが未設定か形式違いのときは、ワーカーは全経路を `server-misconfigured` の 500 で止め、`/api/health` も失敗する。必須シークレットの欠落も同じく 500 にし、デプロイ後すぐに気づけるようにする。
 
 ### `GET /api/state` の応答
 
@@ -146,7 +151,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | ランキング | 上位 5 人と自分の順位。5 問目後・9 問目後に全員同時へ差し込み、残り秒数を示しながら自動で次へ進む |
 | 完走後 | 得点、全問の正誤一覧、「結果発表をお待ちください」。順位は結果発表まで出さない |
 | 最終結果 | 結果発表後の最終順位。免責と基準日（2026 年 12 月時点）を表記 |
-| 管理（`/admin`） | 管理トークンを入力し、受付の開始・終了、同期クイズの開始、結果発表、参加者数と問題ごとの在席人数を操作する。トークンは URL や保存領域に残さない |
+| 管理（`/admin`） | 管理トークンを入力し、受付の開始・終了、同期クイズの開始、結果発表、参加者数と問題ごとの在席人数を操作する。トークンは URL や保存領域に残さない。PIN の認証に成功した端末には、トークンそのものではない HttpOnly の管理セッションを 12 時間発行する。PIN の初回認証後は Cookie だけで管理 API を呼び、共有端末では利用後にログアウトする |
 
 - 縦画面のみを想定。ボタンは親指で押せる大きさにする。正誤は色に加えて記号と文言でも示す。
 - 配色と文言のトーンは、既存の NISA 貧乏診断に合わせる。
@@ -165,9 +170,16 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 
 ## 7. 配置・運用
 
-- Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。Workers Builds の本番ビルドは `npm run build` を実行し、`npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json` で反映する。初回だけ、Worker にシークレットがないため、本番用の値だけを入れたファイルをプロジェクトの外（例: `~/.config/nisa-binbo-quiz/prod.vars`、権限は 600）に作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file ~/.config/nisa-binbo-quiz/prod.vars` でシークレットごと登録する。登録が済んだらこの平文ファイルは消し、2 回目以降は通常のデプロイ経路に戻す。Preview では本番のシークレットを引き継がないため、本番とは別の値を `npx wrangler preview base-config secret put COOKIE_SECRET`（`SHUFFLE_SECRET`・`ADMIN_TOKEN`・`JOIN_CODE` も同様）で Previews Base に登録する。
-- 管理トークンの文字種検査を入れた版を初めて本番へ出すときは、マージ前に本番・Preview の `ADMIN_TOKEN` が空白を含まない表示 ASCII だけかを確かめる。Cloudflare のシークレットは値を読み戻せないため、確かめられないときは `openssl rand -hex 24` で作り直して入れ替え、運営者の控えも更新する。ヘルスチェックはこの設定を見ないため、デプロイ後は管理画面の認証まで確かめる。
-- 管理トークン・Cookie の署名鍵・並べ替えの鍵・参加コードは、Cloudflare のシークレットに置く。管理トークンは 32 文字以上で、空白を含まない表示 ASCII（`!`〜`~`）だけにする。参加コードは会場の QR コードの URL のフラグメントにだけ載せる。`SHUFFLE_SECRET` は配信済みの問題の並びも決めるため、イベントの途中で変更しない。変えるときは参加者・回答を全消去してからにする。
-- イベント終了後に、問題ごとの正答率だけを控え（`GET /api/admin/stats` の `questions`）、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。
+- Workers にデプロイ。`main` マージで本番、feature ブランチは Preview。Workers Builds の本番ビルドは `npm run build` を実行し、`npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json` で反映する。初回だけ、Worker にシークレットがないため、本番用の値だけを入れたファイルをプロジェクトの外（例: `~/.config/nisa-binbo-quiz/prod.vars`、権限は 600）に作り、`npm run build` の後に `npx wrangler deploy --config dist/nisa_binbo_quiz/wrangler.json --secrets-file ~/.config/nisa-binbo-quiz/prod.vars` でシークレットごと登録する。登録が済んだらこの平文ファイルは消し、2 回目以降は通常のデプロイ経路に戻す。Preview では本番のシークレットを引き継がないため、本番とは別の値を `npx wrangler preview base-config secret put COOKIE_SECRET`（`SHUFFLE_SECRET`・`ADMIN_TOKEN`・`JOIN_CODE`・`ADMIN_RECOVERY_TOKEN`・`ADMIN_RESET_ANSWER` も同様）で Previews Base に登録する。
+- 管理トークンの文字種検査を入れた版を初めて本番へ出すときは、マージ前に本番・Preview の `ADMIN_TOKEN` が空白を含まない表示 ASCII だけかを確かめる。Cloudflare のシークレットは値を読み戻せないため、確かめられないときは `openssl rand -hex 24` で作り直して入れ替え、運営者の控えも更新する。ヘルスチェックはシークレットの欠落とトークンの形式（長さ・文字種）を検知するが、値の当たりまでは見ないため、デプロイ後は管理画面の認証まで確かめる。
+- 管理トークン・非常用トークン・Cookie の署名鍵・並べ替えの鍵・参加コードは、Cloudflare のシークレットに置く。非常用トークンを必須にした版を既存の環境へ初めて出すときは、反映前に本番と Previews Base の両方へ `ADMIN_RECOVERY_TOKEN` と `ADMIN_RESET_ANSWER` を登録する。先に反映するとデプロイが欠落検査で止まり、値のない Preview は `/api/health` を含む全 API が 500 になる。管理トークンは 8 文字以上で、空白を含まない表示 ASCII（`!`〜`~`）だけにする。8桁程度の短い PIN も使えるが、総当たりを抑えるため、32 文字未満の管理トークンでは同じ送信元で 5 回、送信元を変えた合計でも 100 回認証に失敗すると 10 分間 `429`（`rate-limited`）を返す。Cookie の署名鍵・並べ替えの鍵・参加コード・非常用トークンは 32 文字以上にする。非常用トークンも管理トークンと同じく、空白を含まない表示 ASCII（`!`〜`~`）だけにする（空白区切りのパスフレーズは受け付けない）。参加コードは会場の QR コードの URL のフラグメントにだけ載せる。`SHUFFLE_SECRET` は配信済みの問題の並びも決めるため、イベントの途中で変更しない。変えるときは参加者・回答を全消去してからにする。
+- リセット（全データ消去）は管理画面からはできず、裏側（CLI）からだけ行う。トークンと回答をコマンドへ直書きするとシェルの履歴に残るので、次のように非表示で読み取ってから実行し、終わったら `unset TOKEN ANSWER` する。回答の打ち間違いは正解しても戻らない永久の回数に数えられる（3 回で完全ロック）ので、回答は貼り付けで入れる。
+  1. `IFS= read -rs TOKEN` と `IFS= read -rs ANSWER` で入力する（`-r` が無いと、値に含まれるバックスラッシュが取り除かれ、正しい回答でも誤答として永久カウントを消費する）。`TOKEN` は PIN 運用では非常用トークン、32 文字以上の管理トークンの運用では管理トークン。
+  2. `curl -s -H "Authorization: Bearer $TOKEN" https://<ワーカーのホスト>/api/admin/stats` で `generation` を確かめる。
+  3. 本文は jq で組み立てる。シングルクォートの中では `$ANSWER` は展開されず、引用符やバックスラッシュを含む回答を埋め込むと JSON が壊れて、文字どおりの誤答として永久カウントを 1 つ消費する。
+     `jq -nc --arg answer "$ANSWER" --argjson generation <確かめた値> '{confirm:"RESET",answer:$answer,generation:$generation}' | curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @- https://<ワーカーのホスト>/api/admin/reset`
+  4. `409 stale-generation` なら世代を確かめ直してやり直す（世代の違う要求は回答の誤り回数に数えられない）。
+  なお実行中はトークンと回答がプロセスの引数に見える。運営者自身の端末で行い、ほかの人と共有する端末では実行しない。
+- イベント終了後に、問題ごとの正答率だけを控え（`GET /api/admin/stats` の `questions`）、ニックネーム・回答・得点を含む Durable Object のストレージを削除する。リセットは参加者・回答・イベント状態を消すが、PIN 認証と回答のロックの記録は総当たり対策のため残る。記録の識別子は、送信元が `COOKIE_SECRET`、PIN の累計と回答のロックが `ADMIN_RECOVERY_TOKEN` を鍵にした HMAC で伏せられている。`ADMIN_RECOVERY_TOKEN` を入れ替えると PIN の累計ロックと回答の完全ロックの識別子は数え直しになり解除される（入れ替えは紛失時だけの稀な操作にする）。完全に消すときは、リセットではなく Cloudflare のダッシュボードから Durable Object のストレージそのものを削除する。
 - 問題の正解と解説は、金融庁・国税庁などの公開情報で裏取りし、`docs/06_QUESTIONS_SELECTED.md` に出典を残す。
 - npm 運用は標準に従う（`package-lock.json` をコミット、CI は `npm ci`、`.npmrc` に `ignore-scripts=true`）。

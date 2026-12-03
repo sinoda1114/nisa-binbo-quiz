@@ -3,7 +3,9 @@ import type { AdminStats, AnswerResponse, EventStatus, Phase, QuestionView, Stat
 import type { Env } from "./env";
 import { decideJoin } from "./name";
 import type { RankInput } from "./ranking";
+import { hmacSha256Hex } from "./cookie";
 import { PRACTICE_INDEX, type ParticipantRow, RoomStore } from "./room-store";
+import { matchesSecret } from "./secret-match";
 import { GRACE_MS, TIME_LIMIT_MS, isExpired, judgeAnswer, timeoutAnswer } from "./scoring";
 import { applyOrder, shuffleOrder } from "./shuffle";
 import { STEPS, TOTAL_QUESTIONS, stepAt } from "./steps";
@@ -40,6 +42,68 @@ const FIRST_MAIN_STEP = 1;
 export const START_DELAY_MS = 3_000;
 /** 同期開始を拒否した理由。管理画面が次の操作（リセットなど）を案内できるようにする */
 export type StartRejectReason = "closing" | "already-finished" | "not-open" | "no-participants" | "stale-data";
+
+/** 短い管理 PIN を総当たりから守るため、送信元ごと・全体の失敗をまとめて数える期間とロック時間 */
+const ADMIN_FAILURE_WINDOW_MS = 10 * 60 * 1000;
+const ADMIN_FAILURE_LOCK_MS = 10 * 60 * 1000;
+export const ADMIN_IP_MAX_FAILURES = 5;
+export const ADMIN_GLOBAL_MAX_FAILURES = 100;
+const ADMIN_AUTH_KEY_PREFIX = "admin-auth:";
+const RESET_LOCK_KEY_PREFIX = "admin-auth:reset-lock:";
+// 秘密の質問は 3 回外すと完全にロックする。10 分ではなく永久。総当たりの試行を根本から絞る
+const RESET_ANSWER_MAX_FAILURES = 3;
+/** PIN の失敗の累計の上限。時間窓の上限は繰り返し解除されるため、累計で総当たりの総量を止める。
+    管理トークンの値ごとに数えるので、運営者がトークンを入れ替えれば解除できる（攻撃者には入れ替えられない） */
+export const ADMIN_PIN_CUMULATIVE_MAX_FAILURES = 500;
+const PIN_CUMULATIVE_KEY_PREFIX = "admin-auth:pin-cumulative:";
+const ADMIN_PENDING_MS = 60 * 1000;
+/** 照合中の確定を待つ最長時間。これを超えた待機は 429 に倒す */
+const ADMIN_AUTH_WAIT_MAX_MS = 4_000;
+/** キーごとの待機者の上限。集中したら待たせず 429 に倒し、回答処理を守る */
+const ADMIN_AUTH_MAX_WAITERS = 4;
+const ADMIN_CLEANUP_INTERVAL_MS = 60 * 1000;
+
+type AdminAuthState = { failures: number[]; pending: { id: string; at: number }[]; lockedUntil: number };
+
+/** 永久カウントの読み方。数字として読めない壊れた値は 0 ではなく無限大にし、上限の値に依らずロックが外れる側へ倒れないようにする */
+function parseLockCount(raw: string | null): number {
+  if (raw === null) return 0;
+  const value = Number.parseInt(raw, 10);
+  return Number.isFinite(value) ? value : Number.POSITIVE_INFINITY;
+}
+
+function parseAdminAuthState(raw: string | null): AdminAuthState {
+  if (!raw) return { failures: [], pending: [], lockedUntil: 0 };
+  try {
+    const value = JSON.parse(raw) as Partial<AdminAuthState>;
+    return {
+      failures: Array.isArray(value.failures) ? value.failures.filter((v): v is number => Number.isFinite(v)) : [],
+      pending: Array.isArray(value.pending)
+        ? value.pending.filter((v): v is { id: string; at: number } => typeof v?.id === "string" && Number.isFinite(v?.at))
+        : [],
+      lockedUntil: typeof value.lockedUntil === "number" && Number.isFinite(value.lockedUntil) ? value.lockedUntil : 0,
+    };
+  } catch {
+    return { failures: [], pending: [], lockedUntil: 0 };
+  }
+}
+
+function pruneAdminAuthState(state: AdminAuthState, now: number): AdminAuthState {
+  return {
+    failures: state.failures.filter((at) => now - at < ADMIN_FAILURE_WINDOW_MS),
+    pending: state.pending.filter((p) => now - p.at < ADMIN_PENDING_MS),
+    lockedUntil: state.lockedUntil,
+  };
+}
+
+/** 全体の失敗を数えるキーかどうか。送信元のキーは HMAC の 16 進なので "global" で終わらず、末尾の一致で見分けられる */
+function isGlobalAuthKey(attemptKey: string): boolean {
+  return attemptKey.endsWith("global");
+}
+
+function adminAuthLimit(attemptKey: string): number {
+  return isGlobalAuthKey(attemptKey) ? ADMIN_GLOBAL_MAX_FAILURES : ADMIN_IP_MAX_FAILURES;
+}
 
 /** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
 const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
@@ -86,6 +150,7 @@ export class EventRoom extends DurableObject<Env> {
   private generation = 0;
 
   private readonly settledSyncQuestions = new Set<number>();
+  private adminAuthCleanupAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -95,6 +160,161 @@ export class EventRoom extends DurableObject<Env> {
 
   async getStatus(): Promise<EventStatus> {
     return this.store.status();
+  }
+
+  /** 期限切れの管理認証記録を消す。送信元を変える攻撃で meta 表が増え続けないようにする */
+  private cleanupAdminAuth(now: number): void {
+    // 認証のたびに全行を書き直さない。期限切れの掃除は起きている DO では高々1分ごとにし、変わった行だけを書く
+    if (now - this.adminAuthCleanupAt < ADMIN_CLEANUP_INTERVAL_MS) return;
+    this.adminAuthCleanupAt = now;
+    for (const row of this.store.metaEntries(ADMIN_AUTH_KEY_PREFIX)) {
+      // 完全ロックの回数行と PIN の累計行は JSON ではなく永久に残す。掃除の対象外。
+      // ここで消すと時間をまたいだ累計が積み上がらず、永久ロックが一度も発動しなくなる
+      if (row.key.startsWith(RESET_LOCK_KEY_PREFIX) || row.key.startsWith(PIN_CUMULATIVE_KEY_PREFIX)) continue;
+      const state = pruneAdminAuthState(parseAdminAuthState(row.value), now);
+      const serialized = JSON.stringify(state satisfies AdminAuthState);
+      if (state.lockedUntil > now || state.failures.length > 0 || state.pending.length > 0) {
+        if (serialized !== row.value) this.store.setMetaValue(row.key, serialized);
+      } else {
+        this.store.deleteMetaValue(row.key);
+      }
+    }
+  }
+
+  /** 照合中の試行だけで枠が埋まったとき、確定を待って再判定する。確定すれば枠は外れ、失敗なら回数が増えるので待ちは必ず終わる */
+  private readonly adminAuthSettleWaiters = new Map<string, Array<() => void>>();
+
+  private waitForAdminAuthSettle(attemptKeys: string[], budgetMs: number): Promise<void> {
+    // 予算は管理画面のタイムアウトより短く刻む。呼び出し側が消えたあとに枠だけ確保される状態を避ける
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        for (const attemptKey of attemptKeys) {
+          const list = this.adminAuthSettleWaiters.get(attemptKey);
+          if (!list) continue;
+          const rest = list.filter((w) => w !== wake);
+          if (rest.length === 0) this.adminAuthSettleWaiters.delete(attemptKey);
+          else this.adminAuthSettleWaiters.set(attemptKey, rest);
+        }
+        resolve();
+      };
+      const wake = () => finish();
+      const timer = setTimeout(finish, Math.min(budgetMs, ADMIN_PENDING_MS + 500));
+      for (const attemptKey of attemptKeys) {
+        const list = this.adminAuthSettleWaiters.get(attemptKey) ?? [];
+        list.push(wake);
+        this.adminAuthSettleWaiters.set(attemptKey, list);
+      }
+    });
+  }
+
+  private notifyAdminAuthSettled(attemptKey: string): void {
+    const waiters = this.adminAuthSettleWaiters.get(attemptKey);
+    if (!waiters) return;
+    this.adminAuthSettleWaiters.delete(attemptKey);
+    for (const wake of waiters) wake();
+  }
+
+  /** 照合の前に試行枠を確保する。確認と記録をこの1呼び出しで済ませるので、同時要求が上限を抜けない */
+  /** 返り値はロック解除までの待ち時間。累計の上限へ達しているときは -1（永久。時間を置いても解けない） */
+  async beginAdminAuth(attemptKeys: string[], attemptId: string, cumulativeKey?: string, now = Date.now()): Promise<number> {
+    const startedAt = now;
+    for (;;) {
+      this.cleanupAdminAuth(now);
+      const entries = attemptKeys.map((attemptKey) => {
+        const key = ADMIN_AUTH_KEY_PREFIX + attemptKey;
+        return { attemptKey, key, state: pruneAdminAuthState(parseAdminAuthState(this.store.metaValue(key)), now) };
+      });
+      // 永久の停止は確定済みの失敗だけで決める。照合中の試行には正しい PIN も混じり得るので、
+      // 未確定の分まで数えると、上限の手前でまだ使える PIN に永久停止を返してしまう
+      if (cumulativeKey !== undefined && this.#pinCumulativeCount(cumulativeKey) >= ADMIN_PIN_CUMULATIVE_MAX_FAILURES) return -1;
+      let retryAfter = 0;
+      const pendingFullKeys: string[] = [];
+      for (const entry of entries) {
+        const limit = adminAuthLimit(entry.attemptKey);
+        if (entry.state.lockedUntil > now) {
+          retryAfter = Math.max(retryAfter, entry.state.lockedUntil - now);
+        } else if (entry.state.failures.length >= limit) {
+          entry.state.lockedUntil = now + ADMIN_FAILURE_LOCK_MS;
+          this.store.setMetaValue(entry.key, JSON.stringify(entry.state satisfies AdminAuthState));
+          retryAfter = Math.max(retryAfter, ADMIN_FAILURE_LOCK_MS);
+        } else if (entry.state.failures.length + entry.state.pending.length >= limit) {
+          pendingFullKeys.push(entry.attemptKey);
+        }
+      }
+      // 確定済みは上限に届かないが照合中を足すと上限に達するときは、並行の試行が上限を抜けないよう
+      // 全体の枠が埋まっているのと同じく確定を待つ。確定で失敗が上限に達すれば次は永久停止になり、
+      // 成功か失敗のどちらでも枠は外れるので待ちは必ず終わる
+      if (cumulativeKey !== undefined) {
+        const inFlightEntries = entries.filter((entry) => isGlobalAuthKey(entry.attemptKey));
+        const inFlight = inFlightEntries.reduce((sum, entry) => sum + entry.state.pending.length, 0);
+        if (inFlight > 0 && this.#pinCumulativeCount(cumulativeKey) + inFlight >= ADMIN_PIN_CUMULATIVE_MAX_FAILURES) {
+          for (const entry of inFlightEntries) {
+            if (!pendingFullKeys.includes(entry.attemptKey)) pendingFullKeys.push(entry.attemptKey);
+          }
+        }
+      }
+      if (retryAfter > 0) return retryAfter;
+      if (pendingFullKeys.length === 0) {
+        for (const entry of entries) {
+          entry.state.pending.push({ id: attemptId, at: now });
+          this.store.setMetaValue(entry.key, JSON.stringify(entry.state satisfies AdminAuthState));
+        }
+        return 0;
+      }
+      // 失敗ではなく照合中の試行だけで埋まっている。正しい PIN を拒否しないよう、先行の確定を待つ。
+      // ただし無制限には待たない。攻撃で待機が積み上がるのを止めるため、上限を超えたら通常どおり 429 にする
+      const remainingMs = startedAt + ADMIN_AUTH_WAIT_MAX_MS - now;
+      const waitersFull = pendingFullKeys.some((attemptKey) => (this.adminAuthSettleWaiters.get(attemptKey)?.length ?? 0) >= ADMIN_AUTH_MAX_WAITERS);
+      if (remainingMs <= 0 || waitersFull) {
+        const oldestPending = Math.min(...entries.flatMap((entry) => entry.state.pending.map((p) => p.at)));
+        return Number.isFinite(oldestPending) ? Math.max(1000, oldestPending + ADMIN_PENDING_MS - now) : 1000;
+      }
+      await this.waitForAdminAuthSettle(pendingFullKeys, remainingMs);
+      now = Date.now();
+    }
+  }
+
+  /** 照合結果を確定する。成功で消すのは送信元の失敗だけにし、全体の失敗は時間窓まで残す。
+      予約が期限切れで消えたあとの遅い確定は反映しない。新しいロックを古い成功で外さないためで、
+      戻り値は確定が有効だったかどうか（呼び出し元は無効ならセッションを発行しない） */
+  async finishAdminAuth(attemptKeys: string[], attemptId: string, success: boolean, cumulativeKey?: string, now = Date.now()): Promise<boolean> {
+    this.cleanupAdminAuth(now);
+    let valid = false;
+    let counted = false;
+    for (const attemptKey of attemptKeys) {
+      const key = ADMIN_AUTH_KEY_PREFIX + attemptKey;
+      const state = pruneAdminAuthState(parseAdminAuthState(this.store.metaValue(key)), now);
+      const wasPending = state.pending.some((p) => p.id === attemptId);
+      state.pending = state.pending.filter((p) => p.id !== attemptId);
+      if (wasPending) {
+        valid = true;
+        if (success) {
+          if (!isGlobalAuthKey(attemptKey)) {
+            state.failures = [];
+            state.lockedUntil = 0;
+          }
+        } else {
+          state.failures.push(now);
+          if (state.failures.length >= adminAuthLimit(attemptKey)) state.lockedUntil = now + ADMIN_FAILURE_LOCK_MS;
+        }
+      }
+      this.store.setMetaValue(key, JSON.stringify(state satisfies AdminAuthState));
+      this.notifyAdminAuthSettled(attemptKey);
+      counted ||= wasPending;
+    }
+    // 失敗の累計は時間窓に関係なく数え、正しい PIN で入っても消さない。消すと運営者が入るたびに攻撃者の分まで帳消しになる。
+    // キーは管理トークンの値から決まるので、運営者がトークンを入れ替えれば数え直しになる（＝解除の口）
+    if (cumulativeKey !== undefined && counted && !success) {
+      const key = PIN_CUMULATIVE_KEY_PREFIX + cumulativeKey;
+      this.store.setMetaValue(key, String(this.#pinCumulativeCount(cumulativeKey) + 1));
+    }
+    return valid;
+  }
+
+  /** 累計の読み出しはこのクラスの内側だけにする。RPC へ数を返す口を増やさない */
+  #pinCumulativeCount(cumulativeKey: string): number {
+    return parseLockCount(this.store.metaValue(PIN_CUMULATIVE_KEY_PREFIX + cumulativeKey));
   }
 
   /**
@@ -179,6 +399,9 @@ export class EventRoom extends DurableObject<Env> {
     this.store.setStatus("closed");
     this.store.setSyncProgress(FIRST_MAIN_STEP, startsAt);
     this.store.moveAllToStep(FIRST_MAIN_STEP, startsAt);
+    // 開始で回答が集まり始める。受付中に確認した世代のリセットが進行中のデータを消せないよう世代を進める。
+    // 進めるのは永続側だけにする。メモリ側は結果発表の待ち合わせの照合に使う
+    this.store.setMetaValue("reset_gen", String(this.currentGeneration() + 1));
     return { ok: true, status: "closed" };
   }
 
@@ -346,6 +569,7 @@ export class EventRoom extends DurableObject<Env> {
       finished: participants.filter((p) => p.finishedAt !== null).length,
       byStep,
       questions: this.questionCounts(),
+      generation: this.currentGeneration(),
     };
   }
 
@@ -391,6 +615,12 @@ export class EventRoom extends DurableObject<Env> {
       }
     } else {
       this.store.setStatus(next);
+      // 受付を開き直すと参加者が増え得る。開く前の世代で確認したリセットが、
+      // 再開後の参加者まで消さないように世代を進める。進めるのは永続側だけにする。
+      // メモリ側は結果発表の待ち合わせの照合に使うので、ここで動かすと発表処理が残る
+      if (next === "open") {
+        this.store.setMetaValue("reset_gen", String(this.currentGeneration() + 1));
+      }
     }
     return { ok: true, status: next };
   }
@@ -405,14 +635,83 @@ export class EventRoom extends DurableObject<Env> {
     return "removed";
   }
 
-  /** リハーサルの後や、イベント終了後に、参加者・回答・イベント状態をすべて消す（仕様書 §7） */
-  async reset(): Promise<void> {
-    await this.ctx.storage.deleteAll();
-    this.store.ensureSchema();
+  /** リセットの回答の失敗が上限へ達しているか。回答の値ごとに数える。
+      シークレットを更新すると別の値になるので、更新が解除の口になる */
+  #resetAnswerLocked(answerKey: string): boolean {
+    return parseLockCount(this.store.metaValue(`${RESET_LOCK_KEY_PREFIX}${answerKey}`)) >= RESET_ANSWER_MAX_FAILURES;
+  }
+
+  /** 回答の失敗を永久に数える。正解しても消えない。同期ストレージの読み書きだけで完結させ、並行の要求でも数え漏らさない */
+  #noteResetAnswerFailure(answerKey: string): void {
+    const key = `${RESET_LOCK_KEY_PREFIX}${answerKey}`;
+    this.store.setMetaValue(key, String(parseLockCount(this.store.metaValue(key)) + 1));
+  }
+
+  /** リセットの試行を確定する。回答の照合は呼び出し元に委ねず、このバインディングのシークレットでここが行う。
+      照合の結果を引数で受け取る作りだと、経路の追加やデプロイ切り替え中の別の版から確認なしで消去できてしまう。
+      照合とキーの導出（await を挟む）ではストレージに触れず、ロックの確認・失敗の計上・世代の照合と消去は
+      待ちを挟まない同期の1処理で行う。Durable Object は同期コードの途中で他の要求を割り込ませないので、
+      並行して送られた要求も上限を超えて照合できない。3 回目の失敗が確定したあとの要求は、正解でも消去を実行しない */
+  async tryResetWithAnswer(answer: string, expectedGeneration: number, answerFingerprint: string): Promise<"locked" | "wrong" | "reset" | "stale" | "skew"> {
+    const configured = this.env.ADMIN_RESET_ANSWER;
+    if (typeof configured !== "string" || configured.trim().length === 0) throw new Error("ADMIN_RESET_ANSWER is not configured");
+    const normalizedConfigured = configured.trim().normalize("NFC");
+    // シークレットを更新した直後は、ワーカーとこのバインディングで設定がずれることがある。
+    // ずれたまま照合すると、新しい正答を誤答として数え、古い回答で消去が通ってしまう。
+    // 呼び出し元が持つ設定の指紋と一致しなければ、消去も計上もせず再試行を促す。指紋は保存しないので、
+    // ストレージを読む人が手元で候補を照合する材料にはならない
+    const ownFingerprint = await hmacSha256Hex(`reset-fp:${normalizedConfigured}`, "reset-answer-fingerprint-fixed-key-000000");
+    if (answerFingerprint !== ownFingerprint) return "skew";
+    const answerOk = await matchesSecret(answer.trim().normalize("NFC"), normalizedConfigured, "ADMIN_RESET_ANSWER", 1);
+    // 識別子は非常用トークンを鍵にした HMAC にする。鍵なしのハッシュだと、ストレージを読める人が
+    // 3 回の上限とは無関係に手元で候補を照合できる（回答は推測しやすい値になりがち）。
+    // 非常用トークンは 32 文字以上の乱数で、入れ替えは紛失時だけの稀な操作とし、
+    // 入れ替えるとロックの累計は数え直しになる（解除の口は回答の更新が正規）。回答を更新しても識別子が変わりロックは解ける
+    // 非常用トークンは起動時の設定検査が保証している（無ければワーカーが全経路を止める）
+    const answerKey = await hmacSha256Hex(`reset-answer:${normalizedConfigured}`, this.env.ADMIN_RECOVERY_TOKEN as string);
+    // ここから同期の確定処理。世代の違う要求は何も数えずに差し戻す。受付の再開前に開いた確認画面や、
+    // 遅れて届いた再送が、現行のイベントの枠を誤って消費しないようにする。世代が違えば回答の正誤に関係なく
+    // 同じ応答なので、この経路からは回答の当たり外れも分からない
+    if (expectedGeneration !== this.currentGeneration()) return "stale";
+    if (this.#resetAnswerLocked(answerKey)) return "locked";
+    if (!answerOk) {
+      this.#noteResetAnswerFailure(answerKey);
+      return "wrong";
+    }
+    this.#applyReset();
+    return "reset";
+  }
+
+  /** テスト専用。HTTP 経路からは公開しない。PIN 認証の失敗回数とロックをすべて消す。
+      回答の完全ロックまで消える公開 RPC を本番に残さないため、テスト用のバインディングがない環境では例外にする */
+  testOnlyClearAdminAuth(): void {
+    if (this.env.NISA_TEST_AUTH_CLEAR !== "1") throw new Error("test-only method requires NISA_TEST_AUTH_CLEAR binding");
+    this.store.deleteMetaPrefix(ADMIN_AUTH_KEY_PREFIX);
+  }
+
+  /** イベントの世代。リセットのたびに進む。Durable Object が起き直しても残るようストレージに置き、
+      確認画面を開いた時点の値と消す直前の値を照合できるようにする */
+  currentGeneration(): number {
+    const raw = this.store.metaValue("reset_gen");
+    const parsed = raw === null ? 0 : Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  /** リハーサルの後や、イベント終了後に、参加者・回答・イベント状態をすべて消す（仕様書 §7）。
+      秘密の質問・ロック・世代の確認を必ず通すため、消去の実行は RPC から届かないプライベートメソッドに閉じ込める。
+      公開メソッドにすると、デプロイの切り替え中に残る旧版のワーカーや、今後の経路の追加から確認なしで呼べてしまう */
+  #applyReset(): void {
+    // イベントの参加者・回答は消すが、PIN の総当たりロックまで消えるとリセットが回避口になる。
+    // deleteAll で消して書き戻すと途中の停止で鍵を失うので、認証行には触れずイベント行だけを消す
+    // 永続側の世代は消す前に読む。reset_gen は認証行の接頭辞ではないので、イベント行と一緒に消える
+    const nextGeneration = this.currentGeneration() + 1;
+    this.store.deleteEventRows(ADMIN_AUTH_KEY_PREFIX);
     this.orderCache.clear();
     this.pendingAnswers.clear();
     this.settledSyncQuestions.clear();
     this.generation += 1;
+    // 永続側の世代はイベント行を消したあとに進める。消す途中で止まっても世代だけ先行しないように
+    this.store.setMetaValue("reset_gen", String(nextGeneration));
     // 旧イベントの結果発表待ちが残っていても、新しいイベントの回答を止めない。古い発表処理は世代の違いで無効になる
     this.revealClosing = false;
     this.revealClosingAt = null;

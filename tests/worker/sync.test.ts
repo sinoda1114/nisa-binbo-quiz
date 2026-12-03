@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, rewindSync, setStatus, startQuiz } from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, rewindSync, setStatus, startQuiz, resetAll} from "./helpers";
 
 beforeEach(async () => {
-  const res = await adminRequest("/api/admin/reset", { confirm: "RESET" });
+  const res = await resetAll();
   expect(res.status).toBe(200);
   await setStatus("open");
 });
