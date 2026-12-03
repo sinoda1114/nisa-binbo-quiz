@@ -235,6 +235,8 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
     const actionRevision = props.beginAction();
     try {
       const res = await api.join(nickname(), code(), asRejoin);
+      // 再入場は同じ参加の続きなので消さない。消すのは新しい参加が始まるときだけ
+      if (!asRejoin) clearPreMainFlag();
       rememberJoinCode(code());
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       props.onJoined(res.state, actionRevision);
@@ -474,6 +476,17 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
   return <p class="fineprint">{text()}</p>;
 }
 
+// 「ここから本番です」の案内を開いたことは localStorage に覚え、再読み込みやブラウザの開き直しでも案内から再開できるようにする。
+// 前の参加の名残が次の参加に混ざらないよう、新しい参加が始まるとき・待機画面へ進めたとき・本番に追いついたときは忘れる
+const PREMAIN_KEY = "premain-open";
+function clearPreMainFlag() {
+  try {
+    window.localStorage.removeItem(PREMAIN_KEY);
+  } catch {
+    // 保存できない環境でも動きは変えない
+  }
+}
+
 function FeedbackScreen(props: {
   state: StateView;
   onNext: (state: StateView, actionRevision: number) => void;
@@ -483,11 +496,10 @@ function FeedbackScreen(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう。
-  // 開いたことは sessionStorage に覚え、再読み込みで練習の判定へ戻っても案内から再開できるようにする
-  const PREMAIN_KEY = "premain-open";
+  // 開いたことの保存と復元は、再読み込みで練習の判定へ戻っても案内から再開するためのもの
   const readPreMain = () => {
     try {
-      return sessionStorage.getItem(PREMAIN_KEY) === "1";
+      return window.localStorage.getItem(PREMAIN_KEY) === "1";
     } catch {
       return false;
     }
@@ -497,9 +509,9 @@ function FeedbackScreen(props: {
     setShowPreMainRaw(open);
     try {
       if (open) {
-        sessionStorage.setItem(PREMAIN_KEY, "1");
+        window.localStorage.setItem(PREMAIN_KEY, "1");
       } else {
-        sessionStorage.removeItem(PREMAIN_KEY);
+        window.localStorage.removeItem(PREMAIN_KEY);
       }
     } catch {
       // プライベートモードなどで保存できなくても、画面上の動きは変えない
@@ -540,6 +552,8 @@ function FeedbackScreen(props: {
     const actionRevision = props.beginAction();
     try {
       props.onNext(await api.next(props.state.step), actionRevision);
+      // 進めたことが確定してから忘れる。応答待ちのあいだや失敗時は案内にとどまり、やり直せるようにする
+      setShowPreMain(false);
     } catch {
       setError("次へ進めませんでした。状態を確かめています…");
       await props.refresh(true);
@@ -560,7 +574,7 @@ function FeedbackScreen(props: {
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
-      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => { setShowPreMain(false); void advance(); }}>
+      <button class="btn btn-primary" type="button" disabled={busy()} onClick={() => void advance()}>
         {busy() ? "進んでいます…" : "本番の待機画面へ進む"}
       </button>
     </section>
