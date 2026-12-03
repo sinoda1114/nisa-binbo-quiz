@@ -412,9 +412,9 @@ function QuestionScreen(props: {
       <div class="meter" style={{ "--fill": `${(leftMs() / 30000) * 100}%` }} />
       <Show when={isPractice()}>
         <p class="practice-stamp">練習です</p>
-        <p class="practice-note">答えは点数に入りません</p>
+        <p class="practice-note" id="practice-note">答えは点数に入りません</p>
       </Show>
-      <h1 class="question-text" tabindex="-1" ref={headingRef}>{question()?.text}</h1>
+      <h1 class="question-text" tabindex="-1" ref={headingRef} aria-describedby={isPractice() ? "practice-note" : undefined}>{question()?.text}</h1>
       <div class="choices" aria-label="回答の選択肢">
         <For each={question()?.choices ?? []}>
           {(choice, index) => (
@@ -492,8 +492,20 @@ function FeedbackScreen(props: {
   let stampRef!: HTMLDivElement;
   let preMainRef!: HTMLHeadingElement;
   onMount(() => stampRef?.focus());
+  // 案内画面の表示・非表示の切り替わりにだけフォーカスを移す。
+  // 通信復帰で本番の判定へ直接切り替わると部品は作り直されないので、onMount ではなくここで判定へフォーカスする
+  let wasPreMain = false;
   createEffect(() => {
-    if (showPreMain()) preMainRef?.focus();
+    const nowPreMain = showPreMain() && result()?.isPractice === true;
+    // 切り替わりの瞬間だけ移す。定期取得のたびに動かすと、ボタンへ進んだ利用者からフォーカスを奪い続ける
+    if (nowPreMain !== wasPreMain) {
+      if (nowPreMain) {
+        preMainRef?.focus();
+      } else {
+        stampRef?.focus();
+      }
+      wasPreMain = nowPreMain;
+    }
   });
 
   async function advance() {
