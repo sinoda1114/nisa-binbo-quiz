@@ -38,6 +38,10 @@ const OFFLINE_WARNING = "通信が途切れています";
 const DISPLAY_SPREAD_MAX_MS = 3_000;
 /** 回答 API の応答時間の上限（明らかな詰まりだけを落とす。実測値はテストの注記に残す） */
 const ANSWER_LATENCY_MAX_MS = 5_000;
+/** 押す・入力するなどの操作の待ち時間の上限。締切を過ぎてボタンが押せなくなったとき、テスト全体の時間切れまで止まらずにすぐ失敗させる */
+const ACTION_TIMEOUT_MS = 10_000;
+/** ページの読み込みの待ち時間の上限。開発サーバーが依存を変換し直す初回の読み込みは遅いことがある */
+const NAVIGATION_TIMEOUT_MS = 60_000;
 
 interface Participant {
   plan: ParticipantPlan;
@@ -92,8 +96,15 @@ function contextFactory(browser: Browser, launchOptions: LaunchOptions): Context
   };
 }
 
+/** 手で作ったコンテキストには設定ファイルの操作の待ち時間が効かないので、ここで決める */
+function limitWaits(context: BrowserContext): BrowserContext {
+  context.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
+  return context;
+}
+
 async function newPhoneContext(newContext: ContextFactory): Promise<BrowserContext> {
-  const context = await newContext({ baseURL: ORIGIN, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const context = limitWaits(await newContext({ baseURL: ORIGIN, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }));
   await context.addInitScript(installTimeline);
   return context;
 }
@@ -443,7 +454,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
   };
 
   try {
-    const adminContext = await newContext({ baseURL: ORIGIN });
+    const adminContext = limitWaits(await newContext({ baseURL: ORIGIN }));
     contexts.push(adminContext);
     const admin = await adminContext.newPage();
     watch(admin, "管理画面");
@@ -459,7 +470,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       }),
     );
 
-    await test.step("受付: 管理画面で受付を開き、20 人が同時に参加する（重複名を含む）", async () => {
+    await test.step("受付と練習: 管理画面で受付を開き、20 人が同時に参加して各自のペースで練習する（重複名を含む）", async () => {
       await admin.goto("/admin");
       await admin.getByLabel("管理トークン").fill(ADMIN_LOGIN);
       await admin.getByRole("button", { name: "開く" }).click();
@@ -482,17 +493,26 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       const takenKeys = new Set(PLAN.flatMap((plan) => (plan.takenNameFirst ? [keyOf(plan.takenNameFirst)] : [])));
       const firsts = participants.filter((p) => takenKeys.has(keyOf(p.plan.name)));
       expect(firsts.map((p) => p.plan.key).sort()).toEqual(["p01", "p05"]);
-      await Promise.all(firsts.map((p) => join(p)));
+      // 練習の制限時間は参加した時点から数えるので（短縮サーバーでは 12 秒）、各自が参加の直後に練習へ進む
+      await Promise.all(firsts.map(async (p) => {
+        await join(p);
+        await practice(p);
+      }));
       const racers = participants.filter((p) => hasRole(p.plan, "name-race"));
       const others = participants.filter((p) => !firsts.includes(p) && !racers.includes(p));
-      await Promise.all([joinRace(racers), ...others.map((p) => join(p))]);
+      await Promise.all([
+        joinRace(racers).then(() => Promise.all(racers.map((p) => practice(p)))),
+        ...others.map(async (p) => {
+          await join(p);
+          await practice(p);
+        }),
+      ]);
       expect(new Set(participants.map((p) => p.name)).size).toBe(participants.length);
       await expect.poll(async () => (await adminStats(request)).participants).toBe(participants.length);
       await expect(admin.locator(".admin-counts")).toContainText(`参加者${participants.length}`);
     });
 
-    await test.step("練習: 各自のペースで答え、3 人は練習の途中のまま開始を待つ", async () => {
-      await Promise.all(participants.map((p) => practice(p)));
+    await test.step("練習の集計: 3 人は練習の途中のまま開始を待ち、練習は本番の集計に入らない", async () => {
       const stats = await adminStats(request);
       expect(stats.byStep.practice).toBe(3);
       expect(stats.byStep["waiting-start"]).toBe(17);

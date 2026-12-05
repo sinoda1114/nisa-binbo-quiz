@@ -10,3 +10,4 @@ coverage
 .env*
 test-results
 playwright-report
+playwright.sandbox.config.ts

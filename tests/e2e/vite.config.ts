@@ -10,9 +10,6 @@ const testDir = fileURLToPath(new URL(".", import.meta.url));
 const appDir = fileURLToPath(new URL("./app/", import.meta.url));
 const clientSrcDir = fileURLToPath(new URL("../../src/client", import.meta.url));
 const sharedSrcDir = fileURLToPath(new URL("../../src/shared", import.meta.url));
-// E2E_TIMING=fast は待ち時間を短くした 2 台目の開発サーバー。同時に起動するので依存の事前変換の置き場を分ける
-const fastTiming = process.env.E2E_TIMING === "fast";
-const cacheDir = fileURLToPath(new URL(fastTiming ? "../../node_modules/.vite-e2e-fast" : "../../node_modules/.vite-e2e", import.meta.url));
 for (const dir of [testDir, appDir]) {
   if (readdirSync(dir).some((name) => {
     const lower = name.toLowerCase();
@@ -58,7 +55,7 @@ function fastTimingPlugin(): Plugin {
       let replaced = code;
       for (const [from, to] of target[1]) {
         const count = replaced.split(from).length - 1;
-        if (count !== 1) throw new Error(`E2E_TIMING=fast: ${target[0]} に「${from}」がちょうど 1 か所ありません（${count} か所）`);
+        if (count !== 1) throw new Error(`短縮サーバー: ${target[0]} に「${from}」がちょうど 1 か所ありません（${count} か所）`);
         replaced = replaced.replace(from, to);
       }
       return { code: replaced, map: null };
@@ -66,40 +63,50 @@ function fastTimingPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => {
-  if (command !== "serve") {
-    throw new Error("tests/e2e/vite.config.ts は開発サーバー専用です。build や deploy に使わないでください");
-  }
-  return {
-    root: appDir,
-    cacheDir,
-    plugins: [
-      ...(fastTiming ? [fastTimingPlugin()] : []),
-      solid(),
-      cloudflare({
-        configPath: "../wrangler.jsonc",
-        // 短縮サーバーは本番と同じく PIN 運用にする（20 人の試験で PIN のログインと管理セッションを通す）
-        config: { vars: fastTiming ? FAST_BINDINGS : TEST_BINDINGS },
-        persistState: false,
-        remoteBindings: false,
-        tunnel: false,
-        inspectorPort: false,
-      }),
-    ],
-    server: {
-      fs: {
-        allow: [appDir, clientSrcDir, sharedSrcDir],
-        deny: [
-          ".env",
-          ".env.*",
-          ".dev.vars",
-          ".dev.vars.*",
-          "*.{crt,pem,key,p12,pfx,cer,der}",
-          ".npmrc",
-          ".yarnrc.yml",
-          "**/.git/**",
-        ],
+/**
+ * E2E 用の開発サーバーの設定。fast は 20 人の通し試験の短縮サーバー（tests/e2e/vite.fast.config.ts）で、
+ * 待ち時間を短くし、管理画面を本番と同じ PIN 運用にする
+ */
+export function e2eViteConfig(fast: boolean) {
+  // 2 台を同時に起動するので、依存の事前変換の置き場を分ける
+  const cacheDir = fileURLToPath(new URL(fast ? "../../node_modules/.vite-e2e-fast" : "../../node_modules/.vite-e2e", import.meta.url));
+  return defineConfig(({ command }) => {
+    if (command !== "serve") {
+      throw new Error("tests/e2e の Vite 設定は開発サーバー専用です。build や deploy に使わないでください");
+    }
+    return {
+      root: appDir,
+      cacheDir,
+      plugins: [
+        ...(fast ? [fastTimingPlugin()] : []),
+        solid(),
+        cloudflare({
+          configPath: "../wrangler.jsonc",
+          // 短縮サーバーは本番と同じく PIN 運用にする（20 人の試験で PIN のログインと管理セッションを通す）
+          config: { vars: fast ? FAST_BINDINGS : TEST_BINDINGS },
+          persistState: false,
+          remoteBindings: false,
+          tunnel: false,
+          inspectorPort: false,
+        }),
+      ],
+      server: {
+        fs: {
+          allow: [appDir, clientSrcDir, sharedSrcDir],
+          deny: [
+            ".env",
+            ".env.*",
+            ".dev.vars",
+            ".dev.vars.*",
+            "*.{crt,pem,key,p12,pfx,cer,der}",
+            ".npmrc",
+            ".yarnrc.yml",
+            "**/.git/**",
+          ],
+        },
       },
-    },
-  };
-});
+    };
+  });
+}
+
+export default e2eViteConfig(false);
