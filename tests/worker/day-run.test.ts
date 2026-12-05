@@ -1,19 +1,11 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { EVENT_ID } from "../../src/worker/event-id";
-import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, resetAll, setStatus, startQuiz } from "./helpers";
+import { JOIN_CODE, Player, adminRequest, evictRoom, finishSyncStep, moveSyncToFeedback, resetAll, setStatus, startQuiz } from "./helpers";
 
 beforeEach(async () => {
   const res = await resetAll();
   expect(res.status).toBe(200);
   await setStatus("open");
 });
-
-/** Durable Object の起き直し（デプロイやシークレットの更新で起きる）。メモリ上の状態はすべて失われ、ストレージだけが残る */
-async function evictRoom() {
-  const { env } = await import("cloudflare:workers");
-  const { evictDurableObject } = await import("cloudflare:test");
-  await evictDurableObject(env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID)));
-}
 
 /** 問題番号 n（1〜10）への回答方針。true は正解、false は不正解、null は答えない */
 type Plan = (n: number) => boolean | null;

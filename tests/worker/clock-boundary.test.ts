@@ -1,17 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import questions from "../../src/questions/questions.json";
 import type { AdminStats, AnswerResponse } from "../../src/shared/types";
-import { EVENT_ID } from "../../src/worker/event-id";
 import { FEEDBACK_MS, RANKING_MS, START_DELAY_MS } from "../../src/worker/event-room";
 import { GRACE_MS, TIME_LIMIT_MS } from "../../src/worker/scoring";
-import { Player, adminRequest, resetAll, setStatus } from "./helpers";
-
-/** Durable Object の起き直し。メモリ上の状態はすべて失われ、ストレージだけが残る */
-async function evictRoom() {
-  const { env } = await import("cloudflare:workers");
-  const { evictDurableObject } = await import("cloudflare:test");
-  await evictDurableObject(env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID)));
-}
+import { Player, adminRequest, evictRoom, resetAll, setStatus } from "./helpers";
 
 let T0 = 0;
 /** サーバーの時計を、開始の基準時刻から ms 後へ合わせる */
