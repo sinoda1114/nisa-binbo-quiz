@@ -103,6 +103,14 @@ export async function runRoom<T>(f: (instance: unknown, state: DurableObjectStat
   return runInDurableObject(stub, f);
 }
 
+/** Durable Object の起き直し（デプロイやシークレットの更新で起きる）。メモリ上の状態はすべて失われ、ストレージだけが残る */
+export async function evictRoom(): Promise<void> {
+  const { env } = await import("cloudflare:workers");
+  const { evictDurableObject } = await import("cloudflare:test");
+  const { EVENT_ID } = await import("../../src/worker/event-id");
+  await evictDurableObject(env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID)));
+}
+
 export async function adminRequest(path: string, body?: unknown, token = ADMIN_TOKEN): Promise<Response> {
   const headers = new Headers({ Authorization: `Bearer ${token}`, Origin: ORIGIN });
   if (body !== undefined) headers.set("Content-Type", "application/json");

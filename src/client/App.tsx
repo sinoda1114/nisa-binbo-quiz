@@ -108,9 +108,26 @@ export function App() {
       }
       void refresh();
     }, 1500);
+    // 画面ロックや別のアプリから戻ったときは、どの画面でもすぐ取り直す。ロック前の取得が応答しないまま残っていると、
+    // 定期取得はそれが終わるまで出ないので、通信のタイムアウト（8 秒）まで古い問題や残り秒数のままになる。止めてから取り直す
+    const resume = () => {
+      pollAbort?.abort();
+      void refresh(true);
+    };
+    const resumeWhenVisible = () => {
+      if (document.visibilityState === "visible") resume();
+    };
+    // 戻る・進むでページごと復元されたとき（bfcache）。初回表示の pageshow では取り直さない
+    const resumeFromCache = (event: PageTransitionEvent) => {
+      if (event.persisted) resume();
+    };
+    document.addEventListener("visibilitychange", resumeWhenVisible);
+    window.addEventListener("pageshow", resumeFromCache);
     onCleanup(() => {
       clearInterval(timer);
       if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
+      document.removeEventListener("visibilitychange", resumeWhenVisible);
+      window.removeEventListener("pageshow", resumeFromCache);
     });
   });
 
@@ -354,13 +371,7 @@ function QuestionScreen(props: {
   let deadlineAt = 0;
   let headingRef!: HTMLHeadingElement;
 
-  onMount(() => {
-    const reloadWhenVisible = () => {
-      if (document.visibilityState === "visible") void props.refresh();
-    };
-    document.addEventListener("visibilitychange", reloadWhenVisible);
-    onCleanup(() => document.removeEventListener("visibilitychange", reloadWhenVisible));
-  });
+  // 画面に戻ったときの取り直しは App がまとめて行う（出題以外の画面も対象にするため）
 
   createEffect(() => {
     const q = question();
