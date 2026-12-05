@@ -48,7 +48,7 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 
 - `npm run test:e2e` で 2 本を流す。`sync-rejoin.spec.ts`（本番と同じ待ち時間。約 9 分）と `load-20.spec.ts`（20 人の同時参加の通し。待ち時間を短くしたテスト用サーバー（ポート 4179、本番と同じ PIN 運用）を使い約 5 分）。
 - 20 人の通しを本番と同じ待ち時間で走らせるときは `E2E_LOAD_REAL=1 npx playwright test tests/e2e/load-20.spec.ts`（約 10 分）。待ち時間の差し替えは E2E 用の開発サーバーだけに効き、本番の値は変わらない。
-- AI エージェントのサンドボックスなど、Chromium が通常の起動（複数プロセス）で落ちる環境では、`launchOptions.args` に `--single-process` を足したローカル専用の設定ファイル `playwright.sandbox.config.ts`（`.gitignore` 済み。コミットしない。外部のページを開くテストには使わない）で起動し、`E2E_BROWSER_PER_PARTICIPANT=1` を付ける。単一プロセスの Chromium は 2 つ目のコンテキストを作れないので、20 人の通しは参加者ごとに別のブラウザーを起動する（`sync-rejoin.spec.ts` の複数人のテストはこの環境では動かない）。
+- AI エージェントのサンドボックスなど、Chromium が通常の起動（複数プロセス）で落ちる環境では、`launchOptions.args` に `--single-process` を足したローカル専用の設定ファイル `playwright.sandbox.config.ts`（`.gitignore` 済み。コミットしない。外部のページを開くテストには使わず、`--no-sandbox` は足さない）で起動し、`E2E_BROWSER_PER_PARTICIPANT=1` を付ける。単一プロセスの Chromium は 2 つ目のコンテキストを作れないので、20 人の通しは参加者ごとに別のブラウザーを起動する（`sync-rejoin.spec.ts` の複数人のテストはこの環境では動かない）。
 
 ## テストの絞り込み実行（Vitest）
 

@@ -6,7 +6,8 @@ import questions from "../../src/questions/questions.json" with { type: "json" }
 /** C: 正解を押す / W: 不正解を押す / T: 押さずに時間切れ */
 export type Mark = "C" | "W" | "T";
 
-/** 練習の扱い。answer-* は練習に答えて待機画面まで進む。stay-* は同期開始の時点でその画面にとどまる */
+/** 練習の扱い。answer-* は練習に答えて待機画面まで進む。stay-* は同期開始の時点でその画面にとどまる。
+ *  stay-question の人は開始の直前に参加し、練習の問題を開いたまま開始を迎える（練習の制限時間に掛からないように） */
 export type PracticePlan = "answer-correct" | "answer-wrong" | "stay-interstitial" | "stay-feedback" | "stay-question";
 
 /** 人の手で起きる出来事（本番リハーサルの役割 A/B/C を広げたもの） */
@@ -61,7 +62,7 @@ export const PLAN: ParticipantPlan[] = [
   { key: "p13", name: "あかり", practice: "answer-correct", answers: marks("WWWWW WWWWW"), roles: [] },
   { key: "p14", name: "れん", practice: "answer-wrong", answers: marks("WCWCW CWCWC"), roles: ["offline-answer-q8"] },
   { key: "p15", name: "つむぎ", practice: "answer-correct", answers: marks("CCWWC CWWCC"), roles: ["reload-q6"] },
-  // 同期開始の時点で、練習を終えきっていない 3 人
+  // 同期開始の時点で、練習を終えきっていない 3 人。たけるは開始の直前に参加する
   { key: "p16", name: "かいと", practice: "stay-interstitial", answers: marks("CWCCW CCWCW"), roles: [] },
   { key: "p17", name: "ひまり", practice: "stay-feedback", answers: marks("WCCWC WCCWC"), roles: [] },
   { key: "p18", name: "たける", practice: "stay-question", answers: marks("CCWCW CCWCW"), roles: [] },

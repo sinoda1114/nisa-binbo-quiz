@@ -36,7 +36,7 @@ const NAME_LABEL = "ニックネーム（12文字まで）";
 const OFFLINE_WARNING = "通信が途切れています";
 /** 同じ問題が全員の画面に出そろうまでの許容幅（ポーリング 1.5 秒の取りこぼし 1 回分＋余裕） */
 const DISPLAY_SPREAD_MAX_MS = 3_000;
-/** 回答 API の応答時間の上限（明らかな詰まりだけを落とす。実測値はテストの注記に残す） */
+/** 選択肢を押してから回答 API の応答が届くまでの上限（明らかな詰まりだけを落とす。実測値はテストの注記に残す） */
 const ANSWER_LATENCY_MAX_MS = 5_000;
 /** 押す・入力するなどの操作の待ち時間の上限。締切を過ぎてボタンが押せなくなったとき、テスト全体の時間切れまで止まらずにすぐ失敗させる */
 const ACTION_TIMEOUT_MS = 10_000;
@@ -86,13 +86,21 @@ type ContextFactory = (options: BrowserContextOptions) => Promise<BrowserContext
 /** 端末 1 台ぶんのコンテキストを作る。既定は同じブラウザーの中の独立したコンテキスト。
  *  E2E_BROWSER_PER_PARTICIPANT=1 では 1 台ずつ別のブラウザーを起動する。Chromium を単一プロセスでしか起動できない
  *  サンドボックスでは、単一プロセスの Chromium が 2 つ目のコンテキストを作れないため */
-function contextFactory(browser: Browser, launchOptions: LaunchOptions): ContextFactory {
-  if (process.env.E2E_BROWSER_PER_PARTICIPANT !== "1") return (options) => browser.newContext(options);
-  return async (options) => {
-    const own = await browser.browserType().launch(launchOptions);
-    const context = await own.newContext(options);
-    context.on("close", () => void own.close());
-    return context;
+function contextFactory(browser: Browser, launchOptions: LaunchOptions): { newContext: ContextFactory; closeBrowsers: () => Promise<void> } {
+  if (process.env.E2E_BROWSER_PER_PARTICIPANT !== "1") {
+    return { newContext: (options) => browser.newContext(options), closeBrowsers: async () => {} };
+  }
+  const launched: Browser[] = [];
+  return {
+    newContext: async (options) => {
+      const own = await browser.browserType().launch(launchOptions);
+      launched.push(own);
+      return own.newContext(options);
+    },
+    // テストの終わりに、起動したブラウザーがすべて閉じるまで待つ
+    closeBrowsers: async () => {
+      await Promise.all(launched.map((own) => own.close()));
+    },
   };
 }
 
@@ -168,17 +176,25 @@ async function join(p: Participant) {
   expect(await joinOutcome(p.page)).toBe("joined");
 }
 
-/** 同じ名前を 2 人が同時に送ると、片方だけが入れる。負けた方は別の名前で入る */
-async function joinRace(racers: Participant[]) {
+/** 同じ名前を 2 人が同時に送ると、片方だけが入れる。負けた方は別の名前で入る。
+ *  練習の制限時間は参加した時点から数えるので、勝った方は負けた方の入り直しを待たずに練習へ進む */
+async function joinRaceThenPractice(racers: Participant[]) {
   await Promise.all(racers.map((p) => p.page.goto(QR_URL)));
   await Promise.all(racers.map((p) => p.page.getByLabel(NAME_LABEL).fill(p.plan.name)));
   await Promise.all(racers.map((p) => p.page.getByRole("button", { name: "参加する" }).click()));
   const outcomes = await Promise.all(racers.map((p) => joinOutcome(p.page)));
   expect(outcomes.filter((o) => o === "joined")).toHaveLength(1);
+  const winner = racers[outcomes.indexOf("joined")];
   const loser = racers[outcomes.indexOf("taken")];
   loser.name = loser.plan.fallbackName as string;
-  await submitJoin(loser.page, loser.name);
-  expect(await joinOutcome(loser.page)).toBe("joined");
+  await Promise.all([
+    practice(winner),
+    (async () => {
+      await submitJoin(loser.page, loser.name);
+      expect(await joinOutcome(loser.page)).toBe("joined");
+      await practice(loser);
+    })(),
+  ]);
 }
 
 async function practice(p: Participant) {
@@ -215,7 +231,7 @@ interface QuestionRun {
   /** 判定を公開してよいサーバー時刻（締切 + 通信猶予） */
   deadlineAt: number;
   latencies: number[];
-  /** 通信を遅くした人の応答時間（遅れが本当に掛かっているかの確認） */
+  /** 通信を遅くした人の、押してから応答が届くまでの時間（遅れが本当に掛かっているかの確認） */
   slowLatencies: number[];
   fastTwinAnswered: Promise<void>;
   markFastTwinAnswered: () => void;
@@ -432,14 +448,14 @@ test.beforeEach(async ({ request }) => {
   const { generation } = await adminStats(request);
   const response = await request.post(`${ORIGIN}/api/admin/reset`, {
     headers: { Origin: ORIGIN, Authorization: `Bearer ${ADMIN_API_TOKEN}` },
-    data: { confirm: "RESET", answer: "test-reset-answer", generation },
+    data: { confirm: "RESET", answer: TEST_BINDINGS.ADMIN_RESET_ANSWER, generation },
   });
   expect(response.ok()).toBeTruthy();
 });
 
 test("20 人が同時に参加し、受付から最終結果まで通る", async ({ browser, launchOptions, request }) => {
   test.setTimeout(REAL ? 25 * 60_000 : 15 * 60_000);
-  const newContext = contextFactory(browser, launchOptions);
+  const { newContext, closeBrowsers } = contextFactory(browser, launchOptions);
   const contexts: BrowserContext[] = [];
   const pageErrors: string[] = [];
   const serverErrors: string[] = [];
@@ -470,6 +486,10 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       }),
     );
 
+    // 開始の直前に参加し、練習の問題を開いたまま開始を迎える人
+    const lastMinute = participants.find((p) => p.plan.practice === "stay-question");
+    if (!lastMinute) throw new Error("開始の直前に参加する人が計画にいません");
+
     await test.step("受付と練習: 管理画面で受付を開き、20 人が同時に参加して各自のペースで練習する（重複名を含む）", async () => {
       await admin.goto("/admin");
       await admin.getByLabel("管理トークン").fill(ADMIN_LOGIN);
@@ -499,30 +519,40 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
         await practice(p);
       }));
       const racers = participants.filter((p) => hasRole(p.plan, "name-race"));
-      const others = participants.filter((p) => !firsts.includes(p) && !racers.includes(p));
+      const others = participants.filter((p) => !firsts.includes(p) && !racers.includes(p) && p !== lastMinute);
       await Promise.all([
-        joinRace(racers).then(() => Promise.all(racers.map((p) => practice(p)))),
+        joinRaceThenPractice(racers),
         ...others.map(async (p) => {
           await join(p);
           await practice(p);
         }),
       ]);
       expect(new Set(participants.map((p) => p.name)).size).toBe(participants.length);
-      await expect.poll(async () => (await adminStats(request)).participants).toBe(participants.length);
-      await expect(admin.locator(".admin-counts")).toContainText(`参加者${participants.length}`);
+      await expect.poll(async () => (await adminStats(request)).participants).toBe(participants.length - 1);
+      await expect(admin.locator(".admin-counts")).toContainText(`参加者${participants.length - 1}`);
     });
 
-    await test.step("練習の集計: 3 人は練習の途中のまま開始を待ち、練習は本番の集計に入らない", async () => {
+    await test.step("練習の集計: 2 人は練習の途中のまま開始を待ち、練習は本番の集計に入らない", async () => {
       const stats = await adminStats(request);
-      expect(stats.byStep.practice).toBe(3);
+      expect(stats.byStep.practice).toBe(2);
       expect(stats.byStep["waiting-start"]).toBe(17);
       // 練習は本番の集計に入らない
       expect(stats.questions.every((q) => q.answered === 0 && q.correct === 0)).toBe(true);
-      await expect(admin.locator("ul.admin-list")).toContainText("練習3 人");
+      await expect(admin.locator("ul.admin-list")).toContainText("練習2 人");
       await expect(admin.locator("ul.admin-list")).toContainText("開始待ち17 人");
     });
 
-    await test.step("同期開始: 受付が閉じ、練習の途中の人も含めて全員が第 1 問へ入る", async () => {
+    await test.step("同期開始: 開始の直前に 1 人が参加し、練習の問題を開いたまま受付が閉じ、全員が第 1 問へ入る", async () => {
+      // 練習の制限時間（短縮サーバーでは 12 秒）のうちに開始するよう、参加してすぐに開始を押す
+      await join(lastMinute);
+      await practice(lastMinute);
+      const justJoined = await stateOf(lastMinute);
+      expect(justJoined.phase).toBe("practice");
+      expect(justJoined.lastResult).toBeNull();
+      expect(justJoined.question?.remainingMs ?? 0).toBeGreaterThan(0);
+      const beforeStart = await adminStats(request);
+      expect(beforeStart.participants).toBe(participants.length);
+      expect(beforeStart.byStep.practice).toBe(3);
       await confirmButton(admin, "同期クイズを開始");
       await expect(admin.locator(".admin-status")).toContainText("受付終了");
       const late = await newPhoneContext(newContext);
@@ -656,7 +686,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
 
     expect(pageErrors, "画面の未処理の例外").toEqual([]);
     expect(serverErrors, "サーバーの 5xx 応答").toEqual([]);
-    expect(Math.max(...latencies), "回答 API の最大応答時間").toBeLessThanOrEqual(ANSWER_LATENCY_MAX_MS);
+    expect(Math.max(...latencies), "押してから回答 API の応答が届くまでの最大").toBeLessThanOrEqual(ANSWER_LATENCY_MAX_MS);
     expect(slowLatencies.length, "通信を遅くした人の回答").toBeGreaterThan(0);
     expect(Math.min(...slowLatencies), "通信の遅れが掛かっている").toBeGreaterThanOrEqual(SLOW_NETWORK_LATENCY_MS);
   } finally {
@@ -664,10 +694,11 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
     const pick = (ratio: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))];
     if (sorted.length > 0) {
       const slow = slowLatencies.length > 0 ? `。通信を遅くした人の回答: ${Math.min(...slowLatencies)}〜${Math.max(...slowLatencies)}ms` : "";
-      const summary = `回答 ${sorted.length} 件: 中央値 ${pick(0.5)}ms / 95% ${pick(0.95)}ms / 最大 ${sorted[sorted.length - 1]}ms。出そろいの幅（各問）: ${spreads.join(", ")}ms${slow}`;
+      const summary = `回答 ${sorted.length} 件（押してから応答が届くまで）: 中央値 ${pick(0.5)}ms / 95% ${pick(0.95)}ms / 最大 ${sorted[sorted.length - 1]}ms。出そろいの幅（各問）: ${spreads.join(", ")}ms${slow}`;
       test.info().annotations.push({ type: "load", description: summary });
       console.log(summary);
     }
     await Promise.all(contexts.map((context) => context.close()));
+    await closeBrowsers();
   }
 });
