@@ -111,8 +111,10 @@ function limitWaits(context: BrowserContext): BrowserContext {
   return context;
 }
 
-async function newPhoneContext(newContext: ContextFactory): Promise<BrowserContext> {
+/** スマホ 1 台ぶんのコンテキストを作る。作った時点で contexts に入れ、途中で失敗しても後片づけから漏らさない */
+async function newPhoneContext(newContext: ContextFactory, contexts: BrowserContext[]): Promise<BrowserContext> {
   const context = limitWaits(await newContext({ baseURL: ORIGIN, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }));
+  contexts.push(context);
   await context.addInitScript(installTimeline);
   return context;
 }
@@ -476,10 +478,10 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
     contexts.push(adminContext);
     const admin = await adminContext.newPage();
     watch(admin, "管理画面");
-    const participants: Participant[] = await Promise.all(
+    // 1 台でも作れなかったときも、作成中の残りを待ってから失敗させる（作りかけのブラウザーを後片づけから漏らさない）
+    const created = await Promise.allSettled(
       PLAN.map(async (plan) => {
-        const context = await newPhoneContext(newContext);
-        contexts.push(context);
+        const context = await newPhoneContext(newContext, contexts);
         const page = await context.newPage();
         watch(page, plan.key);
         const participant: Participant = { plan, name: plan.name, context, page };
@@ -487,6 +489,10 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
         return participant;
       }),
     );
+    const participants: Participant[] = created.map((result) => {
+      if (result.status === "rejected") throw result.reason;
+      return result.value;
+    });
 
     // 開始の直前に参加し、練習の問題を開いたまま開始を迎える人
     const lastMinute = participants.find((p) => p.plan.practice === "stay-question");
@@ -557,8 +563,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       expect(beforeStart.byStep.practice).toBe(3);
       await confirmButton(admin, "同期クイズを開始");
       await expect(admin.locator(".admin-status")).toContainText("受付終了");
-      const late = await newPhoneContext(newContext);
-      contexts.push(late);
+      const late = await newPhoneContext(newContext, contexts);
       const latePage = await late.newPage();
       await latePage.goto(QR_URL);
       await expect(latePage.getByText("受付は終了しました")).toBeVisible();
@@ -676,8 +681,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       expect(stats.questions.reduce((sum, q) => sum + q.correct, 0) * 10).toBe(scoreSum);
 
       // 完走した人の名前では入り直せない
-      const returning = await newPhoneContext(newContext);
-      contexts.push(returning);
+      const returning = await newPhoneContext(newContext, contexts);
       const returningPage = await returning.newPage();
       await returningPage.goto(QR_URL);
       await returningPage.getByRole("button", { name: "途中から戻る" }).click();
