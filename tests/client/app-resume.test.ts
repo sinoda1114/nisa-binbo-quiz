@@ -98,7 +98,8 @@ async function expectRefetchedQuickly(fetchMock: ReturnType<typeof vi.fn>) {
   );
 }
 
-describe("画面ロックや別のアプリから戻ったとき", () => {
+// 2 回目の定期取得を最大 5 秒待つので、テストの上限は既定の 5 秒より長くする（遅い環境でも、待ちの失敗の文言で落ちるように）
+describe("画面ロックや別のアプリから戻ったとき", { timeout: 10_000 }, () => {
   test("出題中: ロック前の取得が応答しないまま残っていても、戻った時点で取り直して新しい問題を出す", async () => {
     const { dispose, fetchMock } = await renderApp(scriptedFetch(questionState(3, 25_000), questionState(4, 28_000)));
     try {
