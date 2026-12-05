@@ -36,7 +36,7 @@ nisa-binbo-quiz/
 │  ├─ unit/                   # scoring / ranking / shuffle / name / cookie / admin-token
 │  ├─ client/                 # 参加者・管理画面のロジックと描画
 │  ├─ worker/                 # API + Durable Object の結合
-│  └─ e2e/                    # Playwright
+│  └─ e2e/                    # Playwright（2〜6 人の同期・再入場の通し、20 人の同時参加の通し）
 ├─ wrangler.jsonc             # Worker、Durable Object、Static Assets の設定
 ├─ vite.config.ts
 ├─ package.json / package-lock.json
