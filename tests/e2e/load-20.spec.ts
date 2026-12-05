@@ -99,7 +99,7 @@ function contextFactory(browser: Browser, launchOptions: LaunchOptions): { newCo
     },
     // テストの終わりに、起動したブラウザーがすべて閉じるまで待つ
     closeBrowsers: async () => {
-      await Promise.all(launched.map((own) => own.close()));
+      await Promise.allSettled(launched.map((own) => own.close()));
     },
   };
 }
@@ -240,10 +240,12 @@ interface QuestionRun {
 /** 画面で選択肢を押し、回答 API の応答で締切前に判定が返らないことを確かめる */
 async function answerOnScreen(p: Participant, run: QuestionRun, mark: Exclude<Mark, "T">) {
   const page = p.page;
-  const response = page.waitForResponse((r) => r.url().endsWith("/api/answer") && r.request().method() === "POST");
   const startedAt = Date.now();
-  await page.locator(".btn-choice").filter({ has: page.getByText(choiceText(run.q, mark === "C"), { exact: true }) }).click();
-  const answered = await response;
+  // 押せなかったときに応答待ちだけが取り残されないよう、押す操作と応答を一緒に待つ
+  const [answered] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/answer") && r.request().method() === "POST"),
+    page.locator(".btn-choice").filter({ has: page.getByText(choiceText(run.q, mark === "C"), { exact: true }) }).click(),
+  ]);
   const latency = Date.now() - startedAt;
   run.latencies.push(latency);
   if (hasRole(p.plan, "slow-network")) run.slowLatencies.push(latency);
@@ -698,7 +700,8 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       test.info().annotations.push({ type: "load", description: summary });
       console.log(summary);
     }
-    await Promise.all(contexts.map((context) => context.close()));
+    // 閉じるのに失敗しても、起動したブラウザーは必ず閉じ、テストの本来の失敗を上書きしない
+    await Promise.allSettled(contexts.map((context) => context.close()));
     await closeBrowsers();
   }
 });
