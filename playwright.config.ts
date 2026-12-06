@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { BASE_URL } from "./tests/e2e/test-config";
+import { BASE_URL, FAST_BASE_URL } from "./tests/e2e/test-config";
 
 const loopbackHosts = ["127.0.0.1", "localhost", "[::1]"];
 const noProxy = [process.env.NO_PROXY, process.env.no_proxy]
@@ -21,10 +21,20 @@ export default defineConfig({
     trace: { mode: "retain-on-failure", screenshots: false },
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: "npm run dev:e2e",
-    url: `${BASE_URL}/api/health`,
-    reuseExistingServer: false,
-    timeout: 180_000,
-  },
+  webServer: [
+    // 本番と同じ待ち時間のサーバー（sync-rejoin.spec.ts）
+    {
+      command: "npm run dev:e2e",
+      url: `${BASE_URL}/api/health`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+    // 待ち時間だけを短くしたサーバー（load-20.spec.ts。tests/e2e/test-config.ts の FAST_TIMING）
+    {
+      command: "npm run dev:e2e:fast",
+      url: `${FAST_BASE_URL}/api/health`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+  ],
 });
