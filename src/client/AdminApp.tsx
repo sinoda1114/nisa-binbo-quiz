@@ -388,6 +388,8 @@ export function AdminApp() {
     return run(status, () => adminRequest("/api/admin/status", token(), { status }));
   }
 
+  const syncStarted = () => stats()?.syncStarted === true;
+
   onMount(() => {
     void resumeSession();
     timer = window.setInterval(() => void refresh(), 2000);
@@ -454,7 +456,7 @@ export function AdminApp() {
             <button
               class="btn btn-danger"
               type="button"
-              disabled={busy() !== "" || stats() === null}
+              disabled={busy() !== "" || stats() === null || !syncStarted()}
               onClick={() => {
                 if (
                   window.confirm(
@@ -470,6 +472,9 @@ export function AdminApp() {
               ログアウト
             </button>
           </div>
+          <Show when={stats() !== null && !syncStarted()}>
+            <p class="fineprint">同期クイズを開始すると結果を発表できます</p>
+          </Show>
           <Show when={stats()}>
             {(s) => (
               <>
