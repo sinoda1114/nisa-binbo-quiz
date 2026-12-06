@@ -33,7 +33,7 @@ export function App() {
   function schedulePoll() {
     if (disposed) return;
     if (pollTimer !== undefined) window.clearTimeout(pollTimer);
-    const interval = pollIntervalMs(state()?.phase ?? null);
+    const interval = pollIntervalMs(state());
     const elapsed = lastStateSyncAt === 0 ? interval : Date.now() - lastStateSyncAt;
     const delay = Math.max(0, interval - elapsed);
     pollTimer = window.setTimeout(() => {
@@ -78,7 +78,6 @@ export function App() {
         const started = revision;
         const controller = new AbortController();
         pollAbort = controller;
-        lastStateSyncAt = Date.now();
         try {
           const nextState = await api.getState(controller.signal);
           if (started === revision) acceptState(nextState, "poll");
@@ -89,6 +88,7 @@ export function App() {
           if (started === revision && !controller.signal.aborted) setBootError(true);
         } finally {
           if (pollAbort === controller) pollAbort = null;
+          lastStateSyncAt = Date.now();
         }
       } while (refreshAgain);
     } finally {
