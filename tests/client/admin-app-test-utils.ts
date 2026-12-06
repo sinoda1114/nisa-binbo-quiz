@@ -12,6 +12,7 @@ export function stats(overrides: Partial<AdminStats> = {}): AdminStats {
     byStep: { practice: 0, "waiting-start": 0, done: 0, result: 1 },
     questions: [],
     generation: 0,
+    syncStarted: true,
     ...overrides,
   };
 }

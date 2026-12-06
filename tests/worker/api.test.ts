@@ -569,13 +569,14 @@ describe("参加", () => {
     expect((await p.state()).nickname).toBe("Taro");
   });
 
-  test("結果発表後に使用中の名前で参加しても、練習中の参加者行は消えない", async () => {
+  test("結果発表後に使用中の名前で参加しても、参加者行は消えない", async () => {
     await setStatus("open");
     const target = new Player();
     await target.join("ひょうたん");
     const p = new Player();
     await p.join("れんしゅうちゅう");
     await setStatus("closed");
+    await startQuiz();
     await setStatus("revealed");
     const res = await p.join("ひょうたん");
     expect(res.status).toBe(409);
@@ -886,6 +887,7 @@ describe("ランキング", () => {
   test("結果発表後は回答を受け付けない（記録が増えない）", async () => {
     const p = new Player();
     await p.join("G");
+    await startQuiz();
     const s = await p.state();
     await setStatus("revealed");
     const after = await p.answerJson(s.question?.qid ?? "", 0);
@@ -1026,6 +1028,7 @@ describe("管理", () => {
     const again = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual({ ok: true, eventStatus: "closed" });
+    await rewindSync(START_DELAY_MS);
     await setStatus("revealed");
     const afterReveal = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(afterReveal.status).toBe(409);
@@ -1034,6 +1037,9 @@ describe("管理", () => {
   test("受付前から結果発表へは飛べず、結果発表の後は戻せない（409）", async () => {
     expect((await adminRequest("/api/admin/status", { status: "revealed" })).status).toBe(409);
     await setStatus("open");
+    await new Player().join("おくれない");
+    expect((await adminRequest("/api/admin/status", { status: "revealed" })).status).toBe(409);
+    await startQuiz();
     await setStatus("revealed");
     expect((await adminRequest("/api/admin/status", { status: "open" })).status).toBe(409);
   });
