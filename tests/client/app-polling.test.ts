@@ -129,13 +129,13 @@ describe("状態取得の間隔", () => {
   test("応答が間隔より遅いときは、応答が戻ってから次の間隔を数える", async () => {
     vi.useFakeTimers();
     let calls = 0;
-    let resolveSecond: ((response: Response) => void) | null = null;
+    const resolveSecond: ((response: Response) => void)[] = [];
     const question = stateFor("question");
     const { dispose, fetchMock } = await renderApp(() => {
       calls += 1;
       if (calls === 2) {
         return new Promise<Response>((resolve) => {
-          resolveSecond = resolve;
+          resolveSecond.push(resolve);
         });
       }
       return Promise.resolve(ok(question));
@@ -146,7 +146,7 @@ describe("状態取得の間隔", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(2_000);
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      resolveSecond?.(ok(question));
+      resolveSecond[0]?.(ok(question));
       await vi.advanceTimersByTimeAsync(0);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS - 1);
