@@ -15,8 +15,8 @@ export function App() {
   let transitionTimer: number | undefined;
   let pollTimer: number | undefined;
   let disposed = false;
-  let lastStateSyncAt = 0;
-  let lastPollStartedAt = 0;
+  let lastStateSyncAt: number | null = null;
+  let lastPollStartedAt: number | null = null;
   let lastPollFailed = false;
 
   function scheduleTransitionRefresh(nextState: StateView) {
@@ -38,8 +38,8 @@ export function App() {
     const current = state();
     const startCritical = !current || current.phase === "waiting-start" || (current.phase === "feedback" && current.lastResult?.isPractice === true);
     const interval = lastPollFailed && startCritical ? ACTIVE_POLL_INTERVAL_MS : pollIntervalMs(current);
-    const basis = startCritical && lastPollStartedAt !== 0 ? lastPollStartedAt : lastStateSyncAt;
-    const elapsed = basis === 0 ? interval : Date.now() - basis;
+    const basis = startCritical && lastPollStartedAt !== null ? lastPollStartedAt : lastStateSyncAt;
+    const elapsed = basis === null ? interval : performance.now() - basis;
     const delay = Math.max(0, interval - elapsed);
     pollTimer = window.setTimeout(() => {
       pollTimer = undefined;
@@ -53,7 +53,7 @@ export function App() {
     terminalReveal = decision.terminalReveal;
     if (decision.progressed) revision += 1;
     setState(nextState);
-    if (source !== "poll") lastStateSyncAt = Date.now();
+    if (source !== "poll") lastStateSyncAt = performance.now();
     scheduleTransitionRefresh(nextState);
     schedulePoll();
     setBootError(false);
@@ -81,7 +81,7 @@ export function App() {
       do {
         refreshAgain = false;
         const started = revision;
-        const pollStartedAt = Date.now();
+        const pollStartedAt = performance.now();
         const controller = new AbortController();
         pollAbort = controller;
         try {
@@ -96,7 +96,7 @@ export function App() {
           if (started === revision && !controller.signal.aborted) setBootError(true);
         } finally {
           if (pollAbort === controller) pollAbort = null;
-          lastStateSyncAt = Date.now();
+          lastStateSyncAt = performance.now();
           lastPollStartedAt = pollStartedAt;
         }
       } while (refreshAgain);
