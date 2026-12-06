@@ -395,7 +395,7 @@ export function AdminApp() {
   };
   const syncStartUnknown = () => {
     const s = stats();
-    return s !== null && s.syncStarted === undefined;
+    return s !== null && s.syncStarted === undefined && s.eventStatus !== "revealed";
   };
 
   onMount(() => {

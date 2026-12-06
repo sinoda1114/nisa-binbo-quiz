@@ -70,4 +70,19 @@ describe("管理画面の結果発表ガード", () => {
       dispose();
     }
   });
+
+  test("開始状態を返さない旧版の応答でも、発表済みなら更新待ちの案内を出さない", async () => {
+    const { dispose } = await renderAdmin(async (_path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = stats({ eventStatus: "revealed" }) as Partial<AdminStats>;
+      delete body.syncStarted;
+      return headers.Authorization ? jsonResponse(body) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      expect(document.body.textContent).not.toContain("サーバー側の更新を待っています");
+    } finally {
+      dispose();
+    }
+  });
 });
