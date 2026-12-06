@@ -112,6 +112,18 @@ describe("状態取得の間隔", () => {
     }
   });
 
+  test("本番の判定中は 1.5 秒ごとに取り直す", async () => {
+    vi.useFakeTimers();
+    const { dispose, fetchMock } = await renderApp(async () => ok(feedbackState(false)));
+    try {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+    }
+  });
+
   test("練習の判定を読んでいる間は 5 秒ごとに取り直す", async () => {
     vi.useFakeTimers();
     const { dispose, fetchMock } = await renderApp(async () => ok(feedbackState(true)));
