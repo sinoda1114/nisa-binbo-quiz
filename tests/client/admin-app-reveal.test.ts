@@ -5,11 +5,11 @@ beforeAll(registerAdminDom);
 afterEach(cleanupAdminDom);
 afterAll(unregisterAdminDom);
 
-async function renderWithSyncStarted(syncStarted: boolean) {
+async function renderWithSyncStarted(syncStarted: boolean, eventStatus: "open" | "revealed" = "open") {
   return renderAdmin(async (_path, init) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     return headers.Authorization
-      ? jsonResponse(stats({ eventStatus: "open", syncStarted }))
+      ? jsonResponse(stats({ eventStatus, syncStarted }))
       : forbiddenResponse();
   });
 }
@@ -37,6 +37,17 @@ describe("管理画面の結果発表ガード", () => {
     try {
       await submitToken("0123456789abcdef0123456789abcdef");
       expect(revealButton().disabled).toBe(false);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("開始せずに発表済みの部屋では、開始すれば発表できるという案内を出さない", async () => {
+    const { dispose } = await renderWithSyncStarted(false, "revealed");
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      expect(revealButton().disabled).toBe(true);
+      expect(document.body.textContent).not.toContain("同期クイズを開始すると結果を発表できます");
     } finally {
       dispose();
     }

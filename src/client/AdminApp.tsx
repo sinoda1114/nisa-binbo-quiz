@@ -389,6 +389,10 @@ export function AdminApp() {
   }
 
   const syncStarted = () => stats()?.syncStarted === true;
+  const showRevealHint = () => {
+    const s = stats();
+    return s !== null && !s.syncStarted && s.eventStatus !== "revealed";
+  };
 
   onMount(() => {
     void resumeSession();
@@ -472,7 +476,7 @@ export function AdminApp() {
               ログアウト
             </button>
           </div>
-          <Show when={stats() !== null && !syncStarted()}>
+          <Show when={showRevealHint()}>
             <p class="fineprint">同期クイズを開始すると結果を発表できます</p>
           </Show>
           <Show when={stats()}>
