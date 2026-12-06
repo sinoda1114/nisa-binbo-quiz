@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, rewindSync, setStatus, startQuiz, resetAll} from "./helpers";
 import { START_DELAY_MS } from "../../src/worker/event-room";
+import { EXPECTED_START_DELAY_MS, IDLE_POLL_INTERVAL_MS } from "../../src/client/ui-logic";
 
 beforeEach(async () => {
   const res = await resetAll();
@@ -10,7 +11,8 @@ beforeEach(async () => {
 
 describe("同期クイズ", () => {
   test("開始予告は待機中の 5 秒の取得間隔より 3 秒長い", () => {
-    expect(START_DELAY_MS).toBe(8_000);
+    expect(START_DELAY_MS).toBe(EXPECTED_START_DELAY_MS);
+    expect(START_DELAY_MS).toBeGreaterThanOrEqual(IDLE_POLL_INTERVAL_MS + 3_000);
   });
 
   test("練習のあと待機し、開始すると全員が同じ第 1 問に入る", async () => {

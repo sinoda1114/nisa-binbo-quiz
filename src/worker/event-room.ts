@@ -888,6 +888,7 @@ export class EventRoom extends DurableObject<Env> {
       totalQuestions: TOTAL_QUESTIONS,
       question: null,
       nextChangeMs: sync && status !== "revealed" && !this.revealClosing && !settles ? nextSyncChangeMs(sync, step, now) : null,
+      startDelayMs: START_DELAY_MS,
       lastResult: null,
       ranking: resultsSettling ? null : this.rankingFor(row, status),
       summary: null,

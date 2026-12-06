@@ -32,6 +32,7 @@ function stateFor(phase: Phase): StateView {
     totalQuestions: 10,
     question: null,
     nextChangeMs: null,
+    startDelayMs: 8_000,
     lastResult: null,
     ranking: null,
     summary: null,
@@ -195,6 +196,39 @@ describe("状態取得の間隔", () => {
       expect(fetchMock).toHaveBeenCalledTimes(4);
       await vi.advanceTimersByTimeAsync(1);
       expect(fetchMock).toHaveBeenCalledTimes(5);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("開始前の待ちで取得が失敗したら、1.5 秒後に取り直す", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const { dispose, fetchMock } = await renderApp(async () => {
+      calls += 1;
+      if (calls === 2) throw new Error("network down");
+      return ok(stateFor("waiting-start"));
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("開始予告の長さを返さない旧サーバーでは、開始前の待ちも 1.5 秒ごとに取り直す", async () => {
+    vi.useFakeTimers();
+    const oldServerState = stateFor("waiting-start") as StateView & { startDelayMs?: number };
+    delete oldServerState.startDelayMs;
+    const { dispose, fetchMock } = await renderApp(async () => ok(oldServerState));
+    try {
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {
       dispose();
     }

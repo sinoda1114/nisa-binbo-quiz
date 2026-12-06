@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
-import { explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
+import { ACTIVE_POLL_INTERVAL_MS, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -16,6 +16,7 @@ export function App() {
   let pollTimer: number | undefined;
   let disposed = false;
   let lastStateSyncAt = 0;
+  let lastPollFailed = false;
 
   function scheduleTransitionRefresh(nextState: StateView) {
     if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
@@ -33,7 +34,7 @@ export function App() {
   function schedulePoll() {
     if (disposed) return;
     if (pollTimer !== undefined) window.clearTimeout(pollTimer);
-    const interval = pollIntervalMs(state());
+    const interval = lastPollFailed ? ACTIVE_POLL_INTERVAL_MS : pollIntervalMs(state());
     const elapsed = lastStateSyncAt === 0 ? interval : Date.now() - lastStateSyncAt;
     const delay = Math.max(0, interval - elapsed);
     pollTimer = window.setTimeout(() => {
@@ -80,9 +81,11 @@ export function App() {
         pollAbort = controller;
         try {
           const nextState = await api.getState(controller.signal);
+          lastPollFailed = false;
           if (started === revision) acceptState(nextState, "poll");
           setBootError(false);
         } catch {
+          if (!controller.signal.aborted) lastPollFailed = true;
           // 回答などの操作が先に確定しているなら、この古い取得の失敗で通信警告を出さない。
           // 切替時刻に自分で止めた取得も警告を出さない
           if (started === revision && !controller.signal.aborted) setBootError(true);
