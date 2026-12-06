@@ -170,6 +170,36 @@ describe("状態取得の間隔", () => {
     }
   });
 
+  test("開始予告の切替時刻に取り直しが失敗しても、1.5 秒後に取り直す", async () => {
+    vi.useFakeTimers();
+    const waiting = stateFor("waiting-start");
+    const waitingWithRemaining = (nextChangeMs: number) => ({ ...waiting, nextChangeMs });
+    let calls = 0;
+    const { dispose, fetchMock } = await renderApp(async () => {
+      calls += 1;
+      if (calls === 4) throw new Error("network down");
+      return ok(waitingWithRemaining(calls === 1 ? 3_000 : calls === 2 ? 1_500 : 0));
+    });
+    try {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(40);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+    } finally {
+      dispose();
+    }
+  });
+
   test("結果発表後は 15 秒ごとに取り直す", async () => {
     vi.useFakeTimers();
     const { dispose, fetchMock } = await renderApp(async () => ok(stateFor("result")));

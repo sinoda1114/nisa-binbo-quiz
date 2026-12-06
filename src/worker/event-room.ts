@@ -38,7 +38,7 @@ export const FEEDBACK_MS = 12_000;
 export const RANKING_MS = 15_000;
 /** 同期クイズの最初の段。STEPS の 0 は個別に進める練習、1 は本番 1 問目 */
 const FIRST_MAIN_STEP = 1;
-/** 同期開始の予告時間。待機中の状態取得（5 秒ごと）のどの位相でも 3 秒の予告を残し、全端末が nextChangeMs で開始時刻に合わせて取り直せるようにする */
+/** 同期開始の予告時間。待機中の状態取得（5 秒ごと）のどの位相でも 3 秒の予告を残し、全端末が nextChangeMs で開始時刻に合わせて取り直せるようにする。通信の往復時間の分だけ、実際に残る予告は短くなる */
 export const START_DELAY_MS = 8_000;
 /** 同期開始を拒否した理由。管理画面が次の操作（リセットなど）を案内できるようにする */
 export type StartRejectReason = "closing" | "already-finished" | "not-open" | "no-participants" | "stale-data";
