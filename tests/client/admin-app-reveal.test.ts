@@ -27,7 +27,7 @@ describe("管理画面の結果発表ガード", () => {
     try {
       await submitToken("0123456789abcdef0123456789abcdef");
       expect(revealButton().disabled).toBe(true);
-      expect(document.body.textContent).toContain("同期クイズを開始すると結果を発表できます");
+      expect(document.body.textContent).toContain("第1問が始まると結果を発表できます");
     } finally {
       dispose();
     }
@@ -48,7 +48,7 @@ describe("管理画面の結果発表ガード", () => {
     try {
       await submitToken("0123456789abcdef0123456789abcdef");
       expect(revealButton().disabled).toBe(true);
-      expect(document.body.textContent).not.toContain("同期クイズを開始すると結果を発表できます");
+      expect(document.body.textContent).not.toContain("第1問が始まると結果を発表できます");
     } finally {
       dispose();
     }
@@ -64,7 +64,7 @@ describe("管理画面の結果発表ガード", () => {
     try {
       await submitToken("0123456789abcdef0123456789abcdef");
       expect(revealButton().disabled).toBe(true);
-      expect(document.body.textContent).not.toContain("同期クイズを開始すると結果を発表できます");
+      expect(document.body.textContent).not.toContain("第1問が始まると結果を発表できます");
       expect(document.body.textContent).toContain("サーバー側の更新を待っています");
     } finally {
       dispose();

@@ -570,7 +570,7 @@ export class EventRoom extends DurableObject<Env> {
       byStep,
       questions: this.questionCounts(),
       generation: this.currentGeneration(),
-      syncStarted: sync !== null,
+      syncStarted: sync !== null && now >= sync.startedAt,
     };
   }
 
@@ -583,8 +583,9 @@ export class EventRoom extends DurableObject<Env> {
     // 同期クイズの開始後に受付へ戻すと、遅れて参加した人だけ問題を読めずに進めない
     if (next === "open" && this.store.syncProgress()) return { ok: false };
     // 開始前に発表すると、その部屋では同期クイズを始められず、全員の参加し直しが要る。
-    // 管理画面の誤操作でイベントを潰さないよう、開始の記録がある部屋だけ発表できる
-    if (next === "revealed" && !this.store.syncProgress()) return { ok: false };
+    // 管理画面の誤操作でイベントを潰さないよう、第1問の開始時刻に達した部屋だけ発表できる
+    const sync = this.store.syncProgress();
+    if (next === "revealed" && (!sync || now < sync.startedAt)) return { ok: false };
     if (next === "revealed") {
       // 発表前に受け付けた回答が残っている間は公開を待つ。再送されても、受付を止めた最初の時刻と世代を保つ
       if (!this.revealClosing) {

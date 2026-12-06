@@ -1028,6 +1028,7 @@ describe("管理", () => {
     const again = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(again.status).toBe(200);
     expect(await again.json()).toEqual({ ok: true, eventStatus: "closed" });
+    await rewindSync(START_DELAY_MS);
     await setStatus("revealed");
     const afterReveal = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(afterReveal.status).toBe(409);

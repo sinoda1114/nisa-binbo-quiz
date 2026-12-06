@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { AdminStats } from "../../src/shared/types";
-import { Player, adminRequest, evictRoom, resetAll, setStatus } from "./helpers";
+import { Player, adminRequest, evictRoom, resetAll, setStatus, startQuiz } from "./helpers";
 
 beforeEach(async () => {
   const res = await resetAll();
@@ -27,7 +27,13 @@ describe("結果発表の開始前ガード", () => {
 
     const started = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(started.status).toBe(200);
-    // 開始の記録は Durable Object のストレージに残る。デプロイや待機で起き直しても発表できる
+    // 開始操作の直後は 3 秒の予告中で、第1問はまだ出ていない
+    stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.syncStarted).toBe(false);
+    expect((await adminRequest("/api/admin/status", { status: "revealed" })).status).toBe(409);
+
+    // 予告が終わると開始の記録は Durable Object のストレージに残る。デプロイや待機で起き直しても発表できる
+    await startQuiz();
     await evictRoom();
     stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats.syncStarted).toBe(true);

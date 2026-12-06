@@ -481,7 +481,7 @@ export function AdminApp() {
             </button>
           </div>
           <Show when={showRevealHint()}>
-            <p class="fineprint">同期クイズを開始すると結果を発表できます</p>
+            <p class="fineprint">第1問が始まると結果を発表できます</p>
           </Show>
           <Show when={syncStartUnknown()}>
             <p class="fineprint">サーバー側の更新を待っています。結果を発表できるか確認できるまで、発表ボタンは使えません</p>
