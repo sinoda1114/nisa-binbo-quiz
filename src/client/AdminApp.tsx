@@ -388,6 +388,16 @@ export function AdminApp() {
     return run(status, () => adminRequest("/api/admin/status", token(), { status }));
   }
 
+  const syncStarted = () => stats()?.syncStarted === true;
+  const showRevealHint = () => {
+    const s = stats();
+    return s !== null && s.syncStarted === false && s.eventStatus !== "revealed";
+  };
+  const syncStartUnknown = () => {
+    const s = stats();
+    return s !== null && s.syncStarted === undefined && s.eventStatus !== "revealed";
+  };
+
   onMount(() => {
     void resumeSession();
     timer = window.setInterval(() => void refresh(), 2000);
@@ -454,7 +464,7 @@ export function AdminApp() {
             <button
               class="btn btn-danger"
               type="button"
-              disabled={busy() !== "" || stats() === null}
+              disabled={busy() !== "" || stats() === null || !syncStarted()}
               onClick={() => {
                 if (
                   window.confirm(
@@ -470,6 +480,12 @@ export function AdminApp() {
               ログアウト
             </button>
           </div>
+          <Show when={showRevealHint()}>
+            <p class="fineprint">第1問が始まると結果を発表できます</p>
+          </Show>
+          <Show when={syncStartUnknown()}>
+            <p class="fineprint">サーバー側の更新を待っています。結果を発表できるか確認できるまで、発表ボタンは使えません</p>
+          </Show>
           <Show when={stats()}>
             {(s) => (
               <>

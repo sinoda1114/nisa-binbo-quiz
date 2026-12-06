@@ -118,6 +118,8 @@ export interface AdminStats {
   questions: { qid: string; answered: number; correct: number }[];
   /** イベントの世代。リセットのたびに進む。確認画面を開いた時点の値を送り、開いたままの画面からの消去を弾く */
   generation: number;
+  /** 同期クイズが開始済みか。結果発表は開始後だけにする。デプロイ切替中の古い応答では欠けることがある */
+  syncStarted?: boolean;
 }
 
 export type ApiErrorCode =

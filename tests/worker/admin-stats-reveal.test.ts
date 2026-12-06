@@ -1,31 +1,27 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AdminStats } from "../../src/shared/types";
-import { Player, adminRequest, runRoom, setStatus, resetAll} from "./helpers";
+import { Player, adminRequest, setStatus, resetAll} from "./helpers";
 
 beforeEach(async () => {
   const res = await resetAll();
   expect(res.status).toBe(200);
+  vi.useFakeTimers({ toFake: ["Date"] });
 });
 
-describe("結果発表後の管理集計", () => {
-  test("開始予告中に結果を発表したあとの在席集計は、予定開始時刻を過ぎても変わらない", async () => {
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("開始予告中の管理集計", () => {
+  test("開始予告中は参加者を開始待ちとして数え、同期開始済みにはしない", async () => {
     await setStatus("open");
     const p = new Player();
-    await p.join("よこくはっぴょう");
+    await p.join("よこくしゅうけい");
     const started = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(started.status).toBe(200);
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() + 60_000));
-    });
-    await setStatus("revealed");
-    const justRevealed = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
-    expect(justRevealed.byStep.result).toBe(1);
-    expect(justRevealed.byStep["waiting-start"]).toBe(0);
-    expect(justRevealed.byStep.q1).toBe(0);
-    await runRoom(async (_instance, state) => {
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 1_000));
-    });
-    const later = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
-    expect(later.byStep).toEqual(justRevealed.byStep);
+    const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
+    expect(stats.byStep["waiting-start"]).toBe(1);
+    expect(stats.byStep.q1).toBe(0);
+    expect(stats.syncStarted).toBe(false);
   });
 });

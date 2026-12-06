@@ -97,8 +97,8 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `POST /api/answer` | `{ qid, choiceIndex }` を送る。応答は `{ result, state }`（`result` は送った問題の判定、`state` は今の進行状態）。練習問題も同じ API で、`qid` が練習用の ID の場合は集計に含めない | F-03, F-05, F-11 |
 | `POST /api/next` | `{ step }` を送り、練習の判定を読み終えて本番の待機画面へ進む。`step` が今の段と違えば何もしない。本番は自動進行なので、同期開始後は何もしない | F-03, F-11 |
 | `GET /api/ranking` | 上位 5 人と自分の順位。途中ランキングの間と結果発表後のみ（完走から発表までの間は `409`） | F-06, F-07, F-08 |
-| `GET /api/admin/stats` | 参加者数と、問題ごとの在席人数（管理トークン必須） | F-09 |
-| `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、結果発表の後は戻せない。同期クイズの開始後に受付へは戻せない | F-09 |
+| `GET /api/admin/stats` | 参加者数と、問題ごとの在席人数（管理トークン必須）。`syncStarted` は同期クイズの第1問の開始時刻に達したかを示す。デプロイの切り替え中に返る旧版の応答にはこの欄がないことがある | F-09 |
+| `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、同期クイズの第1問が始まる前は結果発表へ進めず、結果発表の後は戻せない。同期クイズの開始後に受付へは戻せない | F-09 |
 | `POST /api/admin/start` | `{ "confirm": "START" }` で同期クイズを始める（管理トークン必須）。受付を閉じ、全員を同じ第 1 問へ進める。開始の 3 秒前から予告し、その間は全員の画面が開始待ちで `nextChangeMs` が開始時刻を指す（予告中に届いた回答は `not-current`）。2 回目は何もしない。開始できないときは `409`（`invalid-transition`）に理由の `reason` を添える: `closing`（発表の処理中）/ `already-finished`（発表済み・完走済み）/ `not-open`（受付の状態が開始に合わない）/ `no-participants`（参加者 0 人）/ `stale-data`（旧版やリハーサルの回答・配信の記録が残る。reset が必要） | F-02, F-09 |
 | `POST /api/admin/remove` | `{ nickname }` の参加者を 1 人、回答ごと消す（荒らしの参加者の片づけ。管理トークン必須）。結果発表後は最終順位を確定させるため `409`（`not-available`）で消せない。終了後の消去は reset を使う | F-09 |
 | `POST /api/admin/logout` | 管理セッション Cookie を消す。認証は要らない（自分の Cookie を消すだけ）。CSRF は Origin / Sec-Fetch-Site と SameSite=Strict で防ぐ | F-09 |
