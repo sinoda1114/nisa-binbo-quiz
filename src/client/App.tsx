@@ -34,7 +34,9 @@ export function App() {
   function schedulePoll() {
     if (disposed) return;
     if (pollTimer !== undefined) window.clearTimeout(pollTimer);
-    const interval = lastPollFailed ? ACTIVE_POLL_INTERVAL_MS : pollIntervalMs(state());
+    const current = state();
+    const startCritical = !current || current.phase === "waiting-start" || (current.phase === "feedback" && current.lastResult?.isPractice === true);
+    const interval = lastPollFailed && startCritical ? ACTIVE_POLL_INTERVAL_MS : pollIntervalMs(current);
     const elapsed = lastStateSyncAt === 0 ? interval : Date.now() - lastStateSyncAt;
     const delay = Math.max(0, interval - elapsed);
     pollTimer = window.setTimeout(() => {

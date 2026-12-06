@@ -234,6 +234,39 @@ describe("状態取得の間隔", () => {
     }
   });
 
+  test("開始予告の長さを返さない旧サーバーでは、練習の判定も 1.5 秒ごとに取り直す", async () => {
+    vi.useFakeTimers();
+    const oldServerState = feedbackState(true) as StateView & { startDelayMs?: number };
+    delete oldServerState.startDelayMs;
+    const { dispose, fetchMock } = await renderApp(async () => ok(oldServerState));
+    try {
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("結果発表後は取得が失敗しても 15 秒ごとのまま取り直す", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const { dispose, fetchMock } = await renderApp(async () => {
+      calls += 1;
+      if (calls === 2) throw new Error("network down");
+      return ok(stateFor("result"));
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(RESULT_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(RESULT_POLL_MS - ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      dispose();
+    }
+  });
+
   test("結果発表後は 15 秒ごとに取り直す", async () => {
     vi.useFakeTimers();
     const { dispose, fetchMock } = await renderApp(async () => ok(stateFor("result")));

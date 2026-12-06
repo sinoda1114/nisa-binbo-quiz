@@ -18,14 +18,14 @@ export function joinCodeFromHash(hash: string): string {
 export const ACTIVE_POLL_INTERVAL_MS = 1_500;
 export const IDLE_POLL_INTERVAL_MS = 5_000;
 export const RESULT_POLL_INTERVAL_MS = 15_000;
-export const EXPECTED_START_DELAY_MS = 8_000;
 
 export function pollIntervalMs(state: Pick<StateView, "phase" | "lastResult" | "nextChangeMs" | "startDelayMs"> | null): number {
   if (!state) return ACTIVE_POLL_INTERVAL_MS;
   if (typeof state.nextChangeMs === "number" && Number.isFinite(state.nextChangeMs)) return ACTIVE_POLL_INTERVAL_MS;
   if (state.phase === "result") return RESULT_POLL_INTERVAL_MS;
+  const waitsForSyncStart = state.phase === "waiting-start" || (state.phase === "feedback" && state.lastResult?.isPractice === true);
+  if (waitsForSyncStart && (typeof state.startDelayMs !== "number" || state.startDelayMs < IDLE_POLL_INTERVAL_MS + 3_000)) return ACTIVE_POLL_INTERVAL_MS;
   if (state.phase === "feedback" && state.lastResult?.isPractice === true) return IDLE_POLL_INTERVAL_MS;
-  if (state.phase === "waiting-start" && state.startDelayMs !== EXPECTED_START_DELAY_MS) return ACTIVE_POLL_INTERVAL_MS;
   if (state.phase === "lobby" || state.phase === "closed" || state.phase === "waiting-start" || state.phase === "waiting-reveal") return IDLE_POLL_INTERVAL_MS;
   return ACTIVE_POLL_INTERVAL_MS;
 }
