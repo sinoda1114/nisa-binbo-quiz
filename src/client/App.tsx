@@ -16,6 +16,7 @@ export function App() {
   let pollTimer: number | undefined;
   let disposed = false;
   let lastStateSyncAt = 0;
+  let lastPollStartedAt = 0;
   let lastPollFailed = false;
 
   function scheduleTransitionRefresh(nextState: StateView) {
@@ -37,7 +38,8 @@ export function App() {
     const current = state();
     const startCritical = !current || current.phase === "waiting-start" || (current.phase === "feedback" && current.lastResult?.isPractice === true);
     const interval = lastPollFailed && startCritical ? ACTIVE_POLL_INTERVAL_MS : pollIntervalMs(current);
-    const elapsed = lastStateSyncAt === 0 ? interval : Date.now() - lastStateSyncAt;
+    const basis = startCritical && lastPollStartedAt !== 0 ? lastPollStartedAt : lastStateSyncAt;
+    const elapsed = basis === 0 ? interval : Date.now() - basis;
     const delay = Math.max(0, interval - elapsed);
     pollTimer = window.setTimeout(() => {
       pollTimer = undefined;
@@ -79,6 +81,7 @@ export function App() {
       do {
         refreshAgain = false;
         const started = revision;
+        const pollStartedAt = Date.now();
         const controller = new AbortController();
         pollAbort = controller;
         try {
@@ -94,6 +97,7 @@ export function App() {
         } finally {
           if (pollAbort === controller) pollAbort = null;
           lastStateSyncAt = Date.now();
+          lastPollStartedAt = pollStartedAt;
         }
       } while (refreshAgain);
     } finally {

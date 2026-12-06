@@ -267,6 +267,30 @@ describe("状態取得の間隔", () => {
     }
   });
 
+  test("開始前の待ちでは、応答が遅れても要求を出した時刻から間隔を数える", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const pending: ((response: Response) => void)[] = [];
+    const { dispose, fetchMock } = await renderApp(() => {
+      calls += 1;
+      if (calls === 2) return new Promise<Response>((resolve) => pending.push(resolve));
+      return Promise.resolve(ok(stateFor("waiting-start")));
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      pending[0]?.(ok(stateFor("waiting-start")));
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 1_000 - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      dispose();
+    }
+  });
+
   test("結果発表後は 15 秒ごとに取り直す", async () => {
     vi.useFakeTimers();
     const { dispose, fetchMock } = await renderApp(async () => ok(stateFor("result")));
