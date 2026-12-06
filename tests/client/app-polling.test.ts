@@ -43,6 +43,21 @@ function stateFor(phase: Phase): StateView {
   return state;
 }
 
+function feedbackState(isPractice: boolean): StateView {
+  const state = stateFor("feedback");
+  state.lastResult = {
+    qid: isPractice ? "practice" : "q1",
+    isPractice,
+    correct: true,
+    timedOut: false,
+    chosenText: "あ",
+    correctText: "あ",
+    explanation: "練習の解説です。",
+  };
+  if (!isPractice) state.nextChangeMs = 12_000;
+  return state;
+}
+
 function ok(body: unknown): Response {
   return { ok: true, json: async () => body, headers: { get: () => null } } as unknown as Response;
 }
@@ -91,6 +106,52 @@ describe("状態取得の間隔", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("練習の判定を読んでいる間は 5 秒ごとに取り直す", async () => {
+    vi.useFakeTimers();
+    const { dispose, fetchMock } = await renderApp(async () => ok(feedbackState(true)));
+    try {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("応答が間隔より遅いときは、応答が戻ってから次の間隔を数える", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    let resolveSecond: ((response: Response) => void) | null = null;
+    const question = stateFor("question");
+    const { dispose, fetchMock } = await renderApp(() => {
+      calls += 1;
+      if (calls === 2) {
+        return new Promise<Response>((resolve) => {
+          resolveSecond = resolve;
+        });
+      }
+      return Promise.resolve(ok(question));
+    });
+    try {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      resolveSecond?.(ok(question));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
       expect(fetchMock).toHaveBeenCalledTimes(3);
     } finally {
       dispose();
