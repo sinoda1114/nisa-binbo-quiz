@@ -53,10 +53,6 @@ export function App() {
     terminalReveal = decision.terminalReveal;
     if (decision.progressed) revision += 1;
     setState(nextState);
-    if (source !== "poll") {
-      lastStateSyncAt = performance.now();
-      lastPollStartedAt = lastStateSyncAt;
-    }
     scheduleTransitionRefresh(nextState);
     schedulePoll();
     setBootError(false);
