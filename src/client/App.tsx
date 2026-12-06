@@ -38,7 +38,7 @@ export function App() {
     const current = state();
     const startCritical = !current || current.phase === "waiting-start" || (current.phase === "feedback" && current.lastResult?.isPractice === true);
     const interval = lastPollFailed && startCritical ? ACTIVE_POLL_INTERVAL_MS : pollIntervalMs(current);
-    const basis = startCritical && lastPollStartedAt !== null ? lastPollStartedAt : lastStateSyncAt;
+    const basis = (interval === ACTIVE_POLL_INTERVAL_MS || startCritical) && lastPollStartedAt !== null ? lastPollStartedAt : lastStateSyncAt;
     const elapsed = basis === null ? interval : performance.now() - basis;
     const delay = Math.max(0, interval - elapsed);
     pollTimer = window.setTimeout(() => {

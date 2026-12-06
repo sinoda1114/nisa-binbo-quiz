@@ -139,7 +139,7 @@ describe("状態取得の間隔", () => {
     }
   });
 
-  test("応答が間隔より遅いときは、応答が戻ってから次の間隔を数える", async () => {
+  test("時間どおりに進む画面では、応答が遅れても要求を出した時刻から間隔を数える", async () => {
     vi.useFakeTimers();
     let calls = 0;
     const resolveSecond: ((response: Response) => void)[] = [];
@@ -161,10 +161,6 @@ describe("状態取得の間隔", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
       resolveSecond[0]?.(ok(question));
       await vi.advanceTimersByTimeAsync(0);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(ACTIVE_POLL_MS - 1);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(1);
       expect(fetchMock).toHaveBeenCalledTimes(3);
     } finally {
       dispose();
