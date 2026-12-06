@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
-import { explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
+import { explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -12,8 +12,10 @@ export function App() {
   let refreshAgain = false;
   let revision = 0;
   let terminalReveal = false;
-  let lastResultCheck = 0;
   let transitionTimer: number | undefined;
+  let pollTimer: number | undefined;
+  let disposed = false;
+  let lastStateSyncAt = 0;
 
   function scheduleTransitionRefresh(nextState: StateView) {
     if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
@@ -28,13 +30,27 @@ export function App() {
     }, nextState.nextChangeMs + 40);
   }
 
+  function schedulePoll() {
+    if (disposed) return;
+    if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+    const interval = pollIntervalMs(state()?.phase ?? null);
+    const elapsed = lastStateSyncAt === 0 ? interval : Date.now() - lastStateSyncAt;
+    const delay = Math.max(0, interval - elapsed);
+    pollTimer = window.setTimeout(() => {
+      pollTimer = undefined;
+      void refresh();
+    }, delay);
+  }
+
   function acceptState(nextState: StateView, source: StateSource) {
     const decision = stateAcceptance(state(), nextState, terminalReveal, source);
     if (!decision.accept) return;
     terminalReveal = decision.terminalReveal;
     if (decision.progressed) revision += 1;
     setState(nextState);
+    if (source !== "poll") lastStateSyncAt = Date.now();
     scheduleTransitionRefresh(nextState);
+    schedulePoll();
     setBootError(false);
   }
 
@@ -52,12 +68,17 @@ export function App() {
       return;
     }
     refreshing = true;
+    if (pollTimer !== undefined) {
+      window.clearTimeout(pollTimer);
+      pollTimer = undefined;
+    }
     try {
       do {
         refreshAgain = false;
         const started = revision;
         const controller = new AbortController();
         pollAbort = controller;
+        lastStateSyncAt = Date.now();
         try {
           const nextState = await api.getState(controller.signal);
           if (started === revision) acceptState(nextState, "poll");
@@ -72,6 +93,7 @@ export function App() {
       } while (refreshAgain);
     } finally {
       refreshing = false;
+      schedulePoll();
     }
   }
 
@@ -94,20 +116,6 @@ export function App() {
 
   onMount(() => {
     void refresh();
-    // 受付開始・時間切れ・結果発表・リセットを操作なしで受け取る。要求は 1 本ずつに絞る
-    const timer = setInterval(() => {
-      const s = state();
-      if (!s) return;
-      if (s.phase === "result") {
-        const now = Date.now();
-        if (now - lastResultCheck >= 15000) {
-          lastResultCheck = now;
-          void refresh();
-        }
-        return;
-      }
-      void refresh();
-    }, 1500);
     // 画面ロックや別のアプリから戻ったときは、どの画面でもすぐ取り直す。ロック前の取得が応答しないまま残っていると、
     // 定期取得はそれが終わるまで出ないので、通信のタイムアウト（8 秒）まで古い問題や残り秒数のままになる。止めてから取り直す
     const resume = () => {
@@ -124,7 +132,8 @@ export function App() {
     document.addEventListener("visibilitychange", resumeWhenVisible);
     window.addEventListener("pageshow", resumeFromCache);
     onCleanup(() => {
-      clearInterval(timer);
+      disposed = true;
+      if (pollTimer !== undefined) window.clearTimeout(pollTimer);
       if (transitionTimer !== undefined) window.clearTimeout(transitionTimer);
       document.removeEventListener("visibilitychange", resumeWhenVisible);
       window.removeEventListener("pageshow", resumeFromCache);

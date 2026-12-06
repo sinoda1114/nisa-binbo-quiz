@@ -57,7 +57,7 @@ nisa-binbo-quiz/
 | `worker/name.ts` | 名前の正規化と重複判定、再入場の可否 | F-01, F-12 |
 | `worker/cookie.ts` | `pid` の署名と検証 | §1 |
 | `questions/*.json` | 出題データ（練習 1 問・本番 10 問） | §2.1 |
-| `client/App.tsx` | `GET /api/state` の結果に応じて各画面を表示し、同期進行をポーリングで受け取る | F-04, §5 |
+| `client/App.tsx` | `GET /api/state` の結果に応じて各画面を表示し、同期進行を画面の段に応じた間隔のポーリングで受け取る | F-04, §5 |
 | `client/AdminApp.tsx` | 管理ページの表示と操作 | F-09 |
 
 ## 3. 実装の優先順位と日程

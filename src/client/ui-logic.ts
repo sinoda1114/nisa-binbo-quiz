@@ -1,4 +1,4 @@
-import type { ApiErrorCode, QuestionOutcome, StateView } from "../shared/types";
+import type { ApiErrorCode, Phase, QuestionOutcome, StateView } from "../shared/types";
 
 /** 会場 QR の URL フラグメント（#c=...）から参加コードを取り出す。フラグメントはサーバーへ送られない */
 export function joinCodeFromHash(hash: string): string {
@@ -13,6 +13,16 @@ export function joinCodeFromHash(hash: string): string {
     }
   }
   return "";
+}
+
+export const ACTIVE_POLL_INTERVAL_MS = 1_500;
+export const IDLE_POLL_INTERVAL_MS = 5_000;
+export const RESULT_POLL_INTERVAL_MS = 15_000;
+
+export function pollIntervalMs(phase: Phase | null): number {
+  if (phase === "result") return RESULT_POLL_INTERVAL_MS;
+  if (phase === "lobby" || phase === "closed" || phase === "waiting-start" || phase === "waiting-reveal") return IDLE_POLL_INTERVAL_MS;
+  return ACTIVE_POLL_INTERVAL_MS;
 }
 
 export type StateSource = "poll" | "join" | "action";
