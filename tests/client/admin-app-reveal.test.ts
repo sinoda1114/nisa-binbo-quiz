@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import type { AdminStats } from "../../src/shared/types";
 import { cleanupAdminDom, forbiddenResponse, jsonResponse, registerAdminDom, renderAdmin, stats, submitToken, unregisterAdminDom } from "./admin-app-test-utils";
 
 beforeAll(registerAdminDom);
@@ -48,6 +49,23 @@ describe("管理画面の結果発表ガード", () => {
       await submitToken("0123456789abcdef0123456789abcdef");
       expect(revealButton().disabled).toBe(true);
       expect(document.body.textContent).not.toContain("同期クイズを開始すると結果を発表できます");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("開始状態を返さない旧版の応答では、開始前の案内ではなく更新待ちの案内を出す", async () => {
+    const { dispose } = await renderAdmin(async (_path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = stats({ eventStatus: "closed" }) as Partial<AdminStats>;
+      delete body.syncStarted;
+      return headers.Authorization ? jsonResponse(body) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      expect(revealButton().disabled).toBe(true);
+      expect(document.body.textContent).not.toContain("同期クイズを開始すると結果を発表できます");
+      expect(document.body.textContent).toContain("サーバー側の更新を待っています");
     } finally {
       dispose();
     }

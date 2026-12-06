@@ -391,7 +391,11 @@ export function AdminApp() {
   const syncStarted = () => stats()?.syncStarted === true;
   const showRevealHint = () => {
     const s = stats();
-    return s !== null && !s.syncStarted && s.eventStatus !== "revealed";
+    return s !== null && s.syncStarted === false && s.eventStatus !== "revealed";
+  };
+  const syncStartUnknown = () => {
+    const s = stats();
+    return s !== null && s.syncStarted === undefined;
   };
 
   onMount(() => {
@@ -478,6 +482,9 @@ export function AdminApp() {
           </div>
           <Show when={showRevealHint()}>
             <p class="fineprint">同期クイズを開始すると結果を発表できます</p>
+          </Show>
+          <Show when={syncStartUnknown()}>
+            <p class="fineprint">サーバー側の更新を待っています。結果を発表できるか確認できるまで、発表ボタンは使えません</p>
           </Show>
           <Show when={stats()}>
             {(s) => (
