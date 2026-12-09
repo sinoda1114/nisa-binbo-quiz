@@ -35,11 +35,9 @@ function fastTimingPlugin(): Plugin {
     return [`export const ${name} = ${literal(from)};`, `export const ${name} = ${to};`];
   };
   const targets: Record<string, [string, string][]> = {
-    "/src/worker/scoring.ts": [
+    "/src/shared/timing.ts": [
       constant("TIME_LIMIT_MS", REAL_TIMING.timeLimitMs, FAST_TIMING.timeLimitMs),
       constant("GRACE_MS", REAL_TIMING.graceMs, FAST_TIMING.graceMs),
-    ],
-    "/src/worker/event-room.ts": [
       constant("FEEDBACK_MS", REAL_TIMING.feedbackMs, FAST_TIMING.feedbackMs),
       constant("RANKING_MS", REAL_TIMING.rankingMs, FAST_TIMING.rankingMs),
       constant("START_DELAY_MS", REAL_TIMING.startDelayMs, FAST_TIMING.startDelayMs),

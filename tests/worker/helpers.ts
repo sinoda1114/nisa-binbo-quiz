@@ -212,7 +212,7 @@ export async function insertTimedOutAnswer(nickname: string, qIndex: number, qid
     const row = state.storage.sql.exec<{ pid: string }>("SELECT pid FROM participants WHERE nickname = ?", nickname).toArray()[0];
     if (!row) throw new Error("participant not found");
     state.storage.sql.exec(
-      "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 30000, 1, ?)",
+      "INSERT INTO answers (pid, q_index, qid, choice_index, correct, elapsed_ms, timed_out, answered_at) VALUES (?, ?, ?, NULL, 0, 20000, 1, ?)",
       row.pid,
       qIndex,
       qid,

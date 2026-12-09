@@ -60,13 +60,13 @@ describe("同期クイズ", () => {
     await startQuiz();
     const question = await p.state();
     expect(question.phase).toBe("question");
-    expect(question.nextChangeMs).toBeGreaterThan(30_000);
-    expect(question.nextChangeMs).toBeLessThanOrEqual(33_000);
+    expect(question.nextChangeMs).toBeGreaterThan(20_000);
+    expect(question.nextChangeMs).toBeLessThanOrEqual(23_000);
     await moveSyncToFeedback();
     const feedback = await p.state();
     expect(feedback.phase).toBe("feedback");
-    expect(feedback.nextChangeMs).toBeGreaterThan(10_000);
-    expect(feedback.nextChangeMs).toBeLessThanOrEqual(12_000);
+    expect(feedback.nextChangeMs).toBeGreaterThan(28_000);
+    expect(feedback.nextChangeMs).toBeLessThanOrEqual(30_000);
   });
 
   test("第10問に答えた直後は再入場でき、全員が完走の段へ移ってからはできない", async () => {

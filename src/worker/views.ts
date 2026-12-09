@@ -43,14 +43,24 @@ function outcomeOf(a: Answer | undefined): QuestionOutcome {
 }
 
 /** 得点と、本番の全問の結果（答えていない問題は unanswered） */
-export function finishSummary(answers: readonly Answer[]): FinishSummary {
+export function finishSummary(answers: readonly Answer[], visibleQuestions = QUESTIONS.length): FinishSummary {
   const byQid = new Map(answers.map((a) => [a.qid, a]));
   const unanswered = Math.max(QUESTIONS.length - answers.length, 0);
   return {
     score: scoreOf(answers),
-    // 最終順位と同じ数え方にする。未回答の問題は 0 点・30 秒（仕様書 §3）
+    // 最終順位と同じ数え方にする。未回答の問題は 0 点・20 秒（仕様書 §3）
     totalTimeMs: totalTimeMs(answers) + unanswered * TIME_LIMIT_MS,
-    answers: QUESTIONS.map((q) => ({ qid: q.id, outcome: outcomeOf(byQid.get(q.id)) })),
+    answers: QUESTIONS.map((q, index) => {
+      const answer = byQid.get(q.id);
+      const base = { qid: q.id, outcome: outcomeOf(answer) };
+      if (!answer && index >= visibleQuestions) return base;
+      return {
+        ...base,
+        questionText: q.text,
+        chosenText: answer?.choiceIndex == null ? null : (q.choices[answer.choiceIndex] ?? null),
+        correctText: q.choices[q.answerIndex],
+      };
+    }),
   };
 }
 

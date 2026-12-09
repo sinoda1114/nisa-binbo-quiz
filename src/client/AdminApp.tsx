@@ -94,6 +94,22 @@ function requestServerLogout(): Promise<boolean> {
   return pendingServerLogout;
 }
 
+
+function actionErrorMessage(err: unknown, startReason?: string): string {
+  if (startReason) return startReason;
+  if (!(err instanceof Error)) return "操作できませんでした";
+  if (err.message === "reset-requires-recovery") return "消去には非常用トークンが必要です。PIN や管理セッションでは消せません";
+  if (err.message === "bad-reset-answer") return "秘密の質問の回答が違います。3回間違えると消去がロックされます";
+  if (err.message === "reset-locked") return "秘密の質問の回答がロックされています。運営者はシークレットを更新してください";
+  if (err.message === "stale-generation") return "表示が古くなっています。集計の更新後にもう一度お願いします";
+  if (err.message === "config-skew") return "サーバー側の設定反映を待っています。少し待ってからもう一度お願いします";
+  if (err.message === "invalid-transition") return "その状態には移れません";
+  // 照合中の枠が期限切れになったときの応答。結果が分からないままなので、やり直しを案内する
+  if (err.message === "auth-expired") return "確認が古くなりました。状態を確かめてから、もう一度お願いします";
+  if (err.message === "rate-limited") return rateLimitMessage(err);
+  return "操作できませんでした";
+}
+
 export function AdminApp() {
   const [token, setToken] = createSignal("");
   const [signedIn, setSignedIn] = createSignal(false);
@@ -104,6 +120,9 @@ export function AdminApp() {
   const [messages, setMessages] = createSignal<{ stats: string; action: string }>({ stats: "", action: "" });
   const error = () => messages().action || messages().stats;
   const [busy, setBusy] = createSignal("");
+  const [resetToken, setResetToken] = createSignal("");
+  const [resetAnswer, setResetAnswer] = createSignal("");
+  const [resetMessage, setResetMessage] = createSignal("");
   let session = 0;
   let refreshSeq = 0;
   let appliedRefreshSeq = 0;
@@ -307,15 +326,7 @@ export function AdminApp() {
       } else {
         showError(
           "action",
-          startReason ??
-            (err instanceof Error && err.message === "invalid-transition"
-              ? "その状態には移れません"
-              : err instanceof Error && err.message === "auth-expired"
-                ? // 照合中の枠が期限切れになったときの応答。結果が分からないままなので、やり直しを案内する
-                  "確認が古くなりました。状態を確かめてから、もう一度お願いします"
-                : err instanceof Error && err.message === "rate-limited"
-                  ? rateLimitMessage(err)
-                  : "操作できませんでした"),
+          actionErrorMessage(err, startReason),
         );
       }
     } finally {
@@ -365,6 +376,20 @@ export function AdminApp() {
     void refresh(true, true);
   }
 
+
+
+  async function resetAll() {
+    const current = stats();
+    if (!current) return;
+    if (!window.confirm("参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。この操作は戻せません。よろしいですか。")) return;
+    setResetMessage("");
+    await run("reset", async () => {
+      await adminRequest("/api/admin/reset", resetToken(), { confirm: "RESET", answer: resetAnswer(), generation: current.generation });
+      setResetToken("");
+      setResetAnswer("");
+      setResetMessage("テストデータを消去しました。受付前の状態に戻っています");
+    });
+  }
 
   async function logout() {
     if (busy()) return;
@@ -480,6 +505,24 @@ export function AdminApp() {
               ログアウト
             </button>
           </div>
+          <details class="reset-box">
+            <summary>テストデータの消去</summary>
+            <p class="fineprint">参加者・回答・順位・進行をすべて消して、受付前に戻します。本番の進行中には使わないでください。実行には非常用トークンと秘密の質問の回答が必要です。</p>
+            <label class="field">
+              <span>非常用トークン（PIN ではありません）</span>
+              <input type="password" value={resetToken()} onInput={(e) => setResetToken(e.currentTarget.value)} autocomplete="new-password" />
+            </label>
+            <label class="field">
+              <span>秘密の質問の回答</span>
+              <input type="password" value={resetAnswer()} onInput={(e) => setResetAnswer(e.currentTarget.value)} autocomplete="new-password" />
+            </label>
+            <button class="btn btn-danger" type="button" disabled={busy() !== "" || stats() === null || !resetToken() || !resetAnswer()} onClick={() => void resetAll()}>
+              テストデータを消去
+            </button>
+            <Show when={resetMessage()}>
+              <p class="fineprint" role="status">{resetMessage()}</p>
+            </Show>
+          </details>
           <Show when={showRevealHint()}>
             <p class="fineprint">第1問が始まると結果を発表できます</p>
           </Show>

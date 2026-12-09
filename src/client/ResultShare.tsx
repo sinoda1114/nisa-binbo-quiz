@@ -1,0 +1,113 @@
+import { createSignal, onCleanup, Show } from "solid-js";
+import type { StateView } from "../shared/types";
+import { RESULT_IMAGE_NAME, captureResultPng, downloadBlob, readPngClipboard, resultShareMessage, xShareHref } from "./result-share";
+
+function ownRank(state: StateView): { rank: number; total: number } | null {
+  const summary = state.ranking?.summary;
+  if (!summary) return null;
+  const me = summary.me ?? summary.top.find((entry) => entry.isMe) ?? null;
+  return me ? { rank: me.rank, total: summary.total } : null;
+}
+
+export function ResultShare(props: { state: StateView; paper: () => HTMLElement | undefined }) {
+  const [busy, setBusy] = createSignal(false);
+  const [notice, setNotice] = createSignal("");
+  const [imageUrl, setImageUrl] = createSignal("");
+  const [preparedPostText, setPreparedPostText] = createSignal<string | null>(null);
+  const [preparedImageReady, setPreparedImageReady] = createSignal(false);
+  onCleanup(() => { if (imageUrl()) URL.revokeObjectURL(imageUrl()); });
+
+  function capture(): Promise<Blob> {
+    const paper = props.paper();
+    if (!paper) return Promise.reject(new Error("結果の画面が見つかりません"));
+    return captureResultPng(paper);
+  }
+
+  async function saveImage() {
+    if (busy()) return;
+    setBusy(true);
+    setNotice("結果画像を作成しています。");
+    try {
+      const blob = await capture();
+      setImageUrl((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
+      downloadBlob(blob, RESULT_IMAGE_NAME);
+      setNotice("画像を書き出しました。保存されない場合は、画像を長押しで保存してください。");
+    } catch {
+      setNotice("画像を用意できませんでした。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function postToX() {
+    if (busy()) return;
+    const rank = ownRank(props.state);
+    const message = resultShareMessage(props.state.summary?.score ?? 0, rank?.rank ?? null, rank?.total ?? null);
+    if (preparedPostText() === message) {
+      window.open(xShareHref(message), "_blank", "noopener,noreferrer");
+      setNotice(preparedImageReady() ? "X の投稿画面を開きました。用意した画像を貼り付けてください。" : "X の投稿画面を開きました。画像は用意できていません。");
+      return;
+    }
+    setBusy(true);
+    setNotice("投稿用の結果画像を作成しています。");
+    try {
+      const png = capture();
+      const clipboard = readPngClipboard();
+      let copied: Promise<boolean> | null = null;
+      if (clipboard) {
+        try {
+          const item = clipboard.createItem({ "image/png": png });
+          copied = clipboard.write([item]).then(() => true, () => false);
+        } catch {
+          copied = null;
+        }
+      }
+      let ready = "";
+      if (copied && await copied) {
+        ready = "画像をコピーしました。";
+      } else {
+        const blob = await png;
+        setImageUrl((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
+        downloadBlob(blob, RESULT_IMAGE_NAME);
+        ready = "画像を書き出しました。保存されない場合は、画像を長押しで保存できます。";
+      }
+      setPreparedPostText(message);
+      setPreparedImageReady(true);
+      setNotice(`${ready}「X の投稿画面を開く」を押すと、投稿文が入った画面へ進みます。`);
+    } catch {
+      setPreparedPostText(message);
+      setPreparedImageReady(false);
+      setNotice("画像を用意できませんでした。「X の投稿画面を開く」から投稿文だけ開けます。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="result-share" data-share>
+      <div class="share-actions">
+        <button class="btn btn-secondary" type="button" data-action="save-result-image" disabled={busy()} onClick={() => void saveImage()}>
+          結果を画像で保存
+        </button>
+        <button class="btn btn-primary" type="button" data-action="post-result-x" disabled={busy()} onClick={() => void postToX()}>
+          {preparedPostText() ? "X の投稿画面を開く" : "X に投稿する"}
+        </button>
+      </div>
+      <p class="share-status" role="status">{notice()}</p>
+      <Show when={preparedPostText()}>
+        {(text) => (
+          <p class="share-status"><a href={xShareHref(text())} target="_blank" rel="noopener noreferrer">X の投稿画面が開かないときはこちら</a></p>
+        )}
+      </Show>
+      <Show when={imageUrl()}>
+        {(url) => (
+          <details class="saved-image-preview">
+            <summary>保存用の画像を開く</summary>
+            <img src={url()} alt="保存用の最終結果画像" />
+          </details>
+        )}
+      </Show>
+      <p class="fineprint">X の投稿画面に画像は自動で付きません。コピーまたは保存した画像を添えてください。保存画像には問題の振り返りを含め、他の参加者の名前は入れません。保存されない場合は「保存用の画像を開く」から画像を長押ししてください。</p>
+    </div>
+  );
+}
