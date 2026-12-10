@@ -126,6 +126,7 @@ export function AdminApp() {
   const [resetMessage, setResetMessage] = createSignal("");
   const [resetError, setResetError] = createSignal("");
   const [resetGeneration, setResetGeneration] = createSignal<number | null>(null);
+  let resetBoxRef!: HTMLDetailsElement;
   createEffect(() => {
     if (!signedIn()) {
       setResetToken("");
@@ -391,6 +392,22 @@ export function AdminApp() {
     if (resetGeneration() === null && stats()) setResetGeneration(stats()!.generation);
   }
 
+  function clearResetEntry() {
+    setResetToken("");
+    setResetAnswer("");
+    setResetGeneration(null);
+  }
+
+  function resetDetailsToggled() {
+    if (!resetBoxRef.open) {
+      clearResetEntry();
+      setResetMessage("");
+      setResetError("");
+      return;
+    }
+    captureResetGenerationIfNeeded();
+  }
+
   function changeResetToken(value: string) {
     captureResetGenerationIfNeeded();
     setResetToken(value);
@@ -410,9 +427,7 @@ export function AdminApp() {
       return;
     }
     if (current.generation !== expectedGeneration) {
-      setResetToken("");
-      setResetAnswer("");
-      setResetGeneration(null);
+      clearResetEntry();
       setResetError("消去対象のデータが変わりました。消去欄をいったん閉じて開き直し、消す対象を確かめてください");
       return;
     }
@@ -421,7 +436,10 @@ export function AdminApp() {
       setResetError(`消去用トークンは${ADMIN_TOKEN_UNTHROTTLED_LENGTH}文字以上で、空白を含まない表示 ASCII で入力してください。PIN では送れません`);
       return;
     }
-    if (!window.confirm(`参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。現在の表示は参加者 ${current.participants} 人、状態は「${EVENT_STATUS_LABELS[current.eventStatus]}」です。この操作は戻せません。よろしいですか。`)) return;
+    if (!window.confirm(`参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。現在の表示は参加者 ${current.participants} 人、状態は「${EVENT_STATUS_LABELS[current.eventStatus]}」です。この操作は戻せません。よろしいですか。`)) {
+      clearResetEntry();
+      return;
+    }
     setResetMessage("");
     setResetError("");
     const answer = resetAnswer();
@@ -429,9 +447,7 @@ export function AdminApp() {
       await adminRequest("/api/admin/reset", credential, { confirm: "RESET", answer, generation: expectedGeneration });
       setResetMessage("テストデータを消去しました。受付前の状態に戻っています");
     }, setResetError);
-    setResetToken("");
-    setResetAnswer("");
-    setResetGeneration(null);
+    clearResetEntry();
   }
 
   async function logout() {
@@ -548,7 +564,7 @@ export function AdminApp() {
               ログアウト
             </button>
           </div>
-          <details class="reset-box">
+          <details class="reset-box" ref={resetBoxRef} onToggle={() => resetDetailsToggled()}>
             <summary>テストデータの消去</summary>
             <p class="fineprint">参加者・回答・順位・進行をすべて消して、受付前に戻します。本番の進行中には使わないでください。実行には消去用トークンと秘密の質問の回答が必要です。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを入力してください。</p>
             <label class="field">

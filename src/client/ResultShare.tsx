@@ -14,7 +14,7 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
   const [notice, setNotice] = createSignal("");
   const [imageUrl, setImageUrl] = createSignal("");
   const [preparedPostText, setPreparedPostText] = createSignal<string | null>(null);
-  const [preparedImageReady, setPreparedImageReady] = createSignal(false);
+  const [preparedImageMethod, setPreparedImageMethod] = createSignal<"copied" | "saved" | null>(null);
   onCleanup(() => { if (imageUrl()) URL.revokeObjectURL(imageUrl()); });
 
   function capture(): Promise<Blob> {
@@ -45,7 +45,7 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
     const message = resultShareMessage(props.state.summary?.score ?? 0, rank?.rank ?? null, rank?.total ?? null);
     if (preparedPostText() === message) {
       window.open(xShareHref(message), "_blank", "noopener,noreferrer");
-      setNotice(preparedImageReady() ? "X の投稿画面を開きました。用意した画像を貼り付けてください。" : "X の投稿画面を開きました。画像は用意できていません。");
+      setNotice(preparedImageMethod() === "copied" ? "X の投稿画面を開きました。コピーした画像を貼り付けてください。" : preparedImageMethod() === "saved" ? "X の投稿画面を開きました。保存した画像ファイルを添えてください。" : "X の投稿画面を開きました。画像は用意できていません。");
       return;
     }
     setBusy(true);
@@ -64,19 +64,20 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
       }
       let ready = "";
       if (copied && await copied) {
+        setPreparedImageMethod("copied");
         ready = "画像をコピーしました。";
       } else {
         const blob = await png;
         setImageUrl((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
         downloadBlob(blob, RESULT_IMAGE_NAME);
+        setPreparedImageMethod("saved");
         ready = "画像を書き出しました。保存されない場合は、画像を長押しで保存できます。";
       }
       setPreparedPostText(message);
-      setPreparedImageReady(true);
       setNotice(`${ready}「X の投稿画面を開く」を押すと、投稿文が入った画面へ進みます。`);
     } catch {
       setPreparedPostText(message);
-      setPreparedImageReady(false);
+      setPreparedImageMethod(null);
       setNotice("画像を用意できませんでした。「X の投稿画面を開く」から投稿文だけ開けます。");
     } finally {
       setBusy(false);

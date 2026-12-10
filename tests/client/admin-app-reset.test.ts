@@ -170,4 +170,31 @@ describe("管理画面のテストデータ消去", () => {
     }
   });
 
+
+  test("消去欄を閉じると入力値と世代を破棄する", async () => {
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      const box = document.querySelector<HTMLDetailsElement>("details.reset-box");
+      const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
+      if (!box || !inputs || inputs.length !== 2) throw new Error("reset form not rendered");
+      inputs[0].value = "recovery-token-0123456789abcdef0123456789";
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = "secret-answer";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      box.open = false;
+      box.dispatchEvent(new window.Event("toggle"));
+      box.open = true;
+      box.dispatchEvent(new window.Event("toggle"));
+      await flush();
+      expect(inputs[0].value).toBe("");
+      expect(inputs[1].value).toBe("");
+    } finally {
+      dispose();
+    }
+  });
+
 });
