@@ -76,7 +76,7 @@ export function questionDeadlineAt(previousDeadlineAt: number, now: number, rema
   return isNewQuestion ? estimate : Math.min(previousDeadlineAt, estimate);
 }
 
-/** 残りミリ秒を画面用に秒へ直す。29.1 秒は「あと 30 秒」と見せ、0 未満にはしない */
+/** 残りミリ秒を画面用に秒へ直す。19.1 秒は「あと 20 秒」と見せ、0 未満にはしない */
 export function secondsLeft(ms: number): number {
   return Math.max(0, Math.ceil(ms / 1000));
 }

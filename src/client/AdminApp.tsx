@@ -1,5 +1,5 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
-import { ADMIN_TOKEN_UNTHROTTLED_LENGTH } from "../shared/admin-token";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { ADMIN_TOKEN_UNTHROTTLED_LENGTH, isAdminTokenFormat } from "../shared/admin-token";
 import { adminStepLabel, adminTokenErrorMessage } from "./admin-ui-logic";
 import type { AdminStats, EventStatus } from "../shared/types";
 
@@ -8,7 +8,7 @@ const START_REJECT_MESSAGES: Record<string, string> = {
   "already-finished": "この部屋では結果の発表または完走が済んでいます。次の回にはリセットが必要です",
   "not-open": "受付を開いて、参加を集めてから開始してください",
   "no-participants": "参加者がいません。受付を開いて参加を集めてから開始してください",
-  "stale-data": "以前の回答や配信の記録が残っています。裏側（CLI）からリセットしてから開始してください",
+  "stale-data": "以前の回答や配信の記録が残っています。「テストデータの消去」でリセットしてから開始してください",
 };
 
 const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
@@ -94,6 +94,23 @@ function requestServerLogout(): Promise<boolean> {
   return pendingServerLogout;
 }
 
+
+function actionErrorMessage(err: unknown, startReason?: string, action = ""): string {
+  if (startReason) return startReason;
+  if (!(err instanceof Error)) return "操作できませんでした";
+  if (err.message === "reset-requires-recovery") return "消去には非常用トークンが必要です。PIN や管理セッションでは消せません";
+  if (err.message === "bad-reset-answer") return "秘密の質問の回答が違います。3回間違えると消去がロックされます";
+  if (err.message === "reset-locked") return "秘密の質問の回答がロックされています。運営者はシークレットを更新してください";
+  if (err.message === "stale-generation") return "表示が古くなっています。集計の更新後にもう一度お願いします";
+  if (err.message === "config-skew") return "サーバー側の設定反映を待っています。少し待ってからもう一度お願いします";
+  if (err.message === "invalid-transition") return "その状態には移れません";
+  if (err.message === "forbidden" && action === "reset") return "消去用トークンが違います。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを確かめてください。打ち間違いは PIN の失敗回数に数えられることがあります";
+  // 照合中の枠が期限切れになったときの応答。結果が分からないままなので、やり直しを案内する
+  if (err.message === "auth-expired") return "確認が古くなりました。状態を確かめてから、もう一度お願いします";
+  if (err.message === "rate-limited") return action === "reset" ? "消去の確認が多すぎます。10分ほど待ってからもう一度お願いします。PIN の確認枠も消費していることがあります" : rateLimitMessage(err);
+  return "操作できませんでした";
+}
+
 export function AdminApp() {
   const [token, setToken] = createSignal("");
   const [signedIn, setSignedIn] = createSignal(false);
@@ -104,6 +121,21 @@ export function AdminApp() {
   const [messages, setMessages] = createSignal<{ stats: string; action: string }>({ stats: "", action: "" });
   const error = () => messages().action || messages().stats;
   const [busy, setBusy] = createSignal("");
+  const [resetToken, setResetToken] = createSignal("");
+  const [resetAnswer, setResetAnswer] = createSignal("");
+  const [resetMessage, setResetMessage] = createSignal("");
+  const [resetError, setResetError] = createSignal("");
+  const [resetGeneration, setResetGeneration] = createSignal<number | null>(null);
+  let resetBoxRef!: HTMLDetailsElement;
+  createEffect(() => {
+    if (!signedIn()) {
+      setResetToken("");
+      setResetAnswer("");
+      setResetMessage("");
+      setResetError("");
+      setResetGeneration(null);
+    }
+  });
   let session = 0;
   let refreshSeq = 0;
   let appliedRefreshSeq = 0;
@@ -289,7 +321,7 @@ export function AdminApp() {
     }
   }
 
-  async function run(action: string, f: () => Promise<unknown>) {
+  async function run(action: string, f: () => Promise<unknown>, reportError: (message: string) => void = (message) => showError("action", message)) {
     if (busy()) return;
     setBusy(action);
     clearError("action");
@@ -303,20 +335,9 @@ export function AdminApp() {
       if (err instanceof Error && err.message === "timeout") {
         // サーバーでは処理が進んでいることがある（結果発表は回答の確定を待つ）。失敗と決めつけず状態を取り直す
         succeeded = true;
-        showError("action", "応答に時間がかかっています。状態の表示を確かめてください");
+        reportError("応答に時間がかかっています。状態の表示を確かめてください");
       } else {
-        showError(
-          "action",
-          startReason ??
-            (err instanceof Error && err.message === "invalid-transition"
-              ? "その状態には移れません"
-              : err instanceof Error && err.message === "auth-expired"
-                ? // 照合中の枠が期限切れになったときの応答。結果が分からないままなので、やり直しを案内する
-                  "確認が古くなりました。状態を確かめてから、もう一度お願いします"
-                : err instanceof Error && err.message === "rate-limited"
-                  ? rateLimitMessage(err)
-                  : "操作できませんでした"),
-        );
+        reportError(actionErrorMessage(err, startReason, action));
       }
     } finally {
       setBusy("");
@@ -365,6 +386,69 @@ export function AdminApp() {
     void refresh(true, true);
   }
 
+
+
+  function captureResetGenerationIfNeeded() {
+    if (resetGeneration() === null && stats()) setResetGeneration(stats()!.generation);
+  }
+
+  function clearResetEntry() {
+    setResetToken("");
+    setResetAnswer("");
+    setResetGeneration(null);
+  }
+
+  function resetDetailsToggled() {
+    if (!resetBoxRef.open) {
+      clearResetEntry();
+      setResetMessage("");
+      setResetError("");
+      return;
+    }
+    captureResetGenerationIfNeeded();
+  }
+
+  function changeResetToken(value: string) {
+    captureResetGenerationIfNeeded();
+    setResetToken(value);
+  }
+
+  function changeResetAnswer(value: string) {
+    captureResetGenerationIfNeeded();
+    setResetAnswer(value);
+  }
+
+  async function resetAll() {
+    const current = stats();
+    if (!current) return;
+    const expectedGeneration = resetGeneration();
+    if (expectedGeneration === null) {
+      setResetError("消去欄をいったん閉じて開き直し、消す対象を確かめてください");
+      return;
+    }
+    if (current.generation !== expectedGeneration) {
+      clearResetEntry();
+      setResetError("消去対象のデータが変わりました。消去欄をいったん閉じて開き直し、消す対象を確かめてください");
+      return;
+    }
+    const credential = resetToken();
+    if (credential.length < ADMIN_TOKEN_UNTHROTTLED_LENGTH || !isAdminTokenFormat(credential)) {
+      setResetError(`消去用トークンは${ADMIN_TOKEN_UNTHROTTLED_LENGTH}文字以上で、空白を含まない表示 ASCII で入力してください。PIN では送れません`);
+      return;
+    }
+    if (!window.confirm(`参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。現在の表示は参加者 ${current.participants} 人、状態は「${EVENT_STATUS_LABELS[current.eventStatus]}」です。この操作は戻せません。よろしいですか。`)) {
+      clearResetEntry();
+      return;
+    }
+    setResetMessage("");
+    setResetError("");
+    const answer = resetAnswer();
+    await run("reset", async () => {
+      await adminRequest("/api/admin/reset", credential, { confirm: "RESET", answer, generation: expectedGeneration });
+      setResetMessage("テストデータを消去しました。受付前の状態に戻っています");
+    }, setResetError);
+    clearResetEntry();
+  }
 
   async function logout() {
     if (busy()) return;
@@ -480,6 +564,27 @@ export function AdminApp() {
               ログアウト
             </button>
           </div>
+          <details class="reset-box" ref={resetBoxRef} onToggle={() => resetDetailsToggled()}>
+            <summary>テストデータの消去</summary>
+            <p class="fineprint">参加者・回答・順位・進行をすべて消して、受付前に戻します。本番の進行中には使わないでください。実行には消去用トークンと秘密の質問の回答が必要です。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを入力してください。</p>
+            <label class="field">
+              <span>消去用トークン</span>
+              <input type="password" value={resetToken()} onInput={(e) => changeResetToken(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
+            </label>
+            <label class="field">
+              <span>秘密の質問の回答</span>
+              <input type="password" value={resetAnswer()} onInput={(e) => changeResetAnswer(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
+            </label>
+            <button class="btn btn-danger" type="button" disabled={busy() !== "" || stats() === null || !resetToken() || !resetAnswer()} onClick={() => void resetAll()}>
+              テストデータを消去
+            </button>
+            <Show when={resetMessage()}>
+              <p class="fineprint" role="status">{resetMessage()}</p>
+            </Show>
+            <Show when={resetError()}>
+              <p class="error" role="alert">{resetError()}</p>
+            </Show>
+          </details>
           <Show when={showRevealHint()}>
             <p class="fineprint">第1問が始まると結果を発表できます</p>
           </Show>

@@ -1,4 +1,4 @@
-/** 1 問ぶんの回答記録。時間切れは choiceIndex: null、elapsedMs: 30000。 */
+/** 1 問ぶんの回答記録。時間切れは choiceIndex: null、elapsedMs: 20000。 */
 export interface Answer {
   qid: string;
   /** 元の（シャッフル前の）選択肢の番号 */
@@ -50,7 +50,7 @@ export interface QuestionView {
   qid: string;
   text: string;
   choices: string[];
-  /** 締切（猶予を含まない 30 秒）までの残り時間。端末の時計に頼らないよう、残り時間で渡す */
+  /** 締切（猶予を含まない 20 秒）までの残り時間。端末の時計に頼らないよう、残り時間で渡す */
   remainingMs: number;
 }
 
@@ -80,8 +80,9 @@ export type QuestionOutcome = "correct" | "wrong" | "timeout" | "unanswered";
 export interface FinishSummary {
   score: number;
   totalTimeMs: number;
-  /** 本番の全問ぶん、問題の順に並ぶ */
-  answers: { qid: string; outcome: QuestionOutcome }[];
+  /** 本番の全問ぶん、問題の順に並ぶ。問題と答えは結果を保存できるように添える。
+   *  デプロイ切替中の旧サーバーは詳細を返さないので、画面は欠けていても動く */
+  answers: { qid: string; outcome: QuestionOutcome; questionText?: string; chosenText?: string | null; correctText?: string }[];
 }
 
 export interface StateView {

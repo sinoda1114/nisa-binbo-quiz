@@ -56,7 +56,7 @@ export const PLAN: ParticipantPlan[] = [
   { key: "p09", name: "そうた", practice: "answer-wrong", answers: marks("CCCCC WWWWW"), roles: [] },
   { key: "p10", name: "ゆい", practice: "answer-correct", answers: marks("WWWWW CCCCC"), roles: ["slow-network"] },
   { key: "p11", name: "こはる", practice: "answer-wrong", answers: marks("CWWWW WTWWW"), roles: ["freeze-q7"] },
-  // 1 問も押さない人。全問が時間切れ（制限時間いっぱいずつ。本番 30 秒・短縮サーバー 12 秒）として数えられる
+  // 1 問も押さない人。全問が時間切れ（制限時間いっぱいずつ。本番 20 秒・短縮サーバー 12 秒）として数えられる
   { key: "p12", name: "いつき", practice: "answer-wrong", answers: marks("TTTTT TTTTT"), roles: [] },
   // 練習だけ正解し、本番は全問不正解。練習が点数に入らないことの確認
   { key: "p13", name: "あかり", practice: "answer-correct", answers: marks("WWWWW WWWWW"), roles: [] },

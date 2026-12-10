@@ -213,6 +213,7 @@ async function practice(p: Participant) {
   if (p.plan.practice === "stay-interstitial") return;
   await page.getByRole("button", { name: "本番の待機画面へ進む" }).click();
   await expect(page.getByRole("heading", { name: `${p.name} さん、準備できました` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "本番の進め方" })).toBeVisible();
 }
 
 async function waitForQuestion(page: Page, q: number, timeout: number) {
@@ -257,6 +258,7 @@ async function answerOnScreen(p: Participant, run: QuestionRun, mark: Exclude<Ma
   expect(body.state.phase).toBe("answer-wait");
   expect(body.state.lastResult).toBeNull();
   await expect(page.getByRole("heading", { name: `第 ${run.q} 問の締切を待っています` })).toBeVisible();
+  await expect(page.locator(".advance-meter")).toBeVisible();
 }
 
 /** 役割 C: 出題中に Cookie を消し、別の端末から開き直したのと同じ状態で名前を入れて戻る */
@@ -350,6 +352,7 @@ async function expectFeedback(p: Participant, run: QuestionRun) {
   await expect(page.locator(".kicker", { hasText: `第 ${run.q} 問の判定` }), `${p.name} の第 ${run.q} 問の判定`).toBeVisible({ timeout });
   await expect(page.locator(".stamp"), `${p.name} の第 ${run.q} 問の判定`).toHaveText(stampText(mark));
   await expect(page.locator(".answer-text")).toHaveText(correctText(run.q));
+  await expect(page.locator(".advance-meter")).toBeVisible();
   if (mark === "T") {
     await expect(page.getByText(/^あなたの答え:/)).toHaveCount(0);
   } else {
@@ -592,7 +595,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
         expect(state.questionNumber).toBe(q);
         expect(typeof state.nextChangeMs).toBe("number");
         if (q === 1) {
-          // 待ち時間の差し替えが効いているか（効いていなければ本番の 30 秒で走ってしまう）
+          // 待ち時間の差し替えが効いているか（効いていなければ本番の 20 秒で走ってしまう）
           expect(state.question?.remainingMs ?? Number.NaN).toBeLessThanOrEqual(TIMING.timeLimitMs);
           expect(state.nextChangeMs as number).toBeLessThanOrEqual(TIMING.timeLimitMs + TIMING.graceMs);
           expect(state.nextChangeMs as number).toBeGreaterThan(TIMING.timeLimitMs + TIMING.graceMs - 5_000);
@@ -666,6 +669,22 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       await Promise.all(participants.map((p) => expect(p.page.locator(".score-card.final strong"), `${p.name} の最終得点`).toHaveText(`${scoreAt(p.plan, TOTAL)}点`)));
       const outcomesByPage = await Promise.all(participants.map((p) => readOutcomes(p.page)));
       outcomesByPage.forEach((outcomes, i) => expect(outcomes).toEqual(participants[i].plan.answers.map(stampText)));
+
+      const firstPage = participants[0].page;
+      await expect(firstPage.getByRole("button", { name: "結果を画像で保存" })).toBeVisible();
+      await expect(firstPage.getByRole("button", { name: "X に投稿する" })).toBeVisible();
+      await firstPage.getByRole("button", { name: "問題を復習する" }).click();
+      await expect(firstPage.getByRole("heading", { name: "問題の振り返り" })).toBeVisible();
+      await expect(firstPage.getByRole("heading", { name: "問題と答え" })).toBeVisible();
+      await expect(firstPage.locator(".review-list > li")).toHaveCount(TOTAL);
+      await firstPage.getByRole("button", { name: "最終結果に戻る" }).first().click();
+      await expect(firstPage.getByRole("heading", { name: "結果発表" })).toBeVisible();
+      await expect(firstPage.getByRole("button", { name: "結果を画像で保存" })).toBeVisible();
+      const downloadPromise = firstPage.waitForEvent("download", { timeout: 20_000 });
+      await firstPage.getByRole("button", { name: "結果を画像で保存" }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toBe("nisa-binbo-quiz-result.png");
+      await expect(firstPage.locator(".share-status")).toContainText("画像を書き出しました");
 
       // 管理画面の集計と、参加者の画面に出た結果を突き合わせる
       await expect.poll(async () => (await readAdminScreen(admin)).counts["完走"], { timeout: 10_000 }).toBe(participants.length);

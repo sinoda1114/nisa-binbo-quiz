@@ -1,6 +1,8 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { RankingSummary, StateView } from "../shared/types";
+import { FEEDBACK_MS, GRACE_MS, RANKING_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
+import { ResultShare } from "./ResultShare";
 import { ACTIVE_POLL_INTERVAL_MS, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
@@ -349,6 +351,19 @@ function WaitingStartScreen(props: { state: StateView }) {
       <div class="notice">
         <p class="lead">全員の準備が整うと、本番の第 1 問が同時に始まります。画面をこのままお待ちください。</p>
       </div>
+      <Show when={typeof props.state.nextChangeMs === "number"}>
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} totalMs={props.state.startDelayMs} label="第 1 問の開始まで" />
+      </Show>
+      <section class="rules-box" aria-labelledby="rules-heading">
+        <h2 class="subhead" id="rules-heading">本番の進め方</h2>
+        <ul class="rules-list">
+          <li>本番は {props.state.totalQuestions} 問です。1 問 {TIME_LIMIT_MS / 1000} 秒で、4 つの選択肢から 1 つを押します。</li>
+          <li>正解は 1 問 10 点です。時間切れは 0 点です。</li>
+          <li>判定と解説は、全員の回答が締め切られたあとに同時に表示されます。</li>
+          <li>同じ点数なら、回答時間の合計が短い人が上位です。</li>
+          <li>画面は自動で進みます。本番の途中で閉じても、完走前なら同じ名前で戻れます。</li>
+        </ul>
+      </section>
     </section>
   );
 }
@@ -366,7 +381,7 @@ function AnswerWaitScreen(props: { state: StateView }) {
         <p class="lead">全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。</p>
       </div>
       <Show when={typeof props.state.nextChangeMs === "number"}>
-        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} totalMs={TIME_LIMIT_MS + GRACE_MS} label="判定の表示まで" />
       </Show>
     </section>
   );
@@ -442,7 +457,7 @@ function QuestionScreen(props: {
           <span class="count-unit">秒</span>
         </div>
       </div>
-      <div class="meter" style={{ "--fill": `${(leftMs() / 30000) * 100}%` }} />
+      <div class="meter" style={{ "--fill": `${Math.min(100, (leftMs() / TIME_LIMIT_MS) * 100)}%` }} />
       <Show when={isPractice()}>
         <p class="practice-stamp">練習です</p>
         <p class="practice-note" id="practice-note">答えは点数に入りません</p>
@@ -477,8 +492,9 @@ function QuestionScreen(props: {
 /** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
  *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
  *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
-function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown }) {
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; totalMs?: number; label?: string }) {
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
+  const [wholeMs, setWholeMs] = createSignal(0);
   let deadlineAt = 0;
   let lastKey: unknown;
   createEffect(() => {
@@ -487,11 +503,13 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
     if (key !== lastKey) {
       lastKey = key;
       deadlineAt = 0;
+      setWholeMs(0);
     }
     if (typeof ms !== "number" || !Number.isFinite(ms)) {
       setLeftMs(null);
       return;
     }
+    if (untrack(wholeMs) === 0) setWholeMs(props.totalMs ?? ms);
     const estimate = performance.now() + ms;
     deadlineAt = deadlineAt === 0 ? estimate : Math.min(deadlineAt, estimate);
     const tick = () => setLeftMs(Math.max(0, deadlineAt - performance.now()));
@@ -499,12 +517,40 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
     const interval = setInterval(tick, 200);
     onCleanup(() => clearInterval(interval));
   });
-  const text = () => {
+  const seconds = () => secondsLeft(leftMs() ?? 0);
+  const totalSeconds = () => Math.max(1, secondsLeft(wholeMs()));
+  const fillPercent = () => {
     const left = leftMs();
-    if (left === null || left === 0) return "まもなく切り替わります。";
-    return `あと ${secondsLeft(left)} 秒で次の画面へ進みます。`;
+    const whole = wholeMs();
+    if (left === null || whole <= 0) return 0;
+    return Math.max(0, Math.min(100, (left / whole) * 100));
   };
-  return <p class="fineprint">{text()}</p>;
+  const label = () => props.label ?? "次の画面まで";
+  return (
+    <div class="advance-note" classList={{ danger: seconds() <= 5 }}>
+      <div class="advance-heading">
+        <span class="advance-label">{label()}</span>
+        <Show when={leftMs() !== null} fallback={<span class="advance-soon">まもなく切り替わります</span>}>
+          <span class="advance-count">
+            <span class="advance-count-number">{seconds()}</span>
+            <span class="advance-count-unit">秒</span>
+          </span>
+        </Show>
+      </div>
+      <Show when={leftMs() !== null}>
+        <div
+          class="advance-meter"
+          role="progressbar"
+          aria-label={`${label()}の残り時間`}
+          aria-valuemin={0}
+          aria-valuemax={totalSeconds()}
+          aria-valuenow={seconds()}
+          style={{ "--fill": `${fillPercent()}%` }}
+        />
+      </Show>
+      <p class="advance-caption">{leftMs() === 0 ? "まもなく切り替わります。" : "自動で次の画面へ進みます。"}</p>
+    </div>
+  );
 }
 
 // 「ここから本番です」の案内を開いたことは、開いた人の名前とともに localStorage に覚え、再読み込みやブラウザの開き直しでも案内から再開できるようにする。
@@ -628,13 +674,13 @@ function FeedbackScreen(props: {
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
       </div>
       <Show when={!result()?.isPractice && props.state.nextChangeMs !== undefined}>
-        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} totalMs={FEEDBACK_MS} label="次の画面まで" />
       </Show>
       <Show when={result()?.chosenText}>
         {(chosen) => <p class="lead">あなたの答え: {chosen()}</p>}
       </Show>
       <div class="answer-box">
-        <p class="answer-label">正解</p>
+        <p class="answer-label">答え</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
       <div class="explanation">
@@ -668,7 +714,7 @@ function FeedbackScreen(props: {
 function RankingList(props: { summary: RankingSummary }) {
   const inTop = () => props.summary.me !== null && props.summary.top.some((entry) => entry.isMe);
   return (
-    <div class="ranking-box">
+    <div class="ranking-box" data-no-capture>
       <ol class="ranking-list">
         <For each={props.summary.top}>
           {(entry) => (
@@ -718,7 +764,7 @@ function RankingScreen(props: {
       <p class="kicker">途中経過</p>
       <h1 class="headline" tabindex="-1" ref={headingRef}>{props.state.ranking?.checkpoint} 問目までの順位</h1>
       <Show when={props.state.nextChangeMs !== undefined}>
-        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} />
+        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} totalMs={RANKING_MS} label="次の画面まで" />
       </Show>
       <Show when={props.state.ranking?.summary}>
         {(summary) => <RankingList summary={summary()} />}
@@ -754,6 +800,47 @@ function AnswerOutcomes(props: { state: StateView }) {
   );
 }
 
+function AnswerReview(props: { state: StateView }) {
+  const detailed = createMemo(() => (props.state.summary?.answers ?? [])
+    .map((answer, index) => ({ answer, number: index + 1 }))
+    .filter((entry) => typeof entry.answer.questionText === "string" && typeof entry.answer.correctText === "string"));
+  const chosenText = (answer: { chosenText?: string | null; outcome: string }) => answer.chosenText ?? (answer.outcome === "timeout" ? "時間切れ" : "答えていません");
+  return (
+    <Show when={detailed().length > 0}>
+      <section class="review-section" aria-labelledby="review-heading">
+        <h2 class="subhead" id="review-heading">問題と答え</h2>
+        <ol class="review-list">
+          <Index each={detailed()}>
+            {(entry) => {
+              const answer = () => entry().answer;
+              const outcome = () => outcomeLabel(answer().outcome);
+              return (
+                <li classList={{ correct: answer().outcome === "correct", wrong: answer().outcome !== "correct" }}>
+                  <div class="review-head">
+                    <span class="review-q">第 {entry().number} 問</span>
+                    <span class="review-outcome">{outcome().mark} {outcome().label}</span>
+                  </div>
+                  <p class="review-question">{answer().questionText}</p>
+                  <dl class="review-answers">
+                    <div>
+                      <dt>あなたの答え</dt>
+                      <dd>{chosenText(answer())}</dd>
+                    </div>
+                    <div>
+                      <dt>答え</dt>
+                      <dd>{answer().correctText}</dd>
+                    </div>
+                  </dl>
+                </li>
+              );
+            }}
+          </Index>
+        </ol>
+      </section>
+    </Show>
+  );
+}
+
 function FinishedScreen(props: { state: StateView }) {
   let headingRef!: HTMLHeadingElement;
   onMount(() => headingRef?.focus());
@@ -773,22 +860,57 @@ function FinishedScreen(props: { state: StateView }) {
   );
 }
 
-function ResultScreen(props: { state: StateView }) {
+function QuestionReviewScreen(props: { state: StateView; onBack: () => void }) {
   let headingRef!: HTMLHeadingElement;
   onMount(() => headingRef?.focus());
   return (
-    <section class="sheet">
-      <p class="kicker">最終結果</p>
-      <h1 class="headline" tabindex="-1" ref={headingRef}>結果発表</h1>
-      <div class="score-card final">
-        <span class="score-label">あなたの得点</span>
-        <strong>{props.state.summary?.score ?? 0}点</strong>
+    <>
+      <p class="kicker">問題の振り返り</p>
+      <h1 class="headline" tabindex="-1" ref={headingRef}>問題の振り返り</h1>
+      <button class="btn btn-secondary" type="button" onClick={props.onBack}>最終結果に戻る</button>
+      <AnswerReview state={props.state} />
+      <div class="review-nav">
+        <button class="btn btn-secondary" type="button" onClick={props.onBack}>最終結果に戻る</button>
       </div>
-      <Show when={props.state.ranking?.summary}>
-        {(summary) => <RankingList summary={summary()} />}
+    </>
+  );
+}
+
+function ResultScreen(props: { state: StateView }) {
+  let headingRef!: HTMLHeadingElement;
+  let sheetRef!: HTMLElement;
+  const [mode, setMode] = createSignal<"result" | "review">("result");
+  const reviewAvailable = createMemo(() => (props.state.summary?.answers ?? []).some((answer) => typeof answer.questionText === "string" && typeof answer.correctText === "string"));
+  onMount(() => headingRef?.focus());
+  return (
+    <section class="sheet result-sheet" ref={sheetRef}>
+      <Show when={mode() === "result"} fallback={<QuestionReviewScreen state={props.state} onBack={() => { setMode("result"); window.setTimeout(() => headingRef?.focus(), 0); }} />}>
+        <p class="kicker">最終結果</p>
+        <h1 class="headline" tabindex="-1" ref={headingRef}>結果発表</h1>
+        <div class="score-card final">
+          <span class="score-label">あなたの得点</span>
+          <strong>{props.state.summary?.score ?? 0}点</strong>
+        </div>
+        <Show when={props.state.ranking?.summary.me ?? props.state.ranking?.summary.top.find((entry) => entry.isMe)}>
+          {(entry) => <p class="final-rank">{entry().rank} 位 / {props.state.ranking?.summary.total ?? 0} 人</p>}
+        </Show>
+        <Show when={props.state.ranking?.summary}>
+          {(summary) => <RankingList summary={summary()} />}
+        </Show>
+        <AnswerOutcomes state={props.state} />
+        <Show when={reviewAvailable()}>
+          <button class="btn btn-secondary review-open" type="button" onClick={() => setMode("review")}>
+            問題を復習する
+          </button>
+          <div class="capture-only" aria-hidden="true">
+            <AnswerReview state={props.state} />
+          </div>
+        </Show>
+        <p class="fineprint">{DISCLAIMER}</p>
       </Show>
-      <AnswerOutcomes state={props.state} />
-      <p class="fineprint">{DISCLAIMER}</p>
+      <div hidden={mode() !== "result"}>
+        <ResultShare state={props.state} paper={() => sheetRef} />
+      </div>
     </section>
   );
 }
