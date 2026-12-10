@@ -47,8 +47,6 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
   async function preparePostImage() {
     if (busy()) return;
     const message = postMessage();
-    setPreparedPostText(null);
-    setPreparedImageMethod(null);
     setBusy(true);
     setNotice("投稿用の結果画像を作成しています。");
     try {
