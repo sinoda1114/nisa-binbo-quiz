@@ -565,6 +565,7 @@ function FeedbackScreen(props: {
   // 配列を直接メモ化すると、状態取得ごとの新しい配列が「変更」と見なされ、段落が作り直されて選択範囲が失われる
   const explanationText = createMemo(() => result()?.explanation ?? "");
   const lines = createMemo(() => explanationLines(explanationText()));
+  const simulationHeading = createMemo(() => lines().findIndex((line) => line.map((segment) => segment.text).join("").includes("【もし 10 年前に始めていたら】")));
   // 図の内容は識別子ごとに固定なので、識別子が同じかぎり前のオブジェクトを返す。
   // 定期取得ごとの新しいオブジェクトで keyed Show が図を作り直し、読み上げ位置や選択範囲が失われるのを防ぐ
   const figureData = createMemo<ExplanationFigureData | undefined>(() => result()?.explanationFigureData, undefined, {
@@ -650,15 +651,20 @@ function FeedbackScreen(props: {
       <Show when={result()?.figure === "wealth-pyramid"}>
         <WealthPyramid shares={result()?.figureShares} />
       </Show>
-      <Show when={figureData()} keyed>
+      <Show when={figureData() && (figureData()?.id !== "tsumitate-sim" || simulationHeading() < 0) ? figureData() : undefined} keyed>
         {(data) => <ExplanationFigure data={data} />}
       </Show>
       <div class="explanation">
         <For each={lines()}>
-          {(line) => (
-            <p class="explanation-line">
-              <For each={line}>{(segment) => (segment.bold ? <strong>{segment.text}</strong> : segment.text)}</For>
-            </p>
+          {(line, index) => (
+            <>
+              <p class="explanation-line">
+                <For each={line}>{(segment) => (segment.bold ? <strong>{segment.text}</strong> : segment.text)}</For>
+              </p>
+              <Show when={index() === simulationHeading() && figureData()?.id === "tsumitate-sim" ? figureData() : undefined} keyed>
+                {(data) => <ExplanationFigure data={data} />}
+              </Show>
+            </>
           )}
         </For>
       </div>

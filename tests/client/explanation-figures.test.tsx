@@ -50,6 +50,20 @@ describe("ExplanationFigure", () => {
     }
   });
 
+  test("積立グラフの凡例は線種を区別し、金額を重複して読み上げない", () => {
+    const host = renderFigure("tsumitate-sim");
+    const chart = host.querySelector('svg[role="img"]');
+    expect(chart?.getAttribute("aria-label")).not.toContain("889");
+    const samples = host.querySelectorAll(".expl-legend-item svg line");
+    expect(Array.from(samples, (line) => line.getAttribute("stroke-dasharray"))).toEqual([null, "2 2.5", "4 3"]);
+  });
+
+  test("配当の条件は折り返せる図の外に表示する", () => {
+    const host = renderFigure("tax-breakdown");
+    expect(host.querySelector("svg")?.textContent).not.toContain("株式数比例配分方式");
+    expect(host.querySelector("figcaption")?.textContent).toContain("株式数比例配分方式");
+  });
+
   test("各図に肝心の数値が入る", () => {
     const expectations: [ExplanationFigureId, string][] = [
       ["nisa-quota", "1,800 万円"],

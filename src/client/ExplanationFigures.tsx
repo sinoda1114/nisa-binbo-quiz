@@ -63,7 +63,7 @@ function NisaPeriodFigure(props: { data: FigureData<"nisa-period"> }) {
   );
 }
 
-// 積立シミュレーションのグラフの座標系。viewBox は 320 × 210
+// 積立シミュレーションのグラフの座標系。viewBox は 320 × 172
 const CHART_X0 = 10;
 const CHART_X1 = 284;
 const CHART_Y_BOTTOM = 150;
@@ -94,7 +94,7 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
   const endPrincipal = Math.round(principal[count - 1]);
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 172" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。元本 ${endPrincipal} 万円に対し、2026 年 11 月の評価額は約 ${endValue} 万円。円相場が動かなかった場合は約 ${endNeutral} 万円。2020 年 3 月には一時、元本の約 ${dipRatioWari} 割まで下がった`}>
+      <svg viewBox="0 0 320 172" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。2020 年 3 月には一時、元本の約 ${dipRatioWari} 割まで下がった`}>
         <line x1={CHART_X0} y1={CHART_Y_BOTTOM} x2={CHART_X1} y2={CHART_Y_BOTTOM} stroke="var(--line)" />
         <polyline points={polyline(principal)} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
         <polyline points={polyline(neutral)} fill="none" stroke="var(--navy-light)" stroke-width="1.6" stroke-dasharray="2 2.5" />
@@ -107,9 +107,9 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
         <text x="284" y="165" class="ef-tiny" fill="var(--muted)" text-anchor="end">2026年11月</text>
       </svg>
       <p class="expl-legend">
-        <span class="expl-legend-item"><span class="expl-legend-swatch" style={{ "border-color": "var(--ok)" }} />評価額 {endValue}万円</span>
-        <span class="expl-legend-item"><span class="expl-legend-swatch" style={{ "border-color": "var(--navy-light)", "border-style": "dashed" }} />為替なし {endNeutral}万円</span>
-        <span class="expl-legend-item"><span class="expl-legend-swatch" style={{ "border-color": "var(--gold)", "border-style": "dashed" }} />元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</span>
+        <span class="expl-legend-item"><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--ok)" stroke-width="2" /></svg>評価額 {endValue}万円</span>
+        <span class="expl-legend-item"><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--navy-light)" stroke-width="2" stroke-dasharray="2 2.5" /></svg>為替なし {endNeutral}万円</span>
+        <span class="expl-legend-item"><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--gold)" stroke-width="2" stroke-dasharray="4 3" /></svg>元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</span>
       </p>
       <figcaption class="expl-figure-source">全世界株式連動 ETF（ACWI）の円換算での試算（配当再投資、税引前、毎月末に 3 万円を購入）。将来を保証するものではありません</figcaption>
     </figure>
@@ -174,7 +174,7 @@ function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
   const wLocal = props.data.localPct * scale;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 140" role="img" aria-label={`税率 ${props.data.totalPct} パーセントの内訳。所得税 ${props.data.incomePct} パーセント、復興特別所得税 ${props.data.reconstructionPct} パーセント、住民税 ${props.data.localPct} パーセント。NISA 口座なら 0 パーセント。ただし上場株式の配当は、受け取り方を株式数比例配分方式にしている場合に限る`}>
+      <svg viewBox="0 0 320 120" role="img" aria-label={`税率 ${props.data.totalPct} パーセントの内訳。所得税 ${props.data.incomePct} パーセント、復興特別所得税 ${props.data.reconstructionPct} パーセント、住民税 ${props.data.localPct} パーセント。NISA 口座なら 0 パーセント`}>
         <text x="8" y="17" class="ef-label">NISA 口座以外での税率 {props.data.totalPct}%</text>
         <rect x="8" y="25" width={wIncome} height="20" fill="var(--ok)" />
         <rect x={8 + wIncome} y="25" width={wRecon} height="20" fill="var(--vermillion)" />
@@ -186,8 +186,8 @@ function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
         <text x="8" y="96" class="ef-label">NISA 口座なら</text>
         <rect x="8" y="102" width="264" height="14" rx="2" fill="none" stroke="var(--ok)" stroke-dasharray="4 3" />
         <text x="140" y="113" class="ef-inbar-zero" text-anchor="middle">0%（税金はかからない）</text>
-        <text x="8" y="132" class="ef-tiny" fill="var(--muted)">※ 上場株式の配当は「株式数比例配分方式」で受け取る場合に限る</text>
       </svg>
+      <figcaption class="expl-figure-source">※ 上場株式の配当は「株式数比例配分方式」で受け取る場合に限る</figcaption>
     </figure>
   );
 }
