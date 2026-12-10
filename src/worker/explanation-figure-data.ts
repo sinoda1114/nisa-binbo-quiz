@@ -31,6 +31,7 @@ const FIGURE_DATA: { [K in ExplanationFigureId]: Extract<ExplanationFigureData, 
   "buffett-bet": { id: "buffett-bet", indexReturnPct: 125.8, indexAnnualPct: 8.5, hedgeReturnPct: 87.7, hedgeAnnualPct: 6.5, hedgeFeePct: 2.5 },
   "rule-of-72": {
     id: "rule-of-72",
+    formula: "72 ÷ 年率 ＝ 2倍になる年数",
     rows: [
       { ratePct: 1, years: 72 },
       { ratePct: 2, years: 36 },
@@ -48,5 +49,5 @@ export function explanationFigureData(id: ExplanationFigureId): ExplanationFigur
 
 /** 文字列が図の識別子として知られたものか（questions.json の入力検証に使う） */
 export function isExplanationFigureId(value: string): value is ExplanationFigureId {
-  return value in FIGURE_DATA;
+  return Object.hasOwn(FIGURE_DATA, value);
 }

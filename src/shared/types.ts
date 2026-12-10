@@ -69,7 +69,7 @@ export type ExplanationFigureData =
   | { id: "nisa-period"; rows: { label: string; years: number | null }[] }
   | { id: "tsumitate-sim"; valuesManen: number[]; neutralValuesManen: number[]; monthlyManen: number; dipIndex: number }
   | { id: "buffett-bet"; indexReturnPct: number; indexAnnualPct: number; hedgeReturnPct: number; hedgeAnnualPct: number; hedgeFeePct: number }
-  | { id: "rule-of-72"; rows: { ratePct: number; years: number }[] }
+  | { id: "rule-of-72"; formula: string; rows: { ratePct: number; years: number }[] }
   | { id: "tax-breakdown"; incomePct: number; reconstructionPct: number; localPct: number; totalPct: number };
 
 /** 直前に答えた問題の判定 */

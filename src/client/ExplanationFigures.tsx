@@ -86,26 +86,28 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
   const principal = values.map((_, i) => props.data.monthlyManen * (i + 1));
   const dipX = chartX(props.data.dipIndex, count);
   const dipY = chartY(values[props.data.dipIndex]);
+  // 底の時点の評価額が元本の何割か（10% 単位）。「一時 元本の約9割」の注記に使う
+  const dipRatioWari = Math.round((values[props.data.dipIndex] / (props.data.monthlyManen * (props.data.dipIndex + 1))) * 10);
   // 凡例の数値はデータの終点から出す（解説とずれないように）
   const endValue = Math.round(values[count - 1]);
   const endNeutral = Math.round(neutral[count - 1]);
   const endPrincipal = Math.round(principal[count - 1]);
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 210" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。元本 ${endPrincipal} 万円に対し、2026 年 11 月の評価額は約 ${endValue} 万円。円相場が動かなかった場合は約 ${endNeutral} 万円。2020 年 3 月には一時、元本の約 9 割まで下がった`}>
+      <svg viewBox="0 0 320 210" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。元本 ${endPrincipal} 万円に対し、2026 年 11 月の評価額は約 ${endValue} 万円。円相場が動かなかった場合は約 ${endNeutral} 万円。2020 年 3 月には一時、元本の約 ${dipRatioWari} 割まで下がった`}>
         <line x1={CHART_X0} y1={CHART_Y_BOTTOM} x2={CHART_X1} y2={CHART_Y_BOTTOM} stroke="var(--line)" />
         <polyline points={polyline(principal)} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
-        <polyline points={polyline(neutral)} fill="none" stroke="var(--navy-pale)" stroke-width="1.6" stroke-dasharray="2 2.5" />
+        <polyline points={polyline(neutral)} fill="none" stroke="var(--navy-light)" stroke-width="1.6" stroke-dasharray="2 2.5" />
         <polyline points={polyline(values)} fill="none" stroke="var(--ok)" stroke-width="2.2" />
         <circle cx={dipX} cy={dipY} r="2.4" fill="var(--vermillion)" />
         <line x1="74" y1="54" x2={dipX - 3} y2={dipY - 4} stroke="var(--vermillion)" stroke-width="0.8" />
         <text x="18" y="36" class="ef-tiny" fill="var(--vermillion)">2020年3月</text>
-        <text x="18" y="49" class="ef-tiny" fill="var(--vermillion)">一時 元本の約9割</text>
+        <text x="18" y="49" class="ef-tiny" fill="var(--vermillion)">一時 元本の約{dipRatioWari}割</text>
         <text x="10" y="165" class="ef-tiny" fill="var(--muted)">2016年12月</text>
         <text x="284" y="165" class="ef-tiny" fill="var(--muted)" text-anchor="end">2026年11月</text>
         <line x1="10" y1="181" x2="26" y2="181" stroke="var(--ok)" stroke-width="2.2" />
         <text x="30" y="185" class="ef-tiny" fill="var(--ink)">評価額 {endValue}万円</text>
-        <line x1="168" y1="181" x2="184" y2="181" stroke="var(--navy-pale)" stroke-width="1.6" stroke-dasharray="2 2.5" />
+        <line x1="168" y1="181" x2="184" y2="181" stroke="var(--navy-light)" stroke-width="1.6" stroke-dasharray="2 2.5" />
         <text x="188" y="185" class="ef-tiny" fill="var(--ink)">為替なし {endNeutral}万円</text>
         <line x1="10" y1="199" x2="26" y2="199" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
         <text x="30" y="203" class="ef-tiny" fill="var(--ink)">元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</text>
@@ -144,7 +146,7 @@ function RuleOf72Figure(props: { data: FigureData<"rule-of-72"> }) {
   return (
     <figure class="expl-figure">
       <svg viewBox="0 0 320 118" role="img" aria-label={`72 の法則。72 割る年率で資産が 2 倍になる年数が出る。${props.data.rows.map((r) => `年率 ${r.ratePct} パーセントなら ${r.years} 年`).join("、")}`}>
-        <text x="8" y="17" class="ef-formula">72 ÷ 年率 ＝ 2倍になる年数</text>
+        <text x="8" y="17" class="ef-formula">{props.data.formula}</text>
         <For each={props.data.rows}>
           {(row, index) => {
             const y = 32 + index() * 28;

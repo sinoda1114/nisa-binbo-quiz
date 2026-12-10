@@ -17,6 +17,9 @@ export interface Question {
   explanationFigure?: ExplanationFigureId;
 }
 
+/** 問題とともに出す図の識別子の一覧。入力検証に使う */
+const QUESTION_FIGURE_IDS: readonly QuestionFigureId[] = ["wealth-pyramid"];
+
 /** 選択肢の数。入力検証（choiceIndex は 0〜3）もこの前提で書いている */
 export const CHOICES_COUNT = 4;
 
@@ -33,7 +36,7 @@ export function validateQuestions(qs: readonly QuestionInput[]): readonly Questi
     if (q.choices.length !== CHOICES_COUNT || !Number.isInteger(q.answerIndex) || !(q.answerIndex >= 0 && q.answerIndex < CHOICES_COUNT)) {
       throw new Error(`question ${q.id} must have ${CHOICES_COUNT} choices and a valid answerIndex`);
     }
-    if (q.figure !== undefined && q.figure !== "wealth-pyramid") throw new Error(`question ${q.id} has unknown figure ${q.figure}`);
+    if (q.figure !== undefined && !QUESTION_FIGURE_IDS.includes(q.figure as QuestionFigureId)) throw new Error(`question ${q.id} has unknown figure ${q.figure}`);
     if (q.explanationFigure !== undefined && !isExplanationFigureId(q.explanationFigure)) {
       throw new Error(`question ${q.id} has unknown explanationFigure ${q.explanationFigure}`);
     }
