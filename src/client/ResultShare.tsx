@@ -39,15 +39,16 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
     }
   }
 
-  async function postToX() {
-    if (busy()) return;
+  function postMessage(): string {
     const rank = ownRank(props.state);
-    const message = resultShareMessage(props.state.summary?.score ?? 0, rank?.rank ?? null, rank?.total ?? null);
-    if (preparedPostText() === message) {
-      window.open(xShareHref(message), "_blank", "noopener,noreferrer");
-      setNotice(preparedImageMethod() === "copied" ? "X の投稿画面を開きました。コピーした画像を貼り付けてください。" : preparedImageMethod() === "saved" ? "X の投稿画面を開きました。保存した画像ファイルを添えてください。" : "X の投稿画面を開きました。画像は用意できていません。");
-      return;
-    }
+    return resultShareMessage(props.state.summary?.score ?? 0, rank?.rank ?? null, rank?.total ?? null);
+  }
+
+  async function preparePostImage() {
+    if (busy()) return;
+    const message = postMessage();
+    setPreparedPostText(null);
+    setPreparedImageMethod(null);
     setBusy(true);
     setNotice("投稿用の結果画像を作成しています。");
     try {
@@ -78,10 +79,21 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
     } catch {
       setPreparedPostText(message);
       setPreparedImageMethod(null);
-      setNotice("画像を用意できませんでした。「X の投稿画面を開く」から投稿文だけ開けます。");
+      setNotice("画像を用意できませんでした。「X の投稿画面を開く」から投稿文だけ開けます。画像をもう一度用意することもできます。");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function postToX() {
+    if (busy()) return;
+    const message = postMessage();
+    if (preparedPostText() === message) {
+      window.open(xShareHref(message), "_blank", "noopener,noreferrer");
+      setNotice(preparedImageMethod() === "copied" ? "X の投稿画面を開きました。コピーした画像を貼り付けてください。" : preparedImageMethod() === "saved" ? "X の投稿画面を開きました。保存した画像ファイルを添えてください。" : "X の投稿画面を開きました。画像は用意できていません。");
+      return;
+    }
+    await preparePostImage();
   }
 
   return (
@@ -93,6 +105,11 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
         <button class="btn btn-primary" type="button" data-action="post-result-x" disabled={busy()} onClick={() => void postToX()}>
           {preparedPostText() ? "X の投稿画面を開く" : "X に投稿する"}
         </button>
+        <Show when={preparedPostText()}>
+          <button class="btn btn-secondary" type="button" data-action="reprepare-result-image" disabled={busy()} onClick={() => void preparePostImage()}>
+            画像をもう一度用意する
+          </button>
+        </Show>
       </div>
       <p class="share-status" role="status">{notice()}</p>
       <Show when={preparedPostText()}>
