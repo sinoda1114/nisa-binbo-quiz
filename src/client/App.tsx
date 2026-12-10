@@ -466,14 +466,14 @@ function QuestionScreen(props: {
           )}
         </For>
       </div>
-      <Show when={question()?.figure === "wealth-pyramid"}>
-        <WealthPyramid showSource={false} />
-      </Show>
       <Show when={leftMs() === 0}>
         <p class="warning" aria-live="assertive">時間切れです。結果を確かめています…</p>
       </Show>
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
+      </Show>
+      <Show when={question()?.figure === "wealth-pyramid"}>
+        <WealthPyramid showSource={false} />
       </Show>
     </section>
   );

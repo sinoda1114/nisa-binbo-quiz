@@ -755,3 +755,25 @@ input {
   color: var(--muted);
   text-align: center;
 }
+
+/* 判定画面の図の凡例。SVG の文字は狭い画面で縮むため、HTML で出す */
+.expl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+.expl-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.expl-legend-swatch {
+  display: inline-block;
+  width: 16px;
+  border-top-width: 2.5px;
+  border-top-style: solid;
+  height: 0;
+}

@@ -94,7 +94,7 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
   const endPrincipal = Math.round(principal[count - 1]);
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 210" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。元本 ${endPrincipal} 万円に対し、2026 年 11 月の評価額は約 ${endValue} 万円。円相場が動かなかった場合は約 ${endNeutral} 万円。2020 年 3 月には一時、元本の約 ${dipRatioWari} 割まで下がった`}>
+      <svg viewBox="0 0 320 172" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。元本 ${endPrincipal} 万円に対し、2026 年 11 月の評価額は約 ${endValue} 万円。円相場が動かなかった場合は約 ${endNeutral} 万円。2020 年 3 月には一時、元本の約 ${dipRatioWari} 割まで下がった`}>
         <line x1={CHART_X0} y1={CHART_Y_BOTTOM} x2={CHART_X1} y2={CHART_Y_BOTTOM} stroke="var(--line)" />
         <polyline points={polyline(principal)} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
         <polyline points={polyline(neutral)} fill="none" stroke="var(--navy-light)" stroke-width="1.6" stroke-dasharray="2 2.5" />
@@ -105,13 +105,12 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
         <text x="18" y="49" class="ef-tiny" fill="var(--vermillion)">一時 元本の約{dipRatioWari}割</text>
         <text x="10" y="165" class="ef-tiny" fill="var(--muted)">2016年12月</text>
         <text x="284" y="165" class="ef-tiny" fill="var(--muted)" text-anchor="end">2026年11月</text>
-        <line x1="10" y1="181" x2="26" y2="181" stroke="var(--ok)" stroke-width="2.2" />
-        <text x="30" y="185" class="ef-tiny" fill="var(--ink)">評価額 {endValue}万円</text>
-        <line x1="168" y1="181" x2="184" y2="181" stroke="var(--navy-light)" stroke-width="1.6" stroke-dasharray="2 2.5" />
-        <text x="188" y="185" class="ef-tiny" fill="var(--ink)">為替なし {endNeutral}万円</text>
-        <line x1="10" y1="199" x2="26" y2="199" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
-        <text x="30" y="203" class="ef-tiny" fill="var(--ink)">元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</text>
       </svg>
+      <p class="expl-legend">
+        <span class="expl-legend-item"><span class="expl-legend-swatch" style={{ "border-color": "var(--ok)" }} />評価額 {endValue}万円</span>
+        <span class="expl-legend-item"><span class="expl-legend-swatch" style={{ "border-color": "var(--navy-light)", "border-style": "dashed" }} />為替なし {endNeutral}万円</span>
+        <span class="expl-legend-item"><span class="expl-legend-swatch" style={{ "border-color": "var(--gold)", "border-style": "dashed" }} />元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</span>
+      </p>
       <figcaption class="expl-figure-source">全世界株式連動 ETF（ACWI）の円換算での試算（配当再投資、税引前、毎月末に 3 万円を購入）。将来を保証するものではありません</figcaption>
     </figure>
   );
@@ -131,7 +130,7 @@ function BuffettBetFigure(props: { data: FigureData<"buffett-bet"> }) {
         <text x="8" y="80" class="ef-label">ヘッジファンド（相手が選んだ 5 本のうち最良）</text>
         <rect x="8" y="85" width={props.data.hedgeReturnPct * scale} height="18" rx="2" fill="var(--navy-pale)" />
         <text x={8 + props.data.hedgeReturnPct * scale + 8} y="99" class="ef-value">+{props.data.hedgeReturnPct}%</text>
-        <text x="8" y="117" class="ef-small" fill="var(--muted)">年平均 {props.data.hedgeAnnualPct}%・手数料は年 約{props.data.hedgeFeePct}%</text>
+        <text x="8" y="117" class="ef-small" fill="var(--muted)">年平均 {props.data.hedgeAnnualPct}%・相手側の運用の固定手数料は年 約{props.data.hedgeFeePct}%</text>
       </svg>
       <figcaption class="expl-figure-source">2008〜2017 年の 10 年間。バフェットの株主への手紙より</figcaption>
     </figure>
@@ -187,7 +186,7 @@ function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
         <text x="8" y="96" class="ef-label">NISA 口座なら</text>
         <rect x="8" y="102" width="264" height="14" rx="2" fill="none" stroke="var(--ok)" stroke-dasharray="4 3" />
         <text x="140" y="113" class="ef-inbar-zero" text-anchor="middle">0%（税金はかからない）</text>
-        <text x="8" y="132" class="ef-tiny" fill="var(--muted)">※ 配当は「株式数比例配分方式」で受け取る場合に限る</text>
+        <text x="8" y="132" class="ef-tiny" fill="var(--muted)">※ 上場株式の配当は「株式数比例配分方式」で受け取る場合に限る</text>
       </svg>
     </figure>
   );
