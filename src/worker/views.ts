@@ -43,7 +43,7 @@ function outcomeOf(a: Answer | undefined): QuestionOutcome {
 }
 
 /** 得点と、本番の全問の結果（答えていない問題は unanswered） */
-export function finishSummary(answers: readonly Answer[], visibleQuestions = QUESTIONS.length): FinishSummary {
+export function finishSummary(answers: readonly Answer[], visibleQuestions: number): FinishSummary {
   const byQid = new Map(answers.map((a) => [a.qid, a]));
   const unanswered = Math.max(QUESTIONS.length - answers.length, 0);
   return {

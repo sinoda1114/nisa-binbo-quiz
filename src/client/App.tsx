@@ -814,7 +814,7 @@ function AnswerReview(props: { state: StateView }) {
               return (
                 <li classList={{ correct: answer().outcome === "correct", wrong: answer().outcome !== "correct" }}>
                   <div class="review-head">
-                    <span class="review-q">第 {Number(/^q(\d+)$/.exec(answer().qid)?.[1] ?? index + 1)} 問</span>
+                    <span class="review-q">第 {index + 1} 問</span>
                     <span class="review-outcome">{outcome().mark} {outcome().label}</span>
                   </div>
                   <p class="review-question">{answer().questionText}</p>
@@ -903,9 +903,11 @@ function ResultScreen(props: { state: StateView }) {
             <AnswerReview state={props.state} />
           </div>
         </Show>
-        <ResultShare state={props.state} paper={() => sheetRef} />
         <p class="fineprint">{DISCLAIMER}</p>
       </Show>
+      <div hidden={mode() !== "result"}>
+        <ResultShare state={props.state} paper={() => sheetRef} />
+      </div>
     </section>
   );
 }

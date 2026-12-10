@@ -23,7 +23,7 @@ describe("管理画面のテストデータ消去", () => {
       const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
       const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "テストデータを消去");
       if (!box || !inputs || inputs.length !== 2 || !button) throw new Error("reset form not rendered");
-      inputs[0].value = "recovery-token";
+      inputs[0].value = "recovery-token-0123456789abcdef0123456789";
       inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
       inputs[1].value = "secret-answer";
       inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -33,10 +33,101 @@ describe("管理画面のテストデータ消去", () => {
       await flush(5);
       expect(resetRequest).toEqual({
         path: "/api/admin/reset",
-        auth: "Bearer recovery-token",
+        auth: "Bearer recovery-token-0123456789abcdef0123456789",
         body: { confirm: "RESET", answer: "secret-answer", generation: 7 },
       });
       expect(document.body.textContent).toContain("テストデータを消去しました");
+    } finally {
+      dispose();
+    }
+  });
+
+
+  test("PIN のような短い値は消去 API へ送らず、消去欄の近くに理由を出す", async () => {
+    let resetCalled = false;
+    const confirmMock = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirmMock);
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (path === "/api/admin/reset") {
+        resetCalled = true;
+        return jsonResponse({ ok: true });
+      }
+      return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      const box = document.querySelector("details.reset-box");
+      const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "テストデータを消去");
+      if (!box || !inputs || inputs.length !== 2 || !button) throw new Error("reset form not rendered");
+      inputs[0].value = "0123456789";
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = "secret-answer";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      await flush();
+      button.click();
+      await flush(3);
+      expect(resetCalled).toBe(false);
+      expect(confirmMock).not.toHaveBeenCalled();
+      expect(box.textContent).toContain("PIN では送れません");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("消去の失敗理由を消去欄の近くに出す", async () => {
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (path === "/api/admin/reset") {
+        return { ok: false, json: async () => ({ error: "bad-reset-answer" }), headers: { get: () => null } } as unknown as Response;
+      }
+      return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
+    });
+    vi.stubGlobal("confirm", () => true);
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      const box = document.querySelector("details.reset-box");
+      const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "テストデータを消去");
+      if (!box || !inputs || inputs.length !== 2 || !button) throw new Error("reset form not rendered");
+      inputs[0].value = "recovery-token-0123456789abcdef0123456789";
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = "wrong-answer";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      await flush();
+      button.click();
+      await flush(5);
+      expect(box.textContent).toContain("秘密の質問の回答が違います");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("ログアウトして入り直すと消去用の入力値は残らない", async () => {
+    const credential = "recovery-token-0123456789abcdef0123456789";
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (path === "/api/admin/logout") return jsonResponse({ ok: true });
+      return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      let inputs = document.querySelectorAll<HTMLInputElement>("details.reset-box input[type=password]");
+      expect(inputs).toHaveLength(2);
+      inputs[0].value = credential;
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = "secret-answer";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      const logout = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "ログアウト");
+      expect(logout).toBeTruthy();
+      logout?.click();
+      await flush(6);
+      await submitToken("0123456789abcdef0123456789abcdef");
+      inputs = document.querySelectorAll<HTMLInputElement>("details.reset-box input[type=password]");
+      expect(inputs).toHaveLength(2);
+      expect(inputs[0].value).toBe("");
+      expect(inputs[1].value).toBe("");
     } finally {
       dispose();
     }

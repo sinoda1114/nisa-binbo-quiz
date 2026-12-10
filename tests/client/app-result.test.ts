@@ -85,6 +85,9 @@ describe("最終結果", () => {
       open?.click();
       await vi.advanceTimersByTimeAsync(0);
       expect(document.querySelector(".capture-only")).toBeNull();
+      const share = document.querySelector("[data-share]");
+      expect(share).toBeTruthy();
+      expect((share?.parentElement as HTMLElement | null)?.hidden).toBe(true);
       expect(document.body.textContent).toContain("問題の振り返り");
       expect(document.body.textContent).toContain("第1問の問題文");
       expect(document.body.textContent).toContain("あなたの答え");

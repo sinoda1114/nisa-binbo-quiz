@@ -914,7 +914,7 @@ export class EventRoom extends DurableObject<Env> {
       if (resultsSettling) return { ...base, phase: "answer-wait", questionNumber: null, ranking: null, summary: null };
       return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers, TOTAL_QUESTIONS) };
     }
-    if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers, TOTAL_QUESTIONS) };
+    if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers, visibleQuestionCount(step)) };
     // 同期開始の予告中はまだ問題を配らない。nextChangeMs が始まる時刻を指すので、全端末が同時に第1問へ切り替わる
     if (qIndex !== PRACTICE_INDEX && now < sync.startedAt) return { ...base, phase: "waiting-start", questionNumber: null };
     const answered = this.store.answer(row.pid, qIndex);
