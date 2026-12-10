@@ -110,7 +110,7 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
         </Show>
       </div>
       <p class="share-status" role="status">{notice()}</p>
-      <Show when={preparedPostText()}>
+      <Show when={!busy() ? preparedPostText() : null}>
         {(text) => (
           <p class="share-status"><a href={xShareHref(text())} target="_blank" rel="noopener noreferrer">X の投稿画面が開かないときはこちら</a></p>
         )}
