@@ -1,4 +1,5 @@
 import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
+import { WEALTH_PYRAMID_SHARES, explanationFigureData } from "./explanation-figure-data";
 import { type Question, PRACTICE, QUESTIONS } from "./questions";
 import { rankAtCheckpoint, rankFinal, summarize, type RankInput } from "./ranking";
 import { PRACTICE_INDEX } from "./room-store";
@@ -34,7 +35,9 @@ export function resultView(qIndex: number, a: Answer): ResultView {
     correctText: q.choices[q.answerIndex],
     explanation: q.explanation,
     figure: q.figure,
+    figureShares: q.figure === "wealth-pyramid" ? [...WEALTH_PYRAMID_SHARES] : undefined,
     explanationFigure: q.explanationFigure,
+    explanationFigureData: q.explanationFigure ? explanationFigureData(q.explanationFigure) : undefined,
   };
 }
 

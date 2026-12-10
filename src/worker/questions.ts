@@ -1,8 +1,7 @@
 import practiceData from "../questions/practice.json";
 import questionData from "../questions/questions.json";
-import type { ExplanationFigureId } from "../shared/types";
-
-const EXPLANATION_FIGURE_IDS: readonly string[] = ["nisa-quota", "nisa-period", "tsumitate-sim", "buffett-bet", "rule-of-72", "tax-breakdown"];
+import type { ExplanationFigureId, QuestionFigureId } from "../shared/types";
+import { isExplanationFigureId } from "./explanation-figure-data";
 
 /** 正解を含む問題。サーバーだけが持つ（クライアントへは text と並べ替えた choices だけを渡す） */
 export interface Question {
@@ -13,7 +12,7 @@ export interface Question {
   answerIndex: number;
   explanation: string;
   /** 問題とともに出す図（富のピラミッド）。持たない問題では欠ける */
-  figure?: "wealth-pyramid";
+  figure?: QuestionFigureId;
   /** 判定画面で解説に添える図。出題には載せない */
   explanationFigure?: ExplanationFigureId;
 }
@@ -35,7 +34,7 @@ export function validateQuestions(qs: readonly QuestionInput[]): readonly Questi
       throw new Error(`question ${q.id} must have ${CHOICES_COUNT} choices and a valid answerIndex`);
     }
     if (q.figure !== undefined && q.figure !== "wealth-pyramid") throw new Error(`question ${q.id} has unknown figure ${q.figure}`);
-    if (q.explanationFigure !== undefined && !EXPLANATION_FIGURE_IDS.includes(q.explanationFigure)) {
+    if (q.explanationFigure !== undefined && !isExplanationFigureId(q.explanationFigure)) {
       throw new Error(`question ${q.id} has unknown explanationFigure ${q.explanationFigure}`);
     }
   }

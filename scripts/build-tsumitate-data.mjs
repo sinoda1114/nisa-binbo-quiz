@@ -1,18 +1,23 @@
 // 第 4 問の解説グラフ用データを作る。
 // 全世界株式連動 ETF（ACWI）を円換算で毎月末 3 万円ずつ買ったときの評価額の移り変わりを、
-// Yahoo Finance の月次データ（調整後終値 = 配当再投資込み）から計算して src/client/tsumitate-sim-data.ts に書き出す。
-// 為替は JPY=X の月次。税引前・手数料なしの試算。実行: node scripts/build-tsumitate-data.mjs
+// Yahoo Finance の月次データ（調整後終値 = 配当再投資込み）から計算して src/worker/tsumitate-sim-data.ts に書き出す。
+// 為替は JPY=X の月次。税引前・手数料なしの試算。実行: npm run build:tsumitate-data
 //
 // 月のバケット: キャンドルのタイムスタンプは取引所のタイムゾーン（ACWI はニューヨーク、JPY=X はロンドン）の
 // 月初 0 時で、UTC では前月末の 23〜21 時にずれることがある。どちらのタイムゾーンでも月初の同日に収まるよう、
 // 2 時間足してから月を読む。
+
+import { writeFileSync } from "node:fs";
 
 const START = { year: 2016, month: 12 };
 const END = { year: 2026, month: 11 };
 const MONTHLY_YEN = 30000;
 
 async function fetchMonthly(symbol) {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?period1=1451606400&period2=1798761600&interval=1mo&events=div`;
+  // period は START の半年前から END の翌月末まで。START/END から導いて直値を持たない
+  const period1 = Math.floor(Date.UTC(START.year, START.month - 1 - 6, 1) / 1000);
+  const period2 = Math.floor(Date.UTC(END.year, END.month, 1) / 1000);
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?period1=${period1}&period2=${period2}&interval=1mo&events=div`;
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
   if (!res.ok) throw new Error(`${symbol}: HTTP ${res.status}`);
   const result = (await res.json()).chart.result[0];
@@ -81,6 +86,5 @@ export const TSUMITATE_MONTHLY_MANEN = ${MONTHLY_YEN / 10000};
 /** 2020 年 3 月の index。グラフの注記位置に使う */
 export const TSUMITATE_DIP_INDEX = ${mar2020};
 `;
-const { writeFileSync } = await import("node:fs");
-writeFileSync(new URL("../src/client/tsumitate-sim-data.ts", import.meta.url), out);
-console.log("src/client/tsumitate-sim-data.ts を書き出しました");
+writeFileSync(new URL("../src/worker/tsumitate-sim-data.ts", import.meta.url), out);
+console.log("src/worker/tsumitate-sim-data.ts を書き出しました");

@@ -643,7 +643,7 @@ function FeedbackScreen(props: {
         <p class="answer-text">{result()?.correctText}</p>
       </div>
       <Show when={result()?.figure === "wealth-pyramid"}>
-        <WealthPyramid showShares />
+        <WealthPyramid shares={result()?.figureShares} />
       </Show>
       <div class="explanation">
         <For each={lines()}>
@@ -654,8 +654,8 @@ function FeedbackScreen(props: {
           )}
         </For>
       </div>
-      <Show when={result()?.explanationFigure}>
-        {(figure) => <ExplanationFigure id={figure()} />}
+      <Show when={result()?.explanationFigureData}>
+        {(data) => <ExplanationFigure data={data()} />}
       </Show>
       <p class="fineprint">{DISCLAIMER}</p>
       <Show when={error()}>

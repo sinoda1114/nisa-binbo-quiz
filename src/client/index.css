@@ -9,6 +9,10 @@
   --loss-bg: #f8e4df;
   --loss-line: #e4b2a8;
   --ok: #123252;
+  --navy-mid: #274a75;
+  --navy-light: #4a6d94;
+  --navy-pale: #8ea6bf;
+  --navy-pastel: #c9d8e6;
   --ok-bg: #e3edf5;
   --gold: #6b3e09;
   --focus: #8e2418;
@@ -679,12 +683,12 @@ input {
 }
 
 .pyramid-tier-name {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .pyramid-tier-range {
-  font-size: 9.5px;
+  font-size: 10.5px;
 }
 
 .expl-figure {
@@ -703,59 +707,47 @@ input {
 }
 
 .expl-figure .ef-label {
-  font-size: 11px;
+  font-size: 12.5px;
   fill: var(--ink);
 }
 
 .expl-figure .ef-value {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   fill: var(--ink);
 }
 
-.expl-figure .ef-value-strong {
-  font-size: 11px;
-  font-weight: 700;
-}
-
 .expl-figure .ef-formula {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
   fill: var(--vermillion);
 }
 
 .expl-figure .ef-small {
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .expl-figure .ef-tiny {
-  font-size: 9px;
+  font-size: 10.5px;
 }
 
 .expl-figure .ef-inbar {
-  font-size: 10px;
+  font-size: 11px;
   fill: #ffffff;
 }
 
 .expl-figure .ef-inbar-small {
-  font-size: 9.5px;
+  font-size: 10px;
   fill: #ffffff;
 }
 
 .expl-figure .ef-inbar-zero {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   fill: var(--ok);
 }
 
-.expl-figure-source {
-  margin-top: 0.35rem;
-  font-size: 0.7rem;
-  line-height: 1.4;
-  color: var(--muted);
-  text-align: center;
-}
-
+.expl-figure-source,
 .pyramid-source {
   margin-top: 0.35rem;
   font-size: 0.7rem;

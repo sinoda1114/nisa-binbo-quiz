@@ -1,105 +1,114 @@
 import { For } from "solid-js";
-import type { ExplanationFigureId } from "../shared/types";
-import { TSUMITATE_DIP_INDEX, TSUMITATE_MONTHLY_MANEN, TSUMITATE_NEUTRAL_VALUES_MANEN, TSUMITATE_VALUES_MANEN } from "./tsumitate-sim-data";
+import type { ExplanationFigureData } from "../shared/types";
 
 // 判定画面で解説に添える図。すべて手作りの SVG で、外部の図版は使わない（転載を避ける）。
-// 出題画面には出さない。答えに触れる数値を含むため、判定が出るまで参加者には見せない設計。
+// 出題画面には出さない。答えに触れる数値はサーバーが判定の応答でだけ返し、
+// クライアントは受け取ったデータを描くだけにする（バンドルに正解を入れない）。
 
-const INK = "#1c140e";
-const MUTED = "#4c433a";
-const LINE = "#d9d0c2";
-const NAVY = "#123252";
-const NAVY_MID = "#274a75";
-const NAVY_LIGHT = "#4a6d94";
-const NAVY_PALE = "#8ea6bf";
-const VERMILLION = "#8e2418";
-const GOLD = "#6b3e09";
+type FigureData<K extends ExplanationFigureData["id"]> = Extract<ExplanationFigureData, { id: K }>;
 
 /** 練習問題: 1 年の投資枠の内訳と非課税の上限 */
-function NisaQuotaFigure() {
+function NisaQuotaFigure(props: { data: FigureData<"nisa-quota"> }) {
+  // 合計 360 万円を 240px として按比例（右に合計のラベルを置く余地を残す）
+  const scale = 240 / props.data.totalManen;
+  const wTsumitate = props.data.tsumitateManen * scale;
+  const wGrowth = props.data.growthManen * scale;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 108" role="img" aria-label="1 年に投資できる枠は、つみたて投資枠 120 万円と成長投資枠 240 万円の合計 360 万円。非課税で持てる上限は 1,800 万円">
-        <text x="8" y="16" class="ef-label">1 年に投資できる枠（合計 360 万円）</text>
-        <rect x="8" y="22" width="80" height="18" fill={NAVY_MID} />
-        <rect x="88" y="22" width="160" height="18" fill={NAVY_LIGHT} />
-        <text x="48" y="35" class="ef-inbar" text-anchor="middle">つみたて 120万</text>
-        <text x="168" y="35" class="ef-inbar" text-anchor="middle">成長投資枠 240万</text>
-        <text x="254" y="36" class="ef-value">360万円</text>
-        <text x="8" y="66" class="ef-label">非課税で持てる上限（買ったときの値段）</text>
-        <rect x="8" y="72" width="288" height="12" rx="2" fill={VERMILLION} />
-        <text x="152" y="82" class="ef-inbar-small" text-anchor="middle">1,800 万円（売った分の枠は翌年以降に使い直せる）</text>
+      <svg viewBox="0 0 320 108" role="img" aria-label={`1 年に投資できる枠は、つみたて投資枠 ${props.data.tsumitateManen} 万円と成長投資枠 ${props.data.growthManen} 万円の合計 ${props.data.totalManen} 万円。非課税で持てる上限は ${props.data.limitManen.toLocaleString("ja-JP")} 万円`}>
+        <text x="8" y="17" class="ef-label">1 年に投資できる枠（合計 {props.data.totalManen} 万円）</text>
+        <rect x="8" y="24" width={wTsumitate} height="18" fill="var(--navy-mid)" />
+        <rect x={8 + wTsumitate} y="24" width={wGrowth} height="18" fill="var(--navy-light)" />
+        <text x={8 + wTsumitate / 2} y="38" class="ef-inbar" text-anchor="middle">つみたて {props.data.tsumitateManen}万</text>
+        <text x={8 + wTsumitate + wGrowth / 2} y="38" class="ef-inbar" text-anchor="middle">成長投資枠 {props.data.growthManen}万</text>
+        <text x={8 + wTsumitate + wGrowth + 8} y="38" class="ef-value">{props.data.totalManen}万円</text>
+        <text x="8" y="68" class="ef-label">非課税で持てる上限（買ったときの値段）</text>
+        <rect x="8" y="74" width="288" height="13" rx="2" fill="var(--vermillion)" />
+        <text x="152" y="85" class="ef-inbar-small" text-anchor="middle">{props.data.limitManen.toLocaleString("ja-JP")} 万円（売った分の枠は翌年以降に使い直せる）</text>
       </svg>
     </figure>
   );
 }
 
-/** 第 1 問: 制度ごとの非課税期間の比較 */
-function NisaPeriodFigure() {
+/** 第 1 問: 制度ごとの非課税期間の比較。years が null は無期限 */
+function NisaPeriodFigure(props: { data: FigureData<"nisa-period"> }) {
+  // 1 年を 10px として比例。無期限は矢印で端まで伸ばす
+  const rowY = (index: number) => 8 + index * 38;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 118" role="img" aria-label="非課税期間の比較。一般 NISA は 5 年、つみたて NISA は 20 年、2024 年からの新しい NISA は無期限">
-        <text x="8" y="20" class="ef-label">一般 NISA（〜2023年に投資）</text>
-        <rect x="8" y="26" width="50" height="14" rx="2" fill={NAVY_PALE} />
-        <text x="64" y="37" class="ef-value">5 年</text>
-        <text x="8" y="58" class="ef-label">つみたて NISA（2018年創設）</text>
-        <rect x="8" y="64" width="200" height="14" rx="2" fill={NAVY_MID} />
-        <text x="214" y="75" class="ef-value">20 年</text>
-        <text x="8" y="96" class="ef-label">新しい NISA（2024年〜）</text>
-        <rect x="8" y="102" width="262" height="14" rx="2" fill={VERMILLION} />
-        <polygon points="270,102 288,109 270,116" fill={VERMILLION} />
-        <text x="150" y="113" class="ef-inbar" text-anchor="middle">無期限</text>
+      <svg viewBox="0 0 320 122" role="img" aria-label={`非課税期間の比較。${props.data.rows.map((r) => `${r.label} は ${r.years === null ? "無期限" : `${r.years} 年`}`).join("、")}`}>
+        <For each={props.data.rows}>
+          {(row, index) => {
+            const y = rowY(index());
+            const indefinite = row.years === null;
+            const width = indefinite ? 254 : (row.years ?? 0) * 10;
+            return (
+              <g>
+                <text x="8" y={y + 12} class="ef-label">{row.label}</text>
+                <rect x="8" y={y + 18} width={width} height="14" rx="2" fill={indefinite ? "var(--vermillion)" : index() === 0 ? "var(--navy-pale)" : "var(--navy-mid)"} />
+                {indefinite ? (
+                  <>
+                    <polygon points={`${8 + width + 8},${y + 18} ${8 + width + 26},${y + 25} ${8 + width + 8},${y + 32}`} fill="var(--vermillion)" />
+                    <text x={8 + width / 2} y={y + 29} class="ef-inbar" text-anchor="middle">無期限</text>
+                  </>
+                ) : (
+                  <text x={8 + width + 8} y={y + 30} class="ef-value">{row.years} 年</text>
+                )}
+              </g>
+            );
+          }}
+        </For>
       </svg>
     </figure>
   );
 }
 
-// 積立シミュレーションのグラフの座標系。viewBox は 320 × 178
+// 積立シミュレーションのグラフの座標系。viewBox は 320 × 210
 const CHART_X0 = 10;
 const CHART_X1 = 284;
 const CHART_Y_BOTTOM = 150;
 const CHART_Y_TOP = 12;
-const CHART_VMAX = 920; // 万円。終点 888.8 万円が収まる上限
 
 function chartX(index: number, count: number): number {
   return CHART_X0 + (index * (CHART_X1 - CHART_X0)) / (count - 1);
 }
-function chartY(valueManen: number): number {
-  return CHART_Y_BOTTOM - (valueManen / CHART_VMAX) * (CHART_Y_BOTTOM - CHART_Y_TOP);
-}
-function polyline(values: readonly number[]): string {
-  return values.map((v, i) => `${chartX(i, values.length).toFixed(1)},${chartY(v).toFixed(1)}`).join(" ");
-}
 
-/** 第 4 問: 毎月 3 万円の積立の評価額の移り変わり。データは tsumitate-sim-data.ts（生成物） */
-function TsumitateSimFigure() {
-  const count = TSUMITATE_VALUES_MANEN.length;
-  // 元本は毎月 3 万円の累積で、index i の時点で 3 × (i + 1) 万円
-  const principal = TSUMITATE_VALUES_MANEN.map((_, i) => TSUMITATE_MONTHLY_MANEN * (i + 1));
-  const dipX = chartX(TSUMITATE_DIP_INDEX, count);
-  const dipY = chartY(TSUMITATE_VALUES_MANEN[TSUMITATE_DIP_INDEX]);
-  // ラベルの数値は解説の文言に合わせてある。データを再生成したときは解説とずれないか確認する
-  // 線の名前は凡例で示す（終点のラベルは線同士が交差して読めなくなるため）
-  const legendY = 186;
+/** 第 4 問: 毎月の積立の評価額の移り変わり。数値はサーバーから届いたデータだけを使う */
+function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
+  const values = props.data.valuesManen;
+  const neutral = props.data.neutralValuesManen;
+  const count = values.length;
+  // 上限はデータの最大値に 2% の余裕を足して 10 万円単位で切り上げる（線が領域をはみ出さないように）
+  const vmax = Math.ceil((Math.max(...values, ...neutral) * 1.02) / 10) * 10;
+  const chartY = (valueManen: number) => CHART_Y_BOTTOM - (valueManen / vmax) * (CHART_Y_BOTTOM - CHART_Y_TOP);
+  const polyline = (series: readonly number[]) => series.map((v, i) => `${chartX(i, count).toFixed(1)},${chartY(v).toFixed(1)}`).join(" ");
+  // 元本は毎月の積立の累積で、index i の時点で monthly × (i + 1) 万円
+  const principal = values.map((_, i) => props.data.monthlyManen * (i + 1));
+  const dipX = chartX(props.data.dipIndex, count);
+  const dipY = chartY(values[props.data.dipIndex]);
+  // 凡例の数値はデータの終点から出す（解説とずれないように）
+  const endValue = Math.round(values[count - 1]);
+  const endNeutral = Math.round(neutral[count - 1]);
+  const endPrincipal = Math.round(principal[count - 1]);
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 196" role="img" aria-label="2016 年 12 月から毎月 3 万円を積み立てた試算の折れ線グラフ。元本 360 万円に対し、2026 年 11 月の評価額は約 889 万円。円相場が動かなかった場合は約 670 万円。2020 年 3 月には一時、元本の約 9 割まで下がった">
-        <line x1={CHART_X0} y1={CHART_Y_BOTTOM} x2={CHART_X1} y2={CHART_Y_BOTTOM} stroke={LINE} />
-        <polyline points={polyline(principal)} fill="none" stroke={GOLD} stroke-width="1.6" stroke-dasharray="4 3" />
-        <polyline points={polyline(TSUMITATE_NEUTRAL_VALUES_MANEN)} fill="none" stroke={NAVY_PALE} stroke-width="1.6" stroke-dasharray="2 2.5" />
-        <polyline points={polyline(TSUMITATE_VALUES_MANEN)} fill="none" stroke={NAVY} stroke-width="2.2" />
-        <circle cx={dipX} cy={dipY} r="2.4" fill={VERMILLION} />
-        <line x1="72" y1="52" x2={dipX - 3} y2={dipY - 4} stroke={VERMILLION} stroke-width="0.8" />
-        <text x="20" y="36" class="ef-tiny" fill={VERMILLION}>2020年3月</text>
-        <text x="20" y="47" class="ef-tiny" fill={VERMILLION}>一時 元本の約9割</text>
-        <text x="10" y="164" class="ef-tiny" fill={MUTED}>2016年12月</text>
-        <text x="284" y="164" class="ef-tiny" fill={MUTED} text-anchor="end">2026年11月</text>
-        <line x1="10" y1={legendY - 3} x2="24" y2={legendY - 3} stroke={NAVY} stroke-width="2.2" />
-        <text x="27" y={legendY} class="ef-tiny" fill={INK}>評価額 889万円</text>
-        <line x1="112" y1={legendY - 3} x2="126" y2={legendY - 3} stroke={NAVY_PALE} stroke-width="1.6" stroke-dasharray="2 2.5" />
-        <text x="129" y={legendY} class="ef-tiny" fill={INK}>為替なし 670万円</text>
-        <line x1="228" y1={legendY - 3} x2="242" y2={legendY - 3} stroke={GOLD} stroke-width="1.6" stroke-dasharray="4 3" />
-        <text x="245" y={legendY} class="ef-tiny" fill={INK}>元本 360万円</text>
+      <svg viewBox="0 0 320 210" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。元本 ${endPrincipal} 万円に対し、2026 年 11 月の評価額は約 ${endValue} 万円。円相場が動かなかった場合は約 ${endNeutral} 万円。2020 年 3 月には一時、元本の約 9 割まで下がった`}>
+        <line x1={CHART_X0} y1={CHART_Y_BOTTOM} x2={CHART_X1} y2={CHART_Y_BOTTOM} stroke="var(--line)" />
+        <polyline points={polyline(principal)} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
+        <polyline points={polyline(neutral)} fill="none" stroke="var(--navy-pale)" stroke-width="1.6" stroke-dasharray="2 2.5" />
+        <polyline points={polyline(values)} fill="none" stroke="var(--ok)" stroke-width="2.2" />
+        <circle cx={dipX} cy={dipY} r="2.4" fill="var(--vermillion)" />
+        <line x1="74" y1="54" x2={dipX - 3} y2={dipY - 4} stroke="var(--vermillion)" stroke-width="0.8" />
+        <text x="18" y="36" class="ef-tiny" fill="var(--vermillion)">2020年3月</text>
+        <text x="18" y="49" class="ef-tiny" fill="var(--vermillion)">一時 元本の約9割</text>
+        <text x="10" y="165" class="ef-tiny" fill="var(--muted)">2016年12月</text>
+        <text x="284" y="165" class="ef-tiny" fill="var(--muted)" text-anchor="end">2026年11月</text>
+        <line x1="10" y1="181" x2="26" y2="181" stroke="var(--ok)" stroke-width="2.2" />
+        <text x="30" y="185" class="ef-tiny" fill="var(--ink)">評価額 {endValue}万円</text>
+        <line x1="168" y1="181" x2="184" y2="181" stroke="var(--navy-pale)" stroke-width="1.6" stroke-dasharray="2 2.5" />
+        <text x="188" y="185" class="ef-tiny" fill="var(--ink)">為替なし {endNeutral}万円</text>
+        <line x1="10" y1="199" x2="26" y2="199" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
+        <text x="30" y="203" class="ef-tiny" fill="var(--ink)">元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</text>
       </svg>
       <figcaption class="expl-figure-source">全世界株式連動 ETF（ACWI）の円換算での試算（配当再投資、税引前、毎月末に 3 万円を購入）。将来を保証するものではありません</figcaption>
     </figure>
@@ -107,20 +116,20 @@ function TsumitateSimFigure() {
 }
 
 /** 第 6 問: バフェットの賭けの 10 年間の騰落率 */
-function BuffettBetFigure() {
-  // 125.8% を 250px として比例させる
-  const scale = 250 / 125.8;
+function BuffettBetFigure(props: { data: FigureData<"buffett-bet"> }) {
+  // インデックスの騰落率を 240px として比例
+  const scale = 240 / props.data.indexReturnPct;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 118" role="img" aria-label="10 年間の騰落率の比較。インデックスファンドはプラス 125.8 パーセント、ヘッジファンドは最も良いものでもプラス 87.7 パーセント">
-        <text x="8" y="20" class="ef-label">インデックスファンド（S&amp;P 500）</text>
-        <rect x="8" y="24" width={125.8 * scale} height="18" rx="2" fill={NAVY} />
-        <text x={8 + 125.8 * scale + 6} y="38" class="ef-value">+125.8%</text>
-        <text x="8" y="52" class="ef-small" fill={MUTED}>年平均 8.5%</text>
-        <text x="8" y="76" class="ef-label">ヘッジファンド（最も良いもの）</text>
-        <rect x="8" y="80" width={87.7 * scale} height="18" rx="2" fill={NAVY_PALE} />
-        <text x={8 + 87.7 * scale + 6} y="94" class="ef-value">+87.7%</text>
-        <text x="8" y="108" class="ef-small" fill={MUTED}>年平均 6.5%・手数料は年 約2.5%</text>
+      <svg viewBox="0 0 320 122" role="img" aria-label={`10 年間の騰落率の比較。インデックスファンドはプラス ${props.data.indexReturnPct} パーセント、ヘッジファンドは最も良いものでもプラス ${props.data.hedgeReturnPct} パーセント`}>
+        <text x="8" y="18" class="ef-label">インデックスファンド（S&amp;P 500）</text>
+        <rect x="8" y="23" width={props.data.indexReturnPct * scale} height="18" rx="2" fill="var(--ok)" />
+        <text x={8 + props.data.indexReturnPct * scale + 8} y="37" class="ef-value">+{props.data.indexReturnPct}%</text>
+        <text x="8" y="55" class="ef-small" fill="var(--muted)">年平均 {props.data.indexAnnualPct}%</text>
+        <text x="8" y="80" class="ef-label">ヘッジファンド（最も良いもの）</text>
+        <rect x="8" y="85" width={props.data.hedgeReturnPct * scale} height="18" rx="2" fill="var(--navy-pale)" />
+        <text x={8 + props.data.hedgeReturnPct * scale + 8} y="99" class="ef-value">+{props.data.hedgeReturnPct}%</text>
+        <text x="8" y="117" class="ef-small" fill="var(--muted)">年平均 {props.data.hedgeAnnualPct}%・手数料は年 約{props.data.hedgeFeePct}%</text>
       </svg>
       <figcaption class="expl-figure-source">2008〜2017 年の 10 年間。バフェットの株主への手紙より</figcaption>
     </figure>
@@ -128,69 +137,75 @@ function BuffettBetFigure() {
 }
 
 /** 第 7 問: 72 の法則。年率と倍増年数 */
-function RuleOf72Figure() {
-  const rows: { rate: string; years: string; width: number; fill: string }[] = [
-    { rate: "1%", years: "72 年", width: 190, fill: NAVY },
-    { rate: "2%", years: "36 年", width: 95, fill: NAVY_MID },
-    { rate: "12%", years: "6 年", width: 16, fill: VERMILLION },
-  ];
+function RuleOf72Figure(props: { data: FigureData<"rule-of-72"> }) {
+  // 倍増年数の最大を 165px として比例（右に年数のラベルが入る余地を残す）
+  const maxYears = Math.max(...props.data.rows.map((r) => r.years));
+  const scale = 165 / maxYears;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 108" role="img" aria-label="72 の法則。72 割る年率で資産が 2 倍になる年数が出る。年率 1 パーセントなら 72 年、2 パーセントなら 36 年、12 パーセントなら 6 年">
-        <text x="8" y="16" class="ef-formula">72 ÷ 年率 ＝ 2倍になる年数</text>
-        <For each={rows}>
+      <svg viewBox="0 0 320 118" role="img" aria-label={`72 の法則。72 割る年率で資産が 2 倍になる年数が出る。${props.data.rows.map((r) => `年率 ${r.ratePct} パーセントなら ${r.years} 年`).join("、")}`}>
+        <text x="8" y="17" class="ef-formula">72 ÷ 年率 ＝ 2倍になる年数</text>
+        <For each={props.data.rows}>
           {(row, index) => {
-            const y = 30 + index() * 26;
+            const y = 32 + index() * 28;
+            const width = row.years * scale;
+            const fill = index() === 0 ? "var(--ok)" : index() === 1 ? "var(--navy-mid)" : "var(--vermillion)";
             return (
               <g>
-                <text x="8" y={y + 12} class="ef-label">年率 {row.rate}</text>
-                <rect x="86" y={y} width={row.width} height="15" rx="2" fill={row.fill} />
-                <text x={86 + row.width + 6} y={y + 12} class="ef-value">{row.years}</text>
+                <text x="8" y={y + 13} class="ef-label">年率 {row.ratePct}%</text>
+                <rect x="92" y={y} width={width} height="16" rx="2" fill={fill} />
+                <text x={92 + width + 8} y={y + 13} class="ef-value">{row.years} 年</text>
               </g>
             );
-            }}
+          }}
         </For>
       </svg>
     </figure>
   );
 }
 
-/** 第 10 問: 税率 20.315% の内訳と、NISA なら 0% であること */
-function TaxBreakdownFigure() {
-  // 20.315% を 270px として按比例。15% → 199.4、0.315% → 4.2、5% → 66.4
-  const scale = 270 / 20.315;
-  const wIncome = 15 * scale;
-  const wRecon = 0.315 * scale;
-  const wLocal = 5 * scale;
+/** 第 10 問: 税率の内訳と、NISA なら 0% であること */
+function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
+  // 税率の合計を 264px として按比例
+  const scale = 264 / props.data.totalPct;
+  const wIncome = props.data.incomePct * scale;
+  const wRecon = props.data.reconstructionPct * scale;
+  const wLocal = props.data.localPct * scale;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 120" role="img" aria-label="税率 20.315 パーセントの内訳。所得税 15 パーセント、復興特別所得税 0.315 パーセント、住民税 5 パーセント。NISA 口座なら 0 パーセント">
-        <text x="8" y="16" class="ef-label">NISA 口座以外での税率 20.315%</text>
-        <rect x="8" y="24" width={wIncome} height="20" fill={NAVY} />
-        <rect x={8 + wIncome} y="24" width={wRecon} height="20" fill={VERMILLION} />
-        <rect x={8 + wIncome + wRecon} y="24" width={wLocal} height="20" fill={NAVY_LIGHT} />
-        <text x={8 + wIncome / 2} y="38" class="ef-inbar" text-anchor="middle">所得税 15%</text>
-        <text x={8 + wIncome + wRecon + wLocal / 2} y="38" class="ef-inbar-small" text-anchor="middle">住民税 5%</text>
-        <line x1={8 + wIncome + wRecon / 2} y1="44" x2={8 + wIncome + wRecon / 2} y2="56" stroke={VERMILLION} stroke-width="1" />
-        <text x={8 + wIncome + wRecon / 2 + 30} y="66" class="ef-tiny" fill={VERMILLION} text-anchor="middle">復興特別所得税 0.315%</text>
-        <text x="8" y="92" class="ef-label">NISA 口座なら</text>
-        <rect x="8" y="98" width="270" height="14" rx="2" fill="none" stroke={NAVY} stroke-dasharray="4 3" />
-        <text x="143" y="109" class="ef-inbar-zero" text-anchor="middle">0%（税金はかからない）</text>
+      <svg viewBox="0 0 320 126" role="img" aria-label={`税率 ${props.data.totalPct} パーセントの内訳。所得税 ${props.data.incomePct} パーセント、復興特別所得税 ${props.data.reconstructionPct} パーセント、住民税 ${props.data.localPct} パーセント。NISA 口座なら 0 パーセント`}>
+        <text x="8" y="17" class="ef-label">NISA 口座以外での税率 {props.data.totalPct}%</text>
+        <rect x="8" y="25" width={wIncome} height="20" fill="var(--ok)" />
+        <rect x={8 + wIncome} y="25" width={wRecon} height="20" fill="var(--vermillion)" />
+        <rect x={8 + wIncome + wRecon} y="25" width={wLocal} height="20" fill="var(--navy-light)" />
+        <text x={8 + wIncome / 2} y="39" class="ef-inbar" text-anchor="middle">所得税 {props.data.incomePct}%</text>
+        <text x={8 + wIncome + wRecon + wLocal / 2} y="39" class="ef-inbar-small" text-anchor="middle">住民税 {props.data.localPct}%</text>
+        <line x1={8 + wIncome + wRecon / 2} y1="45" x2={8 + wIncome + wRecon / 2} y2="57" stroke="var(--vermillion)" stroke-width="1" />
+        <text x={8 + wIncome + wRecon / 2 + 40} y="68" class="ef-tiny" fill="var(--vermillion)" text-anchor="middle">復興特別所得税 {props.data.reconstructionPct}%</text>
+        <text x="8" y="96" class="ef-label">NISA 口座なら</text>
+        <rect x="8" y="102" width="264" height="14" rx="2" fill="none" stroke="var(--ok)" stroke-dasharray="4 3" />
+        <text x="140" y="113" class="ef-inbar-zero" text-anchor="middle">0%（税金はかからない）</text>
       </svg>
     </figure>
   );
 }
 
-/** 判定画面で解説に添える図の描き分け */
-export function ExplanationFigure(props: { id: ExplanationFigureId }) {
-  return (
-    <>
-      {props.id === "nisa-quota" && <NisaQuotaFigure />}
-      {props.id === "nisa-period" && <NisaPeriodFigure />}
-      {props.id === "tsumitate-sim" && <TsumitateSimFigure />}
-      {props.id === "buffett-bet" && <BuffettBetFigure />}
-      {props.id === "rule-of-72" && <RuleOf72Figure />}
-      {props.id === "tax-breakdown" && <TaxBreakdownFigure />}
-    </>
-  );
+/** 判定画面で解説に添える図。数値はサーバーから届いたデータだけを使う。
+ *  データが無いとき（デプロイ切替中の古い応答など）は何も出さない */
+export function ExplanationFigure(props: { data: ExplanationFigureData }) {
+  const data = props.data;
+  switch (data.id) {
+    case "nisa-quota":
+      return <NisaQuotaFigure data={data} />;
+    case "nisa-period":
+      return <NisaPeriodFigure data={data} />;
+    case "tsumitate-sim":
+      return <TsumitateSimFigure data={data} />;
+    case "buffett-bet":
+      return <BuffettBetFigure data={data} />;
+    case "rule-of-72":
+      return <RuleOf72Figure data={data} />;
+    case "tax-breakdown":
+      return <TaxBreakdownFigure data={data} />;
+  }
 }

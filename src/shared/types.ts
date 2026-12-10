@@ -45,6 +45,9 @@ export type Phase =
   | "result"
   | "closed";
 
+/** 問題とともに出す図の識別子 */
+export type QuestionFigureId = "wealth-pyramid";
+
 /** 出題中の問題。正解は含めない。choices は参加者ごとに並べ替えた順 */
 export interface QuestionView {
   qid: string;
@@ -53,11 +56,21 @@ export interface QuestionView {
   /** 締切（猶予を含まない 30 秒）までの残り時間。端末の時計に頼らないよう、残り時間で渡す */
   remainingMs: number;
   /** 問題とともに出す図。持たない問題では欠ける */
-  figure?: "wealth-pyramid";
+  figure?: QuestionFigureId;
 }
 
 /** 判定画面で解説に添える図。出題には載せない（答えが漏れないようにするため） */
 export type ExplanationFigureId = "nisa-quota" | "nisa-period" | "tsumitate-sim" | "buffett-bet" | "rule-of-72" | "tax-breakdown";
+
+/** 判定画面の図にサーバーから渡す数値データ。正解に触れるのでクライアントのバンドルには置かず、
+ *  判定の応答でだけ返す。図の見た目（配置・色）はクライアント、数値はサーバーという分担 */
+export type ExplanationFigureData =
+  | { id: "nisa-quota"; tsumitateManen: number; growthManen: number; totalManen: number; limitManen: number }
+  | { id: "nisa-period"; rows: { label: string; years: number | null }[] }
+  | { id: "tsumitate-sim"; valuesManen: number[]; neutralValuesManen: number[]; monthlyManen: number; dipIndex: number }
+  | { id: "buffett-bet"; indexReturnPct: number; indexAnnualPct: number; hedgeReturnPct: number; hedgeAnnualPct: number; hedgeFeePct: number }
+  | { id: "rule-of-72"; rows: { ratePct: number; years: number }[] }
+  | { id: "tax-breakdown"; incomePct: number; reconstructionPct: number; localPct: number; totalPct: number };
 
 /** 直前に答えた問題の判定 */
 export interface ResultView {
@@ -70,9 +83,14 @@ export interface ResultView {
   correctText: string;
   explanation: string;
   /** 問題に付く図。判定では割合まで表示に足せる */
-  figure?: "wealth-pyramid";
+  figure?: QuestionFigureId;
+  /** figure="wealth-pyramid" のとき、各層の世帯割合（%）が上（超富裕層）から順に入る。
+   *  正解に触れるのでクライアントのバンドルには置かず、判定の応答でだけ返す */
+  figureShares?: number[];
   /** 解説に添える図。出題には載せない */
   explanationFigure?: ExplanationFigureId;
+  /** explanationFigure の数値データ。正解に触れるのでクライアントのバンドルには置かず、判定の応答でだけ返す */
+  explanationFigureData?: ExplanationFigureData;
 }
 
 export interface RankingView {
