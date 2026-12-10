@@ -944,6 +944,7 @@ export class EventRoom extends DurableObject<Env> {
       text: q.text,
       choices: applyOrder(q.choices, order),
       remainingMs: Math.max(0, deliveredAt + TIME_LIMIT_MS - now),
+      figure: q.figure,
     };
   }
 }

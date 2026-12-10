@@ -9,6 +9,10 @@
   --loss-bg: #f8e4df;
   --loss-line: #e4b2a8;
   --ok: #123252;
+  --navy-mid: #274a75;
+  --navy-light: #4a6d94;
+  --navy-pale: #8ea6bf;
+  --navy-pastel: #c9d8e6;
   --ok-bg: #e3edf5;
   --gold: #6b3e09;
   --focus: #8e2418;
@@ -663,4 +667,113 @@ input {
 .btn-danger {
   border-color: var(--vermillion);
   color: var(--vermillion);
+}
+
+/* 純金融資産の 5 層のピラミッド（第 8 問） */
+.wealth-pyramid {
+  margin: 0.75rem 0 0;
+}
+
+.wealth-pyramid svg {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+  margin: 0 auto;
+}
+
+.pyramid-tier-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pyramid-tier-range {
+  font-size: 10.5px;
+}
+
+.expl-figure {
+  margin: 0.75rem 0 0;
+}
+
+.expl-figure svg {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+  margin: 0 auto;
+  background: #fdfaf3;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.expl-figure .ef-label {
+  font-size: 12.5px;
+  fill: var(--ink);
+}
+
+.expl-figure .ef-value {
+  font-size: 12.5px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.expl-figure .ef-formula {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--vermillion);
+}
+
+.expl-figure .ef-small {
+  font-size: 11px;
+}
+
+.expl-figure .ef-tiny {
+  font-size: 10.5px;
+}
+
+.expl-figure .ef-inbar {
+  font-size: 11px;
+  fill: #ffffff;
+}
+
+.expl-figure .ef-inbar-small {
+  font-size: 10px;
+  fill: #ffffff;
+}
+
+.expl-figure .ef-inbar-zero {
+  font-size: 12px;
+  font-weight: 700;
+  fill: var(--ok);
+}
+
+.expl-figure-source,
+.pyramid-source {
+  margin-top: 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* 判定画面の図の凡例。SVG の文字は狭い画面で縮むため、HTML で出す */
+.expl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+.expl-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.expl-legend-swatch {
+  display: inline-block;
+  width: 16px;
+  border-top-width: 2.5px;
+  border-top-style: solid;
+  height: 0;
 }
