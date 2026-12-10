@@ -67,6 +67,19 @@ describe("問題データ", () => {
   });
 });
 
+describe("図の数値と解説文の一致", () => {
+  test("第 8 問の解説はピラミッドの各層の割合をすべて含む", async () => {
+    const { WEALTH_PYRAMID_SHARES } = await import("../../src/worker/explanation-figure-data");
+    const { QUESTIONS } = await import("../../src/worker/questions");
+    const q8 = QUESTIONS.find((q) => q.id === "q8");
+    for (const share of WEALTH_PYRAMID_SHARES) {
+      expect(q8?.explanation).toContain(`${share}%`);
+    }
+    // 合計は 100%（世帯数から計算した値なので、ずれるなら入力ミス）
+    expect(WEALTH_PYRAMID_SHARES.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 5);
+  });
+});
+
 describe("validateQuestions", () => {
   test("answerIndex が整数でない問題データは読み込み時に弾く", () => {
     const broken = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 1.5, explanation: "x" }];

@@ -654,8 +654,8 @@ function FeedbackScreen(props: {
           )}
         </For>
       </div>
-      <Show when={result()?.explanationFigureData}>
-        {(data) => <ExplanationFigure data={data()} />}
+      <Show when={result()?.explanationFigureData} keyed>
+        {(data) => <ExplanationFigure data={data} />}
       </Show>
       <p class="fineprint">{DISCLAIMER}</p>
       <Show when={error()}>

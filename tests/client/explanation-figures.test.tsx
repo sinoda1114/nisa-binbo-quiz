@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { render } from "solid-js/web";
+import { createSignal, Show } from "solid-js";
 import { ExplanationFigure } from "../../src/client/ExplanationFigures";
 import { WealthPyramid } from "../../src/client/WealthPyramid";
 import { WEALTH_PYRAMID_SHARES, explanationFigureData } from "../../src/worker/explanation-figure-data";
@@ -61,6 +62,20 @@ describe("ExplanationFigure", () => {
     for (const [id, text] of expectations) {
       expect(renderFigure(id).textContent, id).toContain(text);
     }
+  });
+});
+
+describe("判定画面で問題が変わったときの図の切り替わり", () => {
+  test("App と同じ keyed の Show なら、feedback のまま問題が変わっても図が入れ替わる", () => {
+    // 端末が中間の段を飛ばすと、phase が feedback のまま lastResult だけ次の問題に変わる。
+    // keyed を外すと図が前の問題のまま残る（レビューで再現を確認された不具合）
+    const host = document.createElement("div");
+    const [data, setData] = createSignal(explanationFigureData("rule-of-72"));
+    render(() => <Show when={data()} keyed>{(d) => <ExplanationFigure data={d} />}</Show>, host);
+    expect(host.textContent).toContain("2倍になる年数");
+    setData(explanationFigureData("tax-breakdown"));
+    expect(host.textContent).toContain("20.315%");
+    expect(host.textContent).not.toContain("2倍になる年数");
   });
 });
 
