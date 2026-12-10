@@ -204,6 +204,15 @@ describe("explanationLines", () => {
     expect(lines).toHaveLength(1);
   });
 
+  it("閉じない括弧のあとに改行があると、後続の行では句点で分かれる", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("閉じない括弧（のある行\n次の文です。さらに次です。");
+    expect(lines).toHaveLength(3);
+    expect(lines[0].map((s) => s.text).join("")).toBe("閉じない括弧（のある行");
+    expect(lines[1].map((s) => s.text).join("")).toBe("次の文です。");
+    expect(lines[2].map((s) => s.text).join("")).toBe("さらに次です。");
+  });
+
   it("太字が文をまたいでも記号は残らず行に分かれる", async () => {
     const { explanationLines } = await import("../../src/client/ui-logic");
     const lines = explanationLines("**重要です。**補足です。");

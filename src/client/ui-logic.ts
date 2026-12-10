@@ -146,6 +146,7 @@ export function explanationLines(explanation: string): ExplanationSegment[][] {
         // 改行は常に行の切れ目（句点のない見出し行を独立させる）。空行は行を作らない
         pushPiece(piece, segment.bold);
         piece = "";
+        depth = 0;
         if (line.length > 0) lines.push(line);
         line = [];
         continue;

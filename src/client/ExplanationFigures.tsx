@@ -78,12 +78,12 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
   const values = props.data.valuesManen;
   const neutral = props.data.neutralValuesManen;
   const count = values.length;
-  // 上限はデータの最大値に 2% の余裕を足して 10 万円単位で切り上げる（線が領域をはみ出さないように）
-  const vmax = Math.ceil((Math.max(...values, ...neutral) * 1.02) / 10) * 10;
-  const chartY = (valueManen: number) => CHART_Y_BOTTOM - (valueManen / vmax) * (CHART_Y_BOTTOM - CHART_Y_TOP);
-  const polyline = (series: readonly number[]) => series.map((v, i) => `${chartX(i, count).toFixed(1)},${chartY(v).toFixed(1)}`).join(" ");
   // 元本は毎月の積立の累積で、index i の時点で monthly × (i + 1) 万円
   const principal = values.map((_, i) => props.data.monthlyManen * (i + 1));
+  // 上限は 3 系列すべての最大値に 2% の余裕を足して 10 万円単位で切り上げる（線が領域をはみ出さないように）
+  const vmax = Math.ceil((Math.max(...values, ...neutral, ...principal) * 1.02) / 10) * 10;
+  const chartY = (valueManen: number) => CHART_Y_BOTTOM - (valueManen / vmax) * (CHART_Y_BOTTOM - CHART_Y_TOP);
+  const polyline = (series: readonly number[]) => series.map((v, i) => `${chartX(i, count).toFixed(1)},${chartY(v).toFixed(1)}`).join(" ");
   const dipX = chartX(props.data.dipIndex, count);
   const dipY = chartY(values[props.data.dipIndex]);
   // 底の時点の評価額が元本の何割か（10% 単位）。「一時 元本の約9割」の注記に使う
@@ -123,12 +123,12 @@ function BuffettBetFigure(props: { data: FigureData<"buffett-bet"> }) {
   const scale = 240 / Math.max(props.data.indexReturnPct, props.data.hedgeReturnPct);
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 122" role="img" aria-label={`10 年間の騰落率の比較。インデックスファンドはプラス ${props.data.indexReturnPct} パーセント、ヘッジファンドは最も良いものでもプラス ${props.data.hedgeReturnPct} パーセント`}>
+      <svg viewBox="0 0 320 122" role="img" aria-label={`10 年間の騰落率の比較。インデックスファンドはプラス ${props.data.indexReturnPct} パーセント、相手が選んだ 5 本のファンドのうち最も良いものでもプラス ${props.data.hedgeReturnPct} パーセント`}>
         <text x="8" y="18" class="ef-label">インデックスファンド（S&amp;P 500）</text>
         <rect x="8" y="23" width={props.data.indexReturnPct * scale} height="18" rx="2" fill="var(--ok)" />
         <text x={8 + props.data.indexReturnPct * scale + 8} y="37" class="ef-value">+{props.data.indexReturnPct}%</text>
         <text x="8" y="55" class="ef-small" fill="var(--muted)">年平均 {props.data.indexAnnualPct}%</text>
-        <text x="8" y="80" class="ef-label">ヘッジファンド（最も良いもの）</text>
+        <text x="8" y="80" class="ef-label">ヘッジファンド（相手が選んだ 5 本のうち最良）</text>
         <rect x="8" y="85" width={props.data.hedgeReturnPct * scale} height="18" rx="2" fill="var(--navy-pale)" />
         <text x={8 + props.data.hedgeReturnPct * scale + 8} y="99" class="ef-value">+{props.data.hedgeReturnPct}%</text>
         <text x="8" y="117" class="ef-small" fill="var(--muted)">年平均 {props.data.hedgeAnnualPct}%・手数料は年 約{props.data.hedgeFeePct}%</text>
@@ -175,7 +175,7 @@ function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
   const wLocal = props.data.localPct * scale;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 126" role="img" aria-label={`税率 ${props.data.totalPct} パーセントの内訳。所得税 ${props.data.incomePct} パーセント、復興特別所得税 ${props.data.reconstructionPct} パーセント、住民税 ${props.data.localPct} パーセント。NISA 口座なら 0 パーセント`}>
+      <svg viewBox="0 0 320 140" role="img" aria-label={`税率 ${props.data.totalPct} パーセントの内訳。所得税 ${props.data.incomePct} パーセント、復興特別所得税 ${props.data.reconstructionPct} パーセント、住民税 ${props.data.localPct} パーセント。NISA 口座なら 0 パーセント。ただし上場株式の配当は、受け取り方を株式数比例配分方式にしている場合に限る`}>
         <text x="8" y="17" class="ef-label">NISA 口座以外での税率 {props.data.totalPct}%</text>
         <rect x="8" y="25" width={wIncome} height="20" fill="var(--ok)" />
         <rect x={8 + wIncome} y="25" width={wRecon} height="20" fill="var(--vermillion)" />
@@ -187,6 +187,7 @@ function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
         <text x="8" y="96" class="ef-label">NISA 口座なら</text>
         <rect x="8" y="102" width="264" height="14" rx="2" fill="none" stroke="var(--ok)" stroke-dasharray="4 3" />
         <text x="140" y="113" class="ef-inbar-zero" text-anchor="middle">0%（税金はかからない）</text>
+        <text x="8" y="132" class="ef-tiny" fill="var(--muted)">※ 配当は「株式数比例配分方式」で受け取る場合に限る</text>
       </svg>
     </figure>
   );

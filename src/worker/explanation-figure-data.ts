@@ -31,7 +31,7 @@ const FIGURE_DATA: { [K in ExplanationFigureId]: Extract<ExplanationFigureData, 
   "buffett-bet": { id: "buffett-bet", indexReturnPct: 125.8, indexAnnualPct: 8.5, hedgeReturnPct: 87.7, hedgeAnnualPct: 6.5, hedgeFeePct: 2.5 },
   "rule-of-72": {
     id: "rule-of-72",
-    formula: "72 ÷ 年率 ＝ 2倍になる年数",
+    formula: "72 ÷ 年率（%）＝ 2倍になる年数の目安",
     rows: [
       { ratePct: 1, years: 72 },
       { ratePct: 2, years: 36 },
