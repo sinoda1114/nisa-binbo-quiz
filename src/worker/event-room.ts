@@ -102,7 +102,7 @@ function adminAuthLimit(attemptKey: string): number {
   return isGlobalAuthKey(attemptKey) ? ADMIN_GLOBAL_MAX_FAILURES : ADMIN_IP_MAX_FAILURES;
 }
 
-/** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
+/** 結果発表の時点で、問題文や答えを返してよい問題数。受付が終わった問題と表示中の問題までに限る */
 function visibleQuestionCount(step: ReturnType<typeof stepAt>): number {
   if (step.kind === "question") return step.index + 1;
   if (step.kind === "ranking") return step.checkpoint;
@@ -110,6 +110,7 @@ function visibleQuestionCount(step: ReturnType<typeof stepAt>): number {
   return 0;
 }
 
+/** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
 const TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
   waiting: ["open"],
   open: ["closed", "revealed"],

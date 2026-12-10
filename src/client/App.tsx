@@ -801,7 +801,9 @@ function AnswerOutcomes(props: { state: StateView }) {
 }
 
 function AnswerReview(props: { state: StateView }) {
-  const detailed = createMemo(() => (props.state.summary?.answers ?? []).filter((answer) => typeof answer.questionText === "string" && typeof answer.correctText === "string"));
+  const detailed = createMemo(() => (props.state.summary?.answers ?? [])
+    .map((answer, index) => ({ answer, number: index + 1 }))
+    .filter((entry) => typeof entry.answer.questionText === "string" && typeof entry.answer.correctText === "string"));
   const chosenText = (answer: { chosenText?: string | null; outcome: string }) => answer.chosenText ?? (answer.outcome === "timeout" ? "時間切れ" : "答えていません");
   return (
     <Show when={detailed().length > 0}>
@@ -809,12 +811,13 @@ function AnswerReview(props: { state: StateView }) {
         <h2 class="subhead" id="review-heading">問題と答え</h2>
         <ol class="review-list">
           <Index each={detailed()}>
-            {(answer, index) => {
+            {(entry) => {
+              const answer = () => entry().answer;
               const outcome = () => outcomeLabel(answer().outcome);
               return (
                 <li classList={{ correct: answer().outcome === "correct", wrong: answer().outcome !== "correct" }}>
                   <div class="review-head">
-                    <span class="review-q">第 {index + 1} 問</span>
+                    <span class="review-q">第 {entry().number} 問</span>
                     <span class="review-outcome">{outcome().mark} {outcome().label}</span>
                   </div>
                   <p class="review-question">{answer().questionText}</p>

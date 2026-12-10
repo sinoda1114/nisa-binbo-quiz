@@ -104,7 +104,7 @@ function actionErrorMessage(err: unknown, startReason?: string, action = ""): st
   if (err.message === "stale-generation") return "表示が古くなっています。集計の更新後にもう一度お願いします";
   if (err.message === "config-skew") return "サーバー側の設定反映を待っています。少し待ってからもう一度お願いします";
   if (err.message === "invalid-transition") return "その状態には移れません";
-  if (err.message === "forbidden" && action === "reset") return "消去用トークンが違います。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを確かめてください";
+  if (err.message === "forbidden" && action === "reset") return "消去用トークンが違います。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを確かめてください。打ち間違いは PIN の失敗回数に数えられることがあります";
   // 照合中の枠が期限切れになったときの応答。結果が分からないままなので、やり直しを案内する
   if (err.message === "auth-expired") return "確認が古くなりました。状態を確かめてから、もう一度お願いします";
   if (err.message === "rate-limited") return action === "reset" ? "消去の確認が多すぎます。10分ほど待ってからもう一度お願いします。PIN の確認枠も消費していることがあります" : rateLimitMessage(err);
@@ -125,12 +125,14 @@ export function AdminApp() {
   const [resetAnswer, setResetAnswer] = createSignal("");
   const [resetMessage, setResetMessage] = createSignal("");
   const [resetError, setResetError] = createSignal("");
+  const [resetGeneration, setResetGeneration] = createSignal<number | null>(null);
   createEffect(() => {
     if (!signedIn()) {
       setResetToken("");
       setResetAnswer("");
       setResetMessage("");
       setResetError("");
+      setResetGeneration(null);
     }
   });
   let session = 0;
@@ -385,24 +387,51 @@ export function AdminApp() {
 
 
 
+  function captureResetGenerationIfNeeded() {
+    if (resetGeneration() === null && stats()) setResetGeneration(stats()!.generation);
+  }
+
+  function changeResetToken(value: string) {
+    captureResetGenerationIfNeeded();
+    setResetToken(value);
+  }
+
+  function changeResetAnswer(value: string) {
+    captureResetGenerationIfNeeded();
+    setResetAnswer(value);
+  }
+
   async function resetAll() {
     const current = stats();
     if (!current) return;
+    const expectedGeneration = resetGeneration();
+    if (expectedGeneration === null) {
+      setResetError("消去欄をいったん閉じて開き直し、消す対象を確かめてください");
+      return;
+    }
+    if (current.generation !== expectedGeneration) {
+      setResetToken("");
+      setResetAnswer("");
+      setResetGeneration(null);
+      setResetError("消去対象のデータが変わりました。消去欄をいったん閉じて開き直し、消す対象を確かめてください");
+      return;
+    }
     const credential = resetToken();
     if (credential.length < ADMIN_TOKEN_UNTHROTTLED_LENGTH || !isAdminTokenFormat(credential)) {
       setResetError(`消去用トークンは${ADMIN_TOKEN_UNTHROTTLED_LENGTH}文字以上で、空白を含まない表示 ASCII で入力してください。PIN では送れません`);
       return;
     }
-    if (!window.confirm("参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。この操作は戻せません。よろしいですか。")) return;
+    if (!window.confirm(`参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。現在の表示は参加者 ${current.participants} 人、状態は「${EVENT_STATUS_LABELS[current.eventStatus]}」です。この操作は戻せません。よろしいですか。`)) return;
     setResetMessage("");
     setResetError("");
     const answer = resetAnswer();
     await run("reset", async () => {
-      await adminRequest("/api/admin/reset", credential, { confirm: "RESET", answer, generation: current.generation });
+      await adminRequest("/api/admin/reset", credential, { confirm: "RESET", answer, generation: expectedGeneration });
       setResetMessage("テストデータを消去しました。受付前の状態に戻っています");
     }, setResetError);
     setResetToken("");
     setResetAnswer("");
+    setResetGeneration(null);
   }
 
   async function logout() {
@@ -524,11 +553,11 @@ export function AdminApp() {
             <p class="fineprint">参加者・回答・順位・進行をすべて消して、受付前に戻します。本番の進行中には使わないでください。実行には消去用トークンと秘密の質問の回答が必要です。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを入力してください。</p>
             <label class="field">
               <span>消去用トークン</span>
-              <input type="password" value={resetToken()} onInput={(e) => setResetToken(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
+              <input type="password" value={resetToken()} onInput={(e) => changeResetToken(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
             </label>
             <label class="field">
               <span>秘密の質問の回答</span>
-              <input type="password" value={resetAnswer()} onInput={(e) => setResetAnswer(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
+              <input type="password" value={resetAnswer()} onInput={(e) => changeResetAnswer(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
             </label>
             <button class="btn btn-danger" type="button" disabled={busy() !== "" || stats() === null || !resetToken() || !resetAnswer()} onClick={() => void resetAll()}>
               テストデータを消去

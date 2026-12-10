@@ -132,4 +132,42 @@ describe("管理画面のテストデータ消去", () => {
       dispose();
     }
   });
+
+  test("入力中に世代が変わると、新しい世代の消去 API は送らない", async () => {
+    let generation = 7;
+    let resetCalled = false;
+    const confirmMock = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirmMock);
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (path === "/api/admin/reset") {
+        resetCalled = true;
+        return jsonResponse({ ok: true });
+      }
+      return headers.Authorization ? jsonResponse(stats({ generation })) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      const box = document.querySelector("details.reset-box");
+      const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "テストデータを消去");
+      if (!box || !inputs || inputs.length !== 2 || !button) throw new Error("reset form not rendered");
+      inputs[0].value = "recovery-token-0123456789abcdef0123456789";
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = "secret-answer";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      await flush();
+      generation = 8;
+      await new Promise((resolve) => setTimeout(resolve, 2300));
+      await flush();
+      button.click();
+      await flush(3);
+      expect(resetCalled).toBe(false);
+      expect(confirmMock).not.toHaveBeenCalled();
+      expect(box.textContent).toContain("消去対象のデータが変わりました");
+    } finally {
+      dispose();
+    }
+  });
+
 });
