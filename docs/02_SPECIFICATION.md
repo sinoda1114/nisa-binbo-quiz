@@ -47,7 +47,8 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 ```
 
 - 選択肢の並びは、`pid` と問題 ID をシードにしてシャッフルする（再開しても並びが変わらない）。解説は「B です」のような記号でなく、答えの文面で示す。
-- クライアントへは `text` と、シャッフル後の `choices` だけを渡す。
+- クライアントへは `text` と、シャッフル後の `choices`、問題とともに出す図の識別子 `figure`（持つ問題だけ）を渡す。正解に触れる数値は渡さない。
+- 問題には任意で 2 種類の図を付けられる。`figure`（出題画面に出す図。今は `wealth-pyramid` のみ）と `explanationFigure`（判定画面で解説に添える図）で、図の見た目はクライアント、数値はサーバーという分担。正解に触れる数値（ピラミッドの割合 `figureShares`、解説の図の `explanationFigureData`）は判定の応答でだけ返し、クライアントのバンドルには置かない。
 
 ### 2.2 参加者（Durable Object のストレージ）
 
@@ -127,7 +128,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 ```
 
 - `phase` は `lobby` / `waiting-start`（本番開始待ち）/ `practice` / `question` / `answer-wait`（回答済みで全員の締切待ち）/ `feedback` / `ranking` / `waiting-reveal`（完走後、結果発表待ち）/ `result` / `closed` のいずれか。
-- 練習では回答直後に `feedback` となる。本番では回答直後は `answer-wait` とし、全員分の受付が終わってから `feedback` に切り替え、直前の判定（正誤・解説・正解の文面）を `lastResult` に入れる。
+- 練習では回答直後に `feedback` となる。本番では回答直後は `answer-wait` とし、全員分の受付が終わってから `feedback` に切り替え、直前の判定（正誤・解説・正解の文面、図を持つ問題では `figure`・`figureShares`・`explanationFigure`・`explanationFigureData`）を `lastResult` に入れる。
 - 残り時間は、端末の時計のずれに左右されないよう、締切の時刻ではなく `remainingMs`（残りのミリ秒）で渡す。同期クイズでは、判定や次の段へ変わる時刻までの `nextChangeMs` も渡し、画面はその時刻に合わせて状態を取り直す。開始や結果発表など管理者の操作を待つときは `null`。
 - `ranking` は途中ランキングと結果発表後に入る（完走から発表までの間は `null`）。`summary`（得点と全問の結果）は完走後と結果発表後に入る。`summary.answers` は本番の全問ぶん並び、各問の `outcome` は `correct` / `wrong` / `timeout` / `unanswered`（結果発表の時点で未回答。配信済みも含む）のどれか。
 

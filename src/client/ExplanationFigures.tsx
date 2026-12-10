@@ -119,8 +119,8 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
 
 /** 第 6 問: バフェットの賭けの 10 年間の騰落率 */
 function BuffettBetFigure(props: { data: FigureData<"buffett-bet"> }) {
-  // インデックスの騰落率を 240px として比例
-  const scale = 240 / props.data.indexReturnPct;
+  // 大きい方の騰落率を 240px として比例（どちらを基準にしても見え方が変わらないように）
+  const scale = 240 / Math.max(props.data.indexReturnPct, props.data.hedgeReturnPct);
   return (
     <figure class="expl-figure">
       <svg viewBox="0 0 320 122" role="img" aria-label={`10 年間の騰落率の比較。インデックスファンドはプラス ${props.data.indexReturnPct} パーセント、ヘッジファンドは最も良いものでもプラス ${props.data.hedgeReturnPct} パーセント`}>
@@ -145,7 +145,7 @@ function RuleOf72Figure(props: { data: FigureData<"rule-of-72"> }) {
   const scale = 165 / maxYears;
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 118" role="img" aria-label={`72 の法則。72 割る年率で資産が 2 倍になる年数が出る。${props.data.rows.map((r) => `年率 ${r.ratePct} パーセントなら ${r.years} 年`).join("、")}`}>
+      <svg viewBox="0 0 320 118" role="img" aria-label={`72 の法則。${props.data.formula}。${props.data.rows.map((r) => `年率 ${r.ratePct} パーセントなら ${r.years} 年`).join("、")}`}>
         <text x="8" y="17" class="ef-formula">{props.data.formula}</text>
         <For each={props.data.rows}>
           {(row, index) => {

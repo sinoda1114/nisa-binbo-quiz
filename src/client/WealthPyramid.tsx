@@ -38,7 +38,7 @@ function tierGeometry(index: number) {
 const SOURCE_NOTE = "出典: 野村総合研究所『日本における純金融資産保有額別の世帯数と資産規模』（2023 年の推計）";
 
 /** 純金融資産の 5 層のピラミッド。shares（判定の応答でだけ届く）があるときは各層の世帯割合も出す */
-export function WealthPyramid(props: { shares?: readonly number[] }) {
+export function WealthPyramid(props: { shares?: readonly number[]; showSource?: boolean }) {
   const ariaLabel = () => {
     const base = TIERS.map((t) => `${t.name} ${t.range}`).join("、");
     const shares = props.shares ? `。世帯の割合は、${TIERS.map((t, i) => `${t.name} ${props.shares?.[i]}%`).join("、")}` : "";
@@ -67,7 +67,7 @@ export function WealthPyramid(props: { shares?: readonly number[] }) {
           }}
         </For>
       </svg>
-      <figcaption class="pyramid-source">{SOURCE_NOTE}</figcaption>
+      {props.showSource !== false && <figcaption class="pyramid-source">{SOURCE_NOTE}</figcaption>}
     </figure>
   );
 }

@@ -44,7 +44,8 @@ const FIGURE_DATA: { [K in ExplanationFigureId]: Extract<ExplanationFigureData, 
 
 /** 図の識別子に対応する数値データ。questions.json の検証でも使う */
 export function explanationFigureData(id: ExplanationFigureId): ExplanationFigureData {
-  return FIGURE_DATA[id];
+  // 共有の定数を参照で返すと、利用側が書き換えたとき全参加者に影響する。応答ごとに複製する
+  return structuredClone(FIGURE_DATA[id]);
 }
 
 /** 文字列が図の識別子として知られたものか（questions.json の入力検証に使う） */

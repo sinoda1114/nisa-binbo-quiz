@@ -450,9 +450,6 @@ function QuestionScreen(props: {
         <p class="practice-note" id="practice-note">答えは点数に入りません</p>
       </Show>
       <h1 class="question-text" tabindex="-1" ref={headingRef} aria-describedby={isPractice() ? "practice-note" : undefined}>{question()?.text}</h1>
-      <Show when={question()?.figure === "wealth-pyramid"}>
-        <WealthPyramid />
-      </Show>
       <div class="choices" aria-label="回答の選択肢">
         <For each={question()?.choices ?? []}>
           {(choice, index) => (
@@ -469,6 +466,9 @@ function QuestionScreen(props: {
           )}
         </For>
       </div>
+      <Show when={question()?.figure === "wealth-pyramid"}>
+        <WealthPyramid showSource={false} />
+      </Show>
       <Show when={leftMs() === 0}>
         <p class="warning" aria-live="assertive">時間切れです。結果を確かめています…</p>
       </Show>
