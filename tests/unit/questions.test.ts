@@ -72,4 +72,18 @@ describe("validateQuestions", () => {
     const broken = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 1.5, explanation: "x" }];
     expect(() => validateQuestions(broken)).toThrow();
   });
+
+  test("知らない figure の問題データは読み込み時に弾く", () => {
+    const broken = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 0, explanation: "x", figure: "unknown-diagram" }];
+    expect(() => validateQuestions(broken)).toThrow();
+    const ok = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 0, explanation: "x", figure: "wealth-pyramid" }];
+    expect(validateQuestions(ok)).toHaveLength(1);
+  });
+
+  test("知らない explanationFigure の問題データは読み込み時に弾く", () => {
+    const broken = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 0, explanation: "x", explanationFigure: "unknown-diagram" }];
+    expect(() => validateQuestions(broken)).toThrow();
+    const ok = [{ id: "q1", level: 1, text: "x", choices: ["a", "b", "c", "d"], answerIndex: 0, explanation: "x", explanationFigure: "rule-of-72" }];
+    expect(validateQuestions(ok)).toHaveLength(1);
+  });
 });

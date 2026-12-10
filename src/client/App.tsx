@@ -2,6 +2,8 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCle
 import type { RankingSummary, StateView } from "../shared/types";
 import * as api from "./api";
 import { ACTIVE_POLL_INTERVAL_MS, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
+import { WealthPyramid } from "./WealthPyramid";
+import { ExplanationFigure } from "./ExplanationFigures";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -448,6 +450,9 @@ function QuestionScreen(props: {
         <p class="practice-note" id="practice-note">答えは点数に入りません</p>
       </Show>
       <h1 class="question-text" tabindex="-1" ref={headingRef} aria-describedby={isPractice() ? "practice-note" : undefined}>{question()?.text}</h1>
+      <Show when={question()?.figure === "wealth-pyramid"}>
+        <WealthPyramid />
+      </Show>
       <div class="choices" aria-label="回答の選択肢">
         <For each={question()?.choices ?? []}>
           {(choice, index) => (
@@ -637,6 +642,9 @@ function FeedbackScreen(props: {
         <p class="answer-label">正解</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
+      <Show when={result()?.figure === "wealth-pyramid"}>
+        <WealthPyramid showShares />
+      </Show>
       <div class="explanation">
         <For each={lines()}>
           {(line) => (
@@ -646,6 +654,9 @@ function FeedbackScreen(props: {
           )}
         </For>
       </div>
+      <Show when={result()?.explanationFigure}>
+        {(figure) => <ExplanationFigure id={figure()} />}
+      </Show>
       <p class="fineprint">{DISCLAIMER}</p>
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>

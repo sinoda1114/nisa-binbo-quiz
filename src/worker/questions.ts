@@ -1,5 +1,8 @@
 import practiceData from "../questions/practice.json";
 import questionData from "../questions/questions.json";
+import type { ExplanationFigureId } from "../shared/types";
+
+const EXPLANATION_FIGURE_IDS: readonly string[] = ["nisa-quota", "nisa-period", "tsumitate-sim", "buffett-bet", "rule-of-72", "tax-breakdown"];
 
 /** 正解を含む問題。サーバーだけが持つ（クライアントへは text と並べ替えた choices だけを渡す） */
 export interface Question {
@@ -9,6 +12,10 @@ export interface Question {
   choices: string[];
   answerIndex: number;
   explanation: string;
+  /** 問題とともに出す図（富のピラミッド）。持たない問題では欠ける */
+  figure?: "wealth-pyramid";
+  /** 判定画面で解説に添える図。出題には載せない */
+  explanationFigure?: ExplanationFigureId;
 }
 
 /** 選択肢の数。入力検証（choiceIndex は 0〜3）もこの前提で書いている */
@@ -17,15 +24,22 @@ export const CHOICES_COUNT = 4;
 /** 問題 ID の形。回答の入力検証（schemas.ts）もこれを使う */
 export const QUESTION_ID_PATTERN = /^(?:practice\d|q\d{1,2})$/;
 
+/** JSON から読んだ入力。figure は文字列として載るので、検証で絞り込む */
+type QuestionInput = Omit<Question, "figure" | "explanationFigure"> & { figure?: string; explanationFigure?: string };
+
 /** 問題データの形が前提と違えば、読み込んだ時点で止める（出題中に壊れるより早く気づくため） */
-export function validateQuestions(qs: readonly Question[]): readonly Question[] {
+export function validateQuestions(qs: readonly QuestionInput[]): readonly Question[] {
   for (const q of qs) {
     if (!QUESTION_ID_PATTERN.test(q.id)) throw new Error(`question id ${q.id} does not match ${QUESTION_ID_PATTERN}`);
     if (q.choices.length !== CHOICES_COUNT || !Number.isInteger(q.answerIndex) || !(q.answerIndex >= 0 && q.answerIndex < CHOICES_COUNT)) {
       throw new Error(`question ${q.id} must have ${CHOICES_COUNT} choices and a valid answerIndex`);
     }
+    if (q.figure !== undefined && q.figure !== "wealth-pyramid") throw new Error(`question ${q.id} has unknown figure ${q.figure}`);
+    if (q.explanationFigure !== undefined && !EXPLANATION_FIGURE_IDS.includes(q.explanationFigure)) {
+      throw new Error(`question ${q.id} has unknown explanationFigure ${q.explanationFigure}`);
+    }
   }
-  return qs;
+  return qs as readonly Question[];
 }
 
 export const PRACTICE: Question = validateQuestions(practiceData)[0];

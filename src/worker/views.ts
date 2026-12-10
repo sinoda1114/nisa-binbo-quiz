@@ -33,6 +33,8 @@ export function resultView(qIndex: number, a: Answer): ResultView {
     chosenText: a.choiceIndex === null ? null : (q.choices[a.choiceIndex] ?? null),
     correctText: q.choices[q.answerIndex],
     explanation: q.explanation,
+    figure: q.figure,
+    explanationFigure: q.explanationFigure,
   };
 }
 

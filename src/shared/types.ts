@@ -52,7 +52,12 @@ export interface QuestionView {
   choices: string[];
   /** 締切（猶予を含まない 30 秒）までの残り時間。端末の時計に頼らないよう、残り時間で渡す */
   remainingMs: number;
+  /** 問題とともに出す図。持たない問題では欠ける */
+  figure?: "wealth-pyramid";
 }
+
+/** 判定画面で解説に添える図。出題には載せない（答えが漏れないようにするため） */
+export type ExplanationFigureId = "nisa-quota" | "nisa-period" | "tsumitate-sim" | "buffett-bet" | "rule-of-72" | "tax-breakdown";
 
 /** 直前に答えた問題の判定 */
 export interface ResultView {
@@ -64,6 +69,10 @@ export interface ResultView {
   chosenText: string | null;
   correctText: string;
   explanation: string;
+  /** 問題に付く図。判定では割合まで表示に足せる */
+  figure?: "wealth-pyramid";
+  /** 解説に添える図。出題には載せない */
+  explanationFigure?: ExplanationFigureId;
 }
 
 export interface RankingView {

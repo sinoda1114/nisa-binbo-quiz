@@ -664,3 +664,102 @@ input {
   border-color: var(--vermillion);
   color: var(--vermillion);
 }
+
+/* 純金融資産の 5 層のピラミッド（第 8 問） */
+.wealth-pyramid {
+  margin: 0.75rem 0 0;
+}
+
+.wealth-pyramid svg {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+  margin: 0 auto;
+}
+
+.pyramid-tier-name {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pyramid-tier-range {
+  font-size: 9.5px;
+}
+
+.expl-figure {
+  margin: 0.75rem 0 0;
+}
+
+.expl-figure svg {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  height: auto;
+  margin: 0 auto;
+  background: #fdfaf3;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.expl-figure .ef-label {
+  font-size: 11px;
+  fill: var(--ink);
+}
+
+.expl-figure .ef-value {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.expl-figure .ef-value-strong {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.expl-figure .ef-formula {
+  font-size: 11.5px;
+  font-weight: 700;
+  fill: var(--vermillion);
+}
+
+.expl-figure .ef-small {
+  font-size: 9.5px;
+}
+
+.expl-figure .ef-tiny {
+  font-size: 9px;
+}
+
+.expl-figure .ef-inbar {
+  font-size: 10px;
+  fill: #ffffff;
+}
+
+.expl-figure .ef-inbar-small {
+  font-size: 9.5px;
+  fill: #ffffff;
+}
+
+.expl-figure .ef-inbar-zero {
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--ok);
+}
+
+.expl-figure-source {
+  margin-top: 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}
+
+.pyramid-source {
+  margin-top: 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}

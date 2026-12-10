@@ -99,7 +99,7 @@ export function joinErrorMessage(code: string, reason?: string, rejoin = false):
 
 export type ExplanationSegment = { text: string; bold: boolean };
 
-/** 解説文を句点（。）ごとの行へ分け、**で囲まれた部分を太字の区切りとして返す。
+/** 解説文を句点（。）と改行で行へ分け、**で囲まれた部分を太字の区切りとして返す。
  *  太字を先に分けるので、太字が文をまたいでも記号は残らない。
  *  （）や「」の中の句点では分けない。閉じられていない ** は記号ごと平文に残す */
 export function explanationLines(explanation: string): ExplanationSegment[][] {
@@ -142,13 +142,21 @@ export function explanationLines(explanation: string): ExplanationSegment[][] {
   for (const segment of segments) {
     let piece = "";
     for (const ch of segment.text) {
+      if (ch === "\n") {
+        // 改行は常に行の切れ目（句点のない見出し行を独立させる）。空行は行を作らない
+        pushPiece(piece, segment.bold);
+        piece = "";
+        if (line.length > 0) lines.push(line);
+        line = [];
+        continue;
+      }
       piece += ch;
       if (ch === "（" || ch === "「") depth += 1;
       else if (ch === "）" || ch === "」") depth = Math.max(0, depth - 1);
       else if (ch === "。" && depth === 0) {
         pushPiece(piece, segment.bold);
         piece = "";
-        lines.push(line);
+        if (line.length > 0) lines.push(line);
         line = [];
       }
     }
