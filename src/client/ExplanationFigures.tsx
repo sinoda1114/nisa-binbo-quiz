@@ -86,7 +86,8 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
   const polyline = (series: readonly number[]) => series.map((v, i) => `${chartX(i, count).toFixed(1)},${chartY(v).toFixed(1)}`).join(" ");
   const dipX = chartX(props.data.dipIndex, count);
   const dipY = chartY(values[props.data.dipIndex]);
-  // 底の時点の評価額が元本の何割か（10% 単位）。「一時 元本の約9割」の注記に使う
+  // 底の月末の評価額が元本の何割か（10% 単位）。「2020年3月末 元本の約9割」の注記に使う。
+  // データは月末の値なので「一時」とは書かない（日次の底は 2020-03-23 の約 8 割で、解説の本文に書く）
   const dipRatioWari = Math.round((values[props.data.dipIndex] / (props.data.monthlyManen * (props.data.dipIndex + 1))) * 10);
   // 凡例の数値はデータの終点から出す（解説とずれないように）
   const endValue = Math.round(values[count - 1]);
@@ -94,15 +95,15 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
   const endPrincipal = Math.round(principal[count - 1]);
   return (
     <figure class="expl-figure">
-      <svg viewBox="0 0 320 172" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。2020 年 3 月には一時、元本の約 ${dipRatioWari} 割まで下がった`}>
+      <svg viewBox="0 0 320 172" role="img" aria-label={`2016 年 12 月から毎月 ${props.data.monthlyManen} 万円を積み立てた試算の折れ線グラフ。2020 年 3 月末には、元本の約 ${dipRatioWari} 割まで下がっていた`}>
         <line x1={CHART_X0} y1={CHART_Y_BOTTOM} x2={CHART_X1} y2={CHART_Y_BOTTOM} stroke="var(--line)" />
         <polyline points={polyline(principal)} fill="none" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="4 3" />
         <polyline points={polyline(neutral)} fill="none" stroke="var(--navy-light)" stroke-width="1.6" stroke-dasharray="2 2.5" />
         <polyline points={polyline(values)} fill="none" stroke="var(--ok)" stroke-width="2.2" />
         <circle cx={dipX} cy={dipY} r="2.4" fill="var(--vermillion)" />
         <line x1="74" y1="54" x2={dipX - 3} y2={dipY - 4} stroke="var(--vermillion)" stroke-width="0.8" />
-        <text x="18" y="36" class="ef-tiny" fill="var(--vermillion)">2020年3月</text>
-        <text x="18" y="49" class="ef-tiny" fill="var(--vermillion)">一時 元本の約{dipRatioWari}割</text>
+        <text x="18" y="36" class="ef-tiny" fill="var(--vermillion)">2020年3月末</text>
+        <text x="18" y="49" class="ef-tiny" fill="var(--vermillion)">元本の約{dipRatioWari}割</text>
         <text x="10" y="165" class="ef-tiny" fill="var(--muted)">2016年12月</text>
         <text x="284" y="165" class="ef-tiny" fill="var(--muted)" text-anchor="end">2026年11月</text>
       </svg>
@@ -111,7 +112,7 @@ function TsumitateSimFigure(props: { data: FigureData<"tsumitate-sim"> }) {
         <span class="expl-legend-item"><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--navy-light)" stroke-width="2" stroke-dasharray="2 2.5" /></svg>為替なし {endNeutral}万円</span>
         <span class="expl-legend-item"><svg width="20" height="6" aria-hidden="true"><line x1="0" y1="3" x2="20" y2="3" stroke="var(--gold)" stroke-width="2" stroke-dasharray="4 3" /></svg>元本 {endPrincipal}万円（毎月{props.data.monthlyManen}万円の積立）</span>
       </p>
-      <figcaption class="expl-figure-source">全世界株式連動 ETF（ACWI）の円換算での試算（配当再投資、税引前、毎月末に 3 万円を購入）。将来を保証するものではありません</figcaption>
+      <figcaption class="expl-figure-source">全世界株式の指数に連動する ETF（ACWI）を円に換算した試算（分配金は再投資、税金・手数料は含めず、毎月末の終値で 3 万円を購入）。将来を保証するものではありません</figcaption>
     </figure>
   );
 }
@@ -187,7 +188,7 @@ function TaxBreakdownFigure(props: { data: FigureData<"tax-breakdown"> }) {
         <rect x="8" y="102" width="264" height="14" rx="2" fill="none" stroke="var(--ok)" stroke-dasharray="4 3" />
         <text x="140" y="113" class="ef-inbar-zero" text-anchor="middle">0%（税金はかからない）</text>
       </svg>
-      <figcaption class="expl-figure-source">※ 上場株式の配当は「株式数比例配分方式」で受け取る場合に限る</figcaption>
+      <figcaption class="expl-figure-source">※ 2026 年の内訳。上場株式の配当は「株式数比例配分方式」で受け取る場合に限る</figcaption>
     </figure>
   );
 }

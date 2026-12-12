@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { readFileSync } from "node:fs";
 import { render } from "solid-js/web";
 import { createSignal, Show } from "solid-js";
 import { ExplanationFigure } from "../../src/client/ExplanationFigures";
@@ -56,6 +57,41 @@ describe("ExplanationFigure", () => {
     expect(chart?.getAttribute("aria-label")).not.toContain("889");
     const samples = host.querySelectorAll(".expl-legend-item svg line");
     expect(Array.from(samples, (line) => line.getAttribute("stroke-dasharray"))).toEqual([null, "2 2.5", "4 3"]);
+  });
+
+  test("積立グラフの底の注記は月末の値だと分かる書き方にする（月次データなので「一時」と書かない）", () => {
+    // 日次では 2020-03-23 に元本の約 8 割まで下がっていた。月末の約 9 割を「一時」と書くと誤りになる
+    const host = renderFigure("tsumitate-sim");
+    const chart = host.querySelector('svg[role="img"]');
+    expect(chart?.textContent).toContain("2020年3月末");
+    expect(chart?.textContent).not.toContain("一時");
+    expect(chart?.getAttribute("aria-label")).toContain("2020 年 3 月末");
+    expect(chart?.getAttribute("aria-label")).not.toContain("一時");
+  });
+
+  test("凡例の線見本には、グラフ用の横幅いっぱいの枠が当たらない（凡例の金額が細く折り返されないように）", () => {
+    // かつて .expl-figure svg の規則が凡例の線見本（幅 20 の svg）にも当たり、横幅いっぱいの枠になって「889万 / 円」と折り返していた
+    const style = document.createElement("style");
+    style.textContent = readFileSync(new URL("../../src/client/index.css", import.meta.url), "utf8");
+    // 計算済みのスタイルを読むため、この試験だけは document に付ける（append は Workers の型と衝突するので appendChild）
+    document.head.appendChild(style);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      render(() => <ExplanationFigure data={explanationFigureData("tsumitate-sim")} />, host);
+      const chart = host.querySelector('svg[role="img"]') as Element;
+      expect(getComputedStyle(chart).width).toBe("100%");
+      expect(getComputedStyle(chart).borderTopStyle).toBe("solid");
+      const samples = host.querySelectorAll(".expl-legend-item svg");
+      expect(samples).toHaveLength(3);
+      for (const sample of samples) {
+        expect(getComputedStyle(sample).width).not.toBe("100%");
+        expect(getComputedStyle(sample).borderTopStyle).not.toBe("solid");
+      }
+    } finally {
+      host.remove();
+      style.remove();
+    }
   });
 
   test("配当の条件は折り返せる図の外に表示する", () => {
