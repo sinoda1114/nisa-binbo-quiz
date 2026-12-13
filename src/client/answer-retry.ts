@@ -4,8 +4,12 @@ import { ApiError, NetworkError } from "./api";
 export const ANSWER_SEND_BUDGET_MS = 8_000;
 /** 失敗してから送り直すまでの待ち */
 export const ANSWER_RETRY_DELAY_MS = 500;
-/** 残りがこれより短ければ、送り直さずに失敗を返す（届く見込みの薄い短すぎる送信はしない）。送り直しの待ちと同じ長さにして、7.5 秒の送信までは行う */
-export const ANSWER_MIN_ATTEMPT_MS = 500;
+/**
+ * 残りがこれより短ければ、送り直さずに失敗を返す（届く見込みの薄い短すぎる送信はしない）。
+ * 送り直しの待ち（0.5 秒）より短くして、失敗にかかる時間やタイマーの遅れで送信の時刻が後ろへずれても、
+ * 7.5 秒前後の最後の送り直しを落とさない
+ */
+export const ANSWER_MIN_ATTEMPT_MS = 250;
 
 export interface AnswerRetryOptions {
   /** 画面が閉じたときなどに中断する。中断後は送り直さない（送信中の 1 回はそのまま終わらせる） */

@@ -159,6 +159,45 @@ describe("回答の自動再送", () => {
     expect(timeouts.at(-1)).toBe(ANSWER_SEND_BUDGET_MS - 7_500);
   });
 
+  test("失敗に時間がかかったり、待ちのタイマーが遅れたりしても、7.2 秒で戻った通信で最後の送り直しが届く", async () => {
+    const clock = fakeClock();
+    const startedAt: number[] = [];
+    const result = await sendAnswerWithRetry(
+      async () => {
+        startedAt.push(clock.now());
+        if (clock.now() < 7_200) {
+          // オフラインの失敗にも 1ms かかる
+          clock.advance(1);
+          throw networkError();
+        }
+        return "受付済み";
+      },
+      {
+        now: clock.now,
+        // タイマーは 0.5 秒の待ちを毎回 4ms 遅れて終える
+        sleep: async (ms) => clock.advance(ms + 4),
+      },
+    );
+    expect(result).toBe("受付済み");
+    expect(startedAt.at(-1)).toBeGreaterThan(7_500);
+  });
+
+  test("残りが ANSWER_MIN_ATTEMPT_MS を切る送信は、ずれがあっても始めない", async () => {
+    const clock = fakeClock();
+    const timeouts: number[] = [];
+    await expect(
+      sendAnswerWithRetry(
+        async (timeoutMs) => {
+          timeouts.push(timeoutMs);
+          clock.advance(1);
+          throw networkError();
+        },
+        { now: clock.now, sleep: async (ms) => clock.advance(ms + 4) },
+      ),
+    ).rejects.toBeInstanceOf(NetworkError);
+    expect(Math.min(...timeouts)).toBeGreaterThanOrEqual(ANSWER_MIN_ATTEMPT_MS);
+  });
+
   test("送り直す前の待ちが延びて（画面ロックなど）残りが足りなくなったら、送らずに直前の失敗を返す", async () => {
     const clock = fakeClock();
     const startedAt: number[] = [];
@@ -270,21 +309,27 @@ describe("回答の自動再送", () => {
   });
 
   test("実際の待ち（既定の sleep）は、中断されたらすぐ終わる", async () => {
-    const controller = new AbortController();
-    let calls = 0;
-    const startedAt = performance.now();
-    const sending = sendAnswerWithRetry(
-      async () => {
-        calls += 1;
-        throw networkError();
-      },
-      { signal: controller.signal },
-    );
-    setTimeout(() => controller.abort(), 50);
-    await expect(sending).rejects.toBeInstanceOf(NetworkError);
-    expect(calls).toBe(1);
-    // 0.5 秒の待ちを最後まで待たずに終わる
-    expect(performance.now() - startedAt).toBeLessThan(ANSWER_RETRY_DELAY_MS);
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      let calls = 0;
+      const sending = sendAnswerWithRetry(
+        async () => {
+          calls += 1;
+          throw networkError();
+        },
+        { signal: controller.signal },
+      );
+      const settled = expect(sending).rejects.toBeInstanceOf(NetworkError);
+      await vi.advanceTimersByTimeAsync(50);
+      controller.abort();
+      // 0.5 秒の待ちのタイマーを進めなくても終わり、待ちのタイマーも残さない
+      await settled;
+      expect(calls).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("既定の時計は端末のスリープ中も進む Date.now()。待ちの間に 9 秒眠ったら、送らずに直前の失敗を返す", async () => {
@@ -312,6 +357,22 @@ describe("回答の自動再送", () => {
 });
 
 describe("api.answer の失敗の種類", () => {
+  test("5xx は本文の到着を待たずに ApiError を返す（送り直しの判断を遅らせない）", async () => {
+    const response = { ok: false, status: 503, headers: new Headers(), body: null, json: () => new Promise(() => {}) };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(response)));
+    const error = await answer("q1", 0, 1_000).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(503);
+    expect(isRetryableAnswerError(error)).toBe(true);
+  });
+
+  test("4xx は本文の code を読む（締切後の not-current を見分ける）", async () => {
+    const response = { ok: false, status: 409, headers: new Headers(), body: null, json: () => Promise.resolve({ error: "not-current" }) };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(response)));
+    const error = await answer("q1", 0, 1_000).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 409, code: "not-current" });
+  });
+
   test("fetch 自体が失敗したら NetworkError に包む（送り直しの対象）", async () => {
     const cause = new TypeError("Failed to fetch");
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(cause)));

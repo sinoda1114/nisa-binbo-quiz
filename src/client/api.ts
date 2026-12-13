@@ -49,7 +49,18 @@ function adjustRemainingWithServerClock(value: unknown, serverNow: number, clien
 /** 1 回の通信を待つ上限。回答を送り直すときは、押してからの残り時間を上限に渡す（answer-retry.ts） */
 const REQUEST_TIMEOUT_MS = 8000;
 
-async function request<T>(path: string, init?: RequestInit & { signal?: AbortSignal }, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+interface RequestOptions {
+  /** この 1 回を待つ上限 */
+  timeoutMs?: number;
+  /**
+   * 5xx では本文を読まずに ApiError を投げる。本文の配信が止まっても、送り直しの判断を打ち切りまで遅らせないため。
+   * 5xx の本文の code を画面で使わない API（回答）だけで使う
+   */
+  statusOnlyOn5xx?: boolean;
+}
+
+async function request<T>(path: string, init?: RequestInit & { signal?: AbortSignal }, options: RequestOptions = {}): Promise<T> {
+  const { timeoutMs = REQUEST_TIMEOUT_MS, statusOnlyOn5xx = false } = options;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const outer = init?.signal;
@@ -62,6 +73,11 @@ async function request<T>(path: string, init?: RequestInit & { signal?: AbortSig
       // 打ち切り（AbortError の DOMException）はそのまま投げる。送り直しの対象にしない
       throw error instanceof TypeError ? new NetworkError(error) : error;
     });
+    if (statusOnlyOn5xx && res.status >= 500) {
+      // 読まない本文の受信をやめる。失敗しても判定は変わらないので待たない
+      res.body?.cancel().catch(() => {});
+      throw new ApiError(res.status, "internal");
+    }
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
       throw new ApiError(res.status, body?.error ?? "internal", body?.reason);
@@ -80,7 +96,7 @@ async function request<T>(path: string, init?: RequestInit & { signal?: AbortSig
   }
 }
 
-function post<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
+function post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T> {
   return request<T>(
     path,
     {
@@ -88,7 +104,7 @@ function post<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     },
-    timeoutMs,
+    options,
   );
 }
 
@@ -102,7 +118,7 @@ export function join(nickname: string, code: string, rejoin: boolean): Promise<{
 
 /** timeoutMs はこの 1 回を待つ上限。送り直しは呼び出し側（answer-retry.ts）が行う */
 export function answer(qid: string, choiceIndex: number, timeoutMs?: number): Promise<AnswerResponse> {
-  return post("/api/answer", { qid, choiceIndex }, timeoutMs);
+  return post("/api/answer", { qid, choiceIndex }, { timeoutMs, statusOnlyOn5xx: true });
 }
 
 export function next(step: number): Promise<StateView> {
