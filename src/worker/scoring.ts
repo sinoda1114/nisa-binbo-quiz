@@ -1,9 +1,9 @@
 import type { Answer } from "../shared/types";
+import { GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
+
+export { GRACE_MS, TIME_LIMIT_MS };
 
 export const POINTS_PER_CORRECT = 10;
-export const TIME_LIMIT_MS = 30_000;
-/** 通信の遅れに備えた締切の猶予（N-08） */
-export const GRACE_MS = 3_000;
 
 export interface JudgeInput {
   qid: string;

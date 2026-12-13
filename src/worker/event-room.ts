@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AdminStats, AnswerResponse, EventStatus, Phase, QuestionView, StateView } from "../shared/types";
+import { FEEDBACK_MS, RANKING_MS, START_DELAY_MS } from "../shared/timing";
 import type { Env } from "./env";
 import { decideJoin } from "./name";
 import type { RankInput } from "./ranking";
@@ -32,14 +33,10 @@ type PendingAnswer = { pid: string; promise: Promise<unknown> };
 export const MAX_PARTICIPANTS = 100;
 export type RoomResult<T> = { ok: true; value: T } | { ok: false; error: "no-participant" | "not-current" };
 
-/** 判定を見せる時間。正解は全員の受付が終わるまで出さず、そのあと自動で次へ進む */
-export const FEEDBACK_MS = 12_000;
-/** 途中ランキングを見せる時間 */
-export const RANKING_MS = 15_000;
+export { FEEDBACK_MS, RANKING_MS, START_DELAY_MS };
+
 /** 同期クイズの最初の段。STEPS の 0 は個別に進める練習、1 は本番 1 問目 */
 const FIRST_MAIN_STEP = 1;
-/** 同期開始の予告時間。待機中の状態取得（5 秒ごと）のどの位相でも 3 秒の予告を残し、全端末が nextChangeMs で開始時刻に合わせて取り直せるようにする。通信の往復時間の分だけ、実際に残る予告は短くなる */
-export const START_DELAY_MS = 8_000;
 /** 同期開始を拒否した理由。管理画面が次の操作（リセットなど）を案内できるようにする */
 export type StartRejectReason = "closing" | "already-finished" | "not-open" | "no-participants" | "stale-data";
 
@@ -103,6 +100,14 @@ function isGlobalAuthKey(attemptKey: string): boolean {
 
 function adminAuthLimit(attemptKey: string): number {
   return isGlobalAuthKey(attemptKey) ? ADMIN_GLOBAL_MAX_FAILURES : ADMIN_IP_MAX_FAILURES;
+}
+
+/** 結果発表の時点で、問題文や答えを返してよい問題数。受付が終わった問題と表示中の問題までに限る */
+function visibleQuestionCount(step: ReturnType<typeof stepAt>): number {
+  if (step.kind === "question") return step.index + 1;
+  if (step.kind === "ranking") return step.checkpoint;
+  if (step.kind === "done") return TOTAL_QUESTIONS;
+  return 0;
 }
 
 /** 管理画面から切り替えられる遷移。結果発表のあとは戻さない（全員の画面が最終順位に切り替わったあとなので） */
@@ -893,7 +898,7 @@ export class EventRoom extends DurableObject<Env> {
       ranking: resultsSettling ? null : this.rankingFor(row, status),
       summary: null,
     };
-    if (status === "revealed") return { ...base, phase: "result", summary: finishSummary(myAnswers) };
+    if (status === "revealed") return { ...base, phase: "result", summary: finishSummary(myAnswers, visibleQuestionCount(step)) };
     if (!sync) {
       if (qIndex !== PRACTICE_INDEX) return { ...base, phase: "waiting-start", questionNumber: null };
       const answered = this.store.answer(row.pid, qIndex);
@@ -908,9 +913,9 @@ export class EventRoom extends DurableObject<Env> {
     if (step.kind === "done") {
       // 第10問でも同じく、締切内の回答が確定するまで完走集計を出さない
       if (resultsSettling) return { ...base, phase: "answer-wait", questionNumber: null, ranking: null, summary: null };
-      return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
+      return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers, TOTAL_QUESTIONS) };
     }
-    if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers) };
+    if (qIndex === null) return { ...base, phase: "waiting-reveal", summary: finishSummary(myAnswers, visibleQuestionCount(step)) };
     // 同期開始の予告中はまだ問題を配らない。nextChangeMs が始まる時刻を指すので、全端末が同時に第1問へ切り替わる
     if (qIndex !== PRACTICE_INDEX && now < sync.startedAt) return { ...base, phase: "waiting-start", questionNumber: null };
     const answered = this.store.answer(row.pid, qIndex);

@@ -14,7 +14,7 @@ describe("管理画面のトークン入力", () => {
       expect(fetchMock).toHaveBeenCalled();
       const init = fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> } | undefined;
       expect(init?.headers?.Authorization).toBeUndefined();
-      expect(document.querySelector("input[type=password]")).toBeNull();
+      expect(document.querySelector("form input[type=password]")).toBeNull();
       expect(document.body.textContent).toContain("状態");
     } finally {
       dispose();
@@ -27,7 +27,7 @@ describe("管理画面のトークン入力", () => {
       await submitToken("space in token-0123456789abcdef0");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(document.body.textContent).toContain("管理トークンに使えない文字が入っています。貼り付けを確かめてください");
-      expect(document.querySelector("input[type=password]")).not.toBeNull();
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
     } finally {
       dispose();
     }
@@ -44,7 +44,7 @@ describe("管理画面のトークン入力", () => {
     try {
       await submitToken("13572468");
       expect(document.body.textContent).toContain("確認が多すぎます。10分ほど待ってから開き直してください");
-      expect(document.querySelector("input[type=password]")).not.toBeNull();
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
     } finally {
       dispose();
     }
@@ -114,7 +114,7 @@ describe("管理画面のトークン入力", () => {
     });
     try {
       await submitToken("13572468");
-      expect(document.querySelector("input[type=password]")).not.toBeNull();
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
       const callsAtError = fetchMock.mock.calls.length;
       await new Promise((resolve) => setTimeout(resolve, 2100));
       expect(fetchMock.mock.calls.length).toBe(callsAtError);
@@ -159,7 +159,7 @@ describe("管理画面のトークン入力", () => {
       await submitToken("13572468");
       await flush(5);
       expect(document.body.textContent).toContain("Cookie を有効にしてから入り直してください");
-      expect(document.querySelector("input[type=password]")).not.toBeNull();
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
     } finally {
       dispose();
     }
@@ -185,7 +185,7 @@ describe("管理画面のトークン入力", () => {
       await flush(5);
       expect(document.body.textContent).toContain("認証の確認の途中で通信が切れました");
       expect(document.body.textContent).not.toContain("Cookie を有効にしてから入り直してください");
-      expect(document.querySelector("input[type=password]")).not.toBeNull();
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
     } finally {
       dispose();
     }
@@ -209,7 +209,7 @@ describe("管理画面のトークン入力", () => {
       expect(button).toBeDefined();
       button?.click();
       await flush(5);
-      expect(document.querySelector("input[type=password]")).not.toBeNull();
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
     } finally {
       dispose();
     }
@@ -229,7 +229,7 @@ describe("管理画面のトークン入力", () => {
         expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer 0123456789abcdef0123456789abcdef" }) }),
       );
       expect(document.body.textContent).toContain("状態");
-      expect(document.querySelector("input[type=password]")).toBeNull();
+      expect(document.querySelector("form input[type=password]")).toBeNull();
     } finally {
       dispose();
     }

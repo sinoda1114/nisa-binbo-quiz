@@ -147,7 +147,7 @@ test("案内画面にとどまったまま本番の判定へ追いついても�
 });
 
 test("複数参加者が同期して完走し、Cookie 消失から再入場できる", async ({ browser }) => {
-  test.setTimeout(840_000);
+  test.setTimeout(960_000);
   const contexts: BrowserContext[] = [];
   const createContext = async (mobile = false) => {
     const context = await browser.newContext({ baseURL: BASE_URL, ...(mobile ? { viewport: { width: 390, height: 844 } } : {}) });
@@ -219,7 +219,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
         if (number === 3) {
           const choices = await b.locator(".btn-choice span:nth-child(2)").allTextContents();
-          await expect.poll(async () => questionSeconds(b), { timeout: 8_000 }).toBeLessThanOrEqual(25);
+          await expect.poll(async () => questionSeconds(b), { timeout: 8_000 }).toBeLessThanOrEqual(15);
           const beforeReload = await questionSeconds(b);
           await b.reload();
           await waitForQuestion(b, number);
@@ -269,7 +269,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
         if (number === 5 || number === 9) {
           await Promise.all([a, b].map(async (page) => {
-            await expect(page.getByRole("heading", { name: `${number} 問目までの順位` })).toBeVisible({ timeout: 20_000 });
+            await expect(page.getByRole("heading", { name: `${number} 問目までの順位` })).toBeVisible({ timeout: 40_000 });
             await expect(page.locator(".ranking-list li")).toHaveCount(5);
           }));
           const aTop = await a.locator(".ranking-list li").allTextContents();
@@ -282,7 +282,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
     await test.step("完走後に結果を発表し、完走者の再入場を拒否する", async () => {
       for (const [page, score] of [[a, 10], [b, 90]] as const) {
-        await expect(page.getByRole("heading", { name: "お疲れさまでした" })).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole("heading", { name: "お疲れさまでした" })).toBeVisible({ timeout: 40_000 });
         await expect(page.locator(".score-card")).toContainText(`${score}点`);
         await expect(page.getByRole("list", { name: "全問の結果" }).locator("li")).toHaveCount(10);
         // 順位は結果発表まで出さない。待ち画面に暫定順位が残っていると、発表との切り替わりが分からない

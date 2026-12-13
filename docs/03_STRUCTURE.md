@@ -69,7 +69,7 @@ nisa-binbo-quiz/
 | 〜12/03 | **土台**: Vite + Solid + Hono + wrangler の雛形、`.npmrc`、CI、`AGENTS.md`。**純粋ロジック（テスト先行）**: `scoring` / `ranking` / `shuffle` / `name` / `cookie` |
 | 〜12/08 | **Durable Object と API**: `join` → `state` → `answer` → `ranking` → 管理 API。結合テストで固める（時間切れ・再入場を含む） |
 | 〜12/12 | **画面**: 参加 → 練習 → 出題 → 判定 → 完走後 → 最終結果、ランキング、管理ページ |
-| 〜12/14 | **再開と E2E**: `localStorage` の退避、離脱後の復元、30 秒超過後の再開 |
+| 〜12/14 | **再開と E2E**: `localStorage` の退避、離脱後の復元、20 秒超過後の再開 |
 | 〜12/15 | **問題の確定**: 仮確定の問題（練習 1 問 + 本番 10 問。`06_QUESTIONS_SELECTED.md`）をあなたが確認し、未確認の事実を原典で確かめる |
 | 〜12/17 | **デプロイと実機確認**: Cloudflare への初回デプロイ、iPhone / Android での通し確認、疑似参加（20 人分） |
 | 12/18〜19 | **予備日**: 本番と同じ手順でのリハーサル（数人で）、運営の操作手順の確認 |
