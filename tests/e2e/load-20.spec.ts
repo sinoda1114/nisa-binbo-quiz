@@ -1,7 +1,7 @@
 // 20 人がそれぞれのスマホ（独立したブラウザーコンテキスト）で同時に参加し、
 // 受付 → 練習 → 同期開始 → 10 問 → 途中順位 → 最終結果まで通す試験。
 // 既定は待ち時間を短くした開発サーバー（FAST_TIMING）。E2E_LOAD_REAL=1 で本番と同じ待ち時間のサーバーに対して走る。
-import { type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type LaunchOptions, type Page, expect, test } from "@playwright/test";
+import { type APIRequestContext, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type LaunchOptions, type Page, type Request, expect, test } from "@playwright/test";
 import type { AdminStats, StateView } from "../../src/shared/types";
 import { parseNickname } from "../../src/worker/name";
 import {
@@ -295,16 +295,34 @@ async function reloadThenAnswer(p: Participant, run: QuestionRun, mark: Mark) {
   if (mark !== "T") await answerOnScreen(p, run, mark);
 }
 
-/** 通信断の間に押すと送れず、復帰後に押し直した回答が 1 回だけ記録される */
+/** 通信断の間に押すと送れないが、押し直さなくても、復帰後に同じ答えが自動で送り直されて 1 回だけ記録される */
 async function answerAfterOfflineFailure(p: Participant, run: QuestionRun, mark: Exclude<Mark, "T">) {
   const page = p.page;
+  const isAnswerPost = (r: Request) => r.url().endsWith("/api/answer") && r.method() === "POST";
   await p.context.setOffline(true);
-  await page.locator(".btn-choice").filter({ has: page.getByText(choiceText(run.q, mark === "C"), { exact: true }) }).click();
-  await expect(page.getByText("回答を送信できませんでした。通信を確かめて、もう一度押してください")).toBeVisible();
-  await expect(page.getByText(OFFLINE_WARNING, { exact: false })).toBeVisible();
-  await p.context.setOffline(false);
+  const startedAt = Date.now();
+  // 回線を戻す合図は、回答そのものの送信の失敗にする。定期取得の失敗で出る警告は、押す前に始まった取得が詰まると出ないことがある
+  const firstFailure = page.waitForEvent("requestfailed", isAnswerPost);
+  // 通信断の間の送信は応答を返さずに失敗するので、ここで捕まえるのは復帰後に送り直した回答の応答
+  const resent = page.waitForResponse((r) => isAnswerPost(r.request()));
+  const pressWhileOffline = async () => {
+    await page.locator(".btn-choice").filter({ has: page.getByText(choiceText(run.q, mark === "C"), { exact: true }) }).click();
+    await firstFailure;
+    // 送り直しの途中なので、失敗の案内はまだ出ない
+    await expect(page.getByText("回答を送信できませんでした")).toHaveCount(0);
+    await p.context.setOffline(false);
+  };
+  // 押す操作が失敗しても待ち受けが取り残されないよう、すべてを一緒に待つ（answerOnScreen と同じ）
+  const [, answered] = await Promise.all([firstFailure, resent, pressWhileOffline()]);
+  // 通信断の間も含め、押してから送り直しの応答が届くまでを、ほかの回答と同じ集計に入れる
+  run.latencies.push(Date.now() - startedAt);
+  expect(answered.status(), `${p.name} の第 ${run.q} 問の送り直し`).toBe(200);
+  const body = (await answered.json()) as { result: unknown; state: StateView };
+  expect(body.result, `${p.name} に締切前の判定が返った`).toBeNull();
+  expect(body.state.phase).toBe("answer-wait");
+  await expect(page.getByRole("heading", { name: `第 ${run.q} 問の締切を待っています` })).toBeVisible();
+  await expect(page.locator(".advance-meter")).toBeVisible();
   await expect(page.getByText(OFFLINE_WARNING, { exact: false })).toHaveCount(0, { timeout: 10_000 });
-  await answerOnScreen(p, run, mark);
 }
 
 async function actOnQuestion(p: Participant, run: QuestionRun) {

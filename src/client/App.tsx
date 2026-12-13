@@ -2,6 +2,7 @@ import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal
 import type { ExplanationFigureData, RankingSummary, StateView } from "../shared/types";
 import { FEEDBACK_MS, GRACE_MS, RANKING_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
+import { sendAnswerWithRetry } from "./answer-retry";
 import { ResultShare } from "./ResultShare";
 import { ACTIVE_POLL_INTERVAL_MS, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 import { WealthPyramid } from "./WealthPyramid";
@@ -404,6 +405,10 @@ function QuestionScreen(props: {
   let lastQid: string | null = null;
   let deadlineAt = 0;
   let headingRef!: HTMLHeadingElement;
+  let sending: AbortController | null = null;
+
+  // 締切待ちや判定へ進んでこの画面が閉じたら、送り直しをやめる（状態取得で回答の記録を確かめられたため）
+  onCleanup(() => sending?.abort());
 
   // 画面に戻ったときの取り直しは App がまとめて行う（出題以外の画面も対象にするため）
 
@@ -413,6 +418,8 @@ function QuestionScreen(props: {
     const previousQid = lastQid;
     if (q.qid !== lastQid) {
       lastQid = q.qid;
+      // 前の問題の送り直しが残っていれば止める（画面ロックから戻ったら次の問題だったときなど）
+      sending?.abort();
       setSelected(null);
       setBusy(false);
       setError("");
@@ -435,10 +442,15 @@ function QuestionScreen(props: {
     setBusy(true);
     const actionRevision = props.beginAction();
     setError("");
+    const controller = new AbortController();
+    sending = controller;
     try {
-      const res = await api.answer(q.qid, index);
+      // 通信の失敗やサーバーの 5xx ですぐに失敗したら、押してから 8 秒の間、同じ答えを自動で送り直す（打ち切りは送り直さない）
+      const res = await sendAnswerWithRetry((timeoutMs) => api.answer(q.qid, index, timeoutMs), { signal: controller.signal });
       props.onAnswered(res.state, actionRevision);
     } catch (err) {
+      // 画面が閉じたあとは案内も取り直しも要らない（閉じた時点の状態取得で進行に追いついている）
+      if (controller.signal.aborted) return;
       setBusy(false);
       if (err instanceof api.ApiError && err.code === "not-current") {
         setError("この問題は締め切られました。状態を確かめています…");
@@ -447,6 +459,8 @@ function QuestionScreen(props: {
         setError("回答を送信できませんでした。通信を確かめて、もう一度押してください");
         await props.refresh(true);
       }
+    } finally {
+      if (sending === controller) sending = null;
     }
   }
 
