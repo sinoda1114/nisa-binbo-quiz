@@ -104,7 +104,8 @@ function actionErrorMessage(err: unknown, startReason?: string, action = ""): st
   if (err.message === "stale-generation") return "表示が古くなっています。集計の更新後にもう一度お願いします";
   if (err.message === "config-skew") return "サーバー側の設定反映を待っています。少し待ってからもう一度お願いします";
   if (err.message === "invalid-transition") return "その状態には移れません";
-  if (err.message === "forbidden" && action === "reset") return "消去用トークンが違います。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを確かめてください。打ち間違いは PIN の失敗回数に数えられることがあります";
+  // PIN 運用では、非常用トークンと違う値は PIN の照合へ進む。PIN が使えない状態（pin-retired）でも原因は打ち間違い
+  if ((err.message === "forbidden" || err.message === "pin-retired") && action === "reset") return "消去用トークンが違います。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを確かめてください。打ち間違いは PIN の失敗回数に数えられることがあります";
   // 照合中の枠が期限切れになったときの応答。結果が分からないままなので、やり直しを案内する
   if (err.message === "auth-expired") return "確認が古くなりました。状態を確かめてから、もう一度お願いします";
   if (err.message === "rate-limited") return action === "reset" ? "消去の確認が多すぎます。10分ほど待ってからもう一度お願いします。PIN の確認枠も消費していることがあります" : rateLimitMessage(err);
@@ -434,6 +435,11 @@ export function AdminApp() {
     const credential = resetToken();
     if (credential.length < ADMIN_TOKEN_UNTHROTTLED_LENGTH || !isAdminTokenFormat(credential)) {
       setResetError(`消去用トークンは${ADMIN_TOKEN_UNTHROTTLED_LENGTH}文字以上で、空白を含まない表示 ASCII で入力してください。PIN では送れません`);
+      return;
+    }
+    // サーバーは前後の空白を除いて照合し、空になる回答を 400 で断る。送る前に止めて理由を出す
+    if (resetAnswer().trim() === "") {
+      setResetError("秘密の質問の回答を入力してください。空白だけでは送れません");
       return;
     }
     if (!window.confirm(`参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。現在の表示は参加者 ${current.participants} 人、状態は「${EVENT_STATUS_LABELS[current.eventStatus]}」です。この操作は戻せません。よろしいですか。`)) {

@@ -104,6 +104,67 @@ describe("管理画面のテストデータ消去", () => {
     }
   });
 
+  test("秘密の質問の回答が空白だけなら消去 API へ送らず、消去欄の近くに理由を出す", async () => {
+    let resetCalled = false;
+    const confirmMock = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirmMock);
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (path === "/api/admin/reset") {
+        resetCalled = true;
+        return jsonResponse({ ok: true });
+      }
+      return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
+    });
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      const box = document.querySelector("details.reset-box");
+      const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "テストデータを消去");
+      if (!box || !inputs || inputs.length !== 2 || !button) throw new Error("reset form not rendered");
+      inputs[0].value = "recovery-token-0123456789abcdef0123456789";
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = " 　 ";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      await flush();
+      button.click();
+      await flush(3);
+      expect(resetCalled).toBe(false);
+      expect(confirmMock).not.toHaveBeenCalled();
+      expect(box.textContent).toContain("秘密の質問の回答を入力してください");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("PIN が使えない状態で消去用トークンを打ち間違えたら（pin-retired）、トークンの確認を案内する", async () => {
+    const { dispose } = await renderAdmin(async (path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (path === "/api/admin/reset") {
+        return { ok: false, status: 403, json: async () => ({ error: "pin-retired" }), headers: { get: () => null } } as unknown as Response;
+      }
+      return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
+    });
+    vi.stubGlobal("confirm", () => true);
+    try {
+      await submitToken("0123456789abcdef0123456789abcdef");
+      const box = document.querySelector("details.reset-box");
+      const inputs = box?.querySelectorAll<HTMLInputElement>("input[type=password]");
+      const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "テストデータを消去");
+      if (!box || !inputs || inputs.length !== 2 || !button) throw new Error("reset form not rendered");
+      inputs[0].value = "mistyped-token-0123456789abcdef0123456789";
+      inputs[0].dispatchEvent(new window.Event("input", { bubbles: true }));
+      inputs[1].value = "secret-answer";
+      inputs[1].dispatchEvent(new window.Event("input", { bubbles: true }));
+      await flush();
+      button.click();
+      await flush(5);
+      expect(box.textContent).toContain("消去用トークンが違います");
+    } finally {
+      dispose();
+    }
+  });
+
   test("ログアウトして入り直すと消去用の入力値は残らない", async () => {
     const credential = "recovery-token-0123456789abcdef0123456789";
     const { dispose } = await renderAdmin(async (path, init) => {
