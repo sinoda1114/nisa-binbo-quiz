@@ -301,12 +301,15 @@ async function answerAfterOfflineFailure(p: Participant, run: QuestionRun, mark:
   await p.context.setOffline(true);
   // 通信断の間の送信は応答を返さずに失敗するので、ここで捕まえるのは復帰後に送り直した回答の応答
   const resent = page.waitForResponse((r) => r.url().endsWith("/api/answer") && r.request().method() === "POST");
+  const startedAt = Date.now();
   await page.locator(".btn-choice").filter({ has: page.getByText(choiceText(run.q, mark === "C"), { exact: true }) }).click();
   await expect(page.getByText(OFFLINE_WARNING, { exact: false })).toBeVisible();
   // 送り直しの途中なので、失敗の案内はまだ出ない
   await expect(page.getByText("回答を送信できませんでした")).toHaveCount(0);
   await p.context.setOffline(false);
   const answered = await resent;
+  // 通信断の間も含め、押してから送り直しの応答が届くまでを、ほかの回答と同じ集計に入れる
+  run.latencies.push(Date.now() - startedAt);
   expect(answered.status(), `${p.name} の第 ${run.q} 問の送り直し`).toBe(200);
   const body = (await answered.json()) as { result: unknown; state: StateView };
   expect(body.result, `${p.name} に締切前の判定が返った`).toBeNull();

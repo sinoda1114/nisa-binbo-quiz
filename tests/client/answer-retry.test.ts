@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { ApiError } from "../../src/client/api";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { ApiError, NetworkError, answer } from "../../src/client/api";
 import {
   ANSWER_MIN_ATTEMPT_MS,
   ANSWER_RETRY_DELAY_MS,
@@ -22,8 +22,13 @@ function fakeClock() {
   };
 }
 
-const networkError = () => new TypeError("Failed to fetch");
+const networkError = () => new NetworkError(new TypeError("Failed to fetch"));
 const timeoutError = () => new DOMException("The operation was aborted.", "AbortError");
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("回答の自動再送", () => {
   test("通信の失敗で送れなかったら、同じ送信をもう一度行い、その応答を返す", async () => {
@@ -114,7 +119,7 @@ describe("回答の自動再送", () => {
         startedAt.push(clock.now());
         throw networkError();
       }, clock),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(NetworkError);
     // 残りが ANSWER_MIN_ATTEMPT_MS を切る送信は始めない（7.5 秒の送信が最後）
     expect(startedAt).toEqual(Array.from({ length: 16 }, (_, i) => i * 500));
   });
@@ -214,6 +219,8 @@ describe("回答の自動再送", () => {
 
   test("isRetryableAnswerError は TypeError と ApiError の 5xx だけを送り直しの対象にする", () => {
     expect(isRetryableAnswerError(networkError())).toBe(true);
+    // fetch の外で起きた TypeError（本文の読み取りの失敗など）は通信の失敗とみなさない
+    expect(isRetryableAnswerError(new TypeError("Failed to fetch"))).toBe(false);
     expect(isRetryableAnswerError(new ApiError(500, "internal"))).toBe(true);
     expect(isRetryableAnswerError(new ApiError(503, "internal"))).toBe(true);
     expect(isRetryableAnswerError(new ApiError(409, "not-current"))).toBe(false);
@@ -258,7 +265,7 @@ describe("回答の自動再送", () => {
           },
         },
       ),
-    ).rejects.toBeInstanceOf(TypeError);
+    ).rejects.toBeInstanceOf(NetworkError);
     expect(calls).toBe(1);
   });
 
@@ -274,9 +281,52 @@ describe("回答の自動再送", () => {
       { signal: controller.signal },
     );
     setTimeout(() => controller.abort(), 50);
-    await expect(sending).rejects.toBeInstanceOf(TypeError);
+    await expect(sending).rejects.toBeInstanceOf(NetworkError);
     expect(calls).toBe(1);
     // 0.5 秒の待ちを最後まで待たずに終わる
     expect(performance.now() - startedAt).toBeLessThan(ANSWER_RETRY_DELAY_MS);
+  });
+
+  test("既定の時計は端末のスリープ中も進む Date.now()。待ちの間に 9 秒眠ったら、送らずに直前の失敗を返す", async () => {
+    let wall = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => wall);
+    // performance.now() はスリープ中に止まる環境を再現する（進めない）
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    let calls = 0;
+    const failure = networkError();
+    await expect(
+      sendAnswerWithRetry(
+        async () => {
+          calls += 1;
+          throw failure;
+        },
+        {
+          sleep: async () => {
+            wall += 9_000;
+          },
+        },
+      ),
+    ).rejects.toBe(failure);
+    expect(calls).toBe(1);
+  });
+});
+
+describe("api.answer の失敗の種類", () => {
+  test("fetch 自体が失敗したら NetworkError に包む（送り直しの対象）", async () => {
+    const cause = new TypeError("Failed to fetch");
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(cause)));
+    const error = await answer("q1", 0, 1_000).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as NetworkError).cause).toBe(cause);
+    expect(isRetryableAnswerError(error)).toBe(true);
+  });
+
+  test("応答の後で本文の読み取りが TypeError で失敗しても、NetworkError にはしない（送り直さない）", async () => {
+    const decodeFailure = new TypeError("Decoding failed");
+    const response = { ok: true, status: 200, headers: new Headers(), json: () => Promise.reject(decodeFailure) };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(response)));
+    const error = await answer("q1", 0, 1_000).catch((e: unknown) => e);
+    expect(error).toBe(decodeFailure);
+    expect(isRetryableAnswerError(error)).toBe(false);
   });
 });

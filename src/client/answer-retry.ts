@@ -1,4 +1,4 @@
-import { ApiError } from "./api";
+import { ApiError, NetworkError } from "./api";
 
 /** 押してから失敗の案内を出すまでの上限。送り直しを入れる前の、1 回の送信の打ち切り（8 秒）と同じにする */
 export const ANSWER_SEND_BUDGET_MS = 8_000;
@@ -15,13 +15,29 @@ export interface AnswerRetryOptions {
 }
 
 /**
- * 送り直してよい失敗か。通信の失敗（fetch の TypeError）とサーバーの 5xx だけを送り直す。
- * 4xx（締切後の not-current など）は送り直しても結果が変わらない。応答の本文が読めない（SyntaxError）などの想定外の失敗と、
- * 8 秒の打ち切り（AbortError）も送り直さない
+ * 送り直してよい失敗か。通信の失敗（fetch 自体の失敗を api.ts が包んだ NetworkError）とサーバーの 5xx だけを送り直す。
+ * 4xx（締切後の not-current など）は送り直しても結果が変わらない。応答の本文が読めない（SyntaxError や本文の TypeError）などの
+ * 想定外の失敗と、8 秒の打ち切り（AbortError）も送り直さない
  */
 export function isRetryableAnswerError(error: unknown): boolean {
   if (error instanceof ApiError) return error.status >= 500;
-  return error instanceof TypeError;
+  return error instanceof NetworkError;
+}
+
+/**
+ * 押してからの経過時間を測る既定の時計。performance.now() は端末のスリープ中に止まる環境があるので、
+ * スリープ中も進む Date.now() でも測り、長いほうを採る（端末の時刻が巻き戻っても、経過を短く見積もらない）
+ */
+function elapsedSince(): () => number {
+  const wallStart = Date.now();
+  const monoStart = performance.now();
+  return () => Math.max(Date.now() - wallStart, performance.now() - monoStart);
+}
+
+/** 渡された時計（テスト用）で経過時間を測る */
+function elapsedOn(now: () => number): () => number {
+  const startedAt = now();
+  return () => now() - startedAt;
 }
 
 /** 待つ。中断されたら、待ち時間の途中でもすぐ終わる */
@@ -49,10 +65,9 @@ function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
  * send には、その 1 回を待つ上限（ミリ秒）を渡す
  */
 export async function sendAnswerWithRetry<T>(send: (timeoutMs: number) => Promise<T>, options: AnswerRetryOptions = {}): Promise<T> {
-  const now = options.now ?? (() => performance.now());
   const sleep = options.sleep ?? sleepUnlessAborted;
-  const startedAt = now();
-  const remaining = () => ANSWER_SEND_BUDGET_MS - (now() - startedAt);
+  const elapsed = options.now ? elapsedOn(options.now) : elapsedSince();
+  const remaining = () => ANSWER_SEND_BUDGET_MS - elapsed();
   for (;;) {
     try {
       return await send(remaining());

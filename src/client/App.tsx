@@ -445,7 +445,7 @@ function QuestionScreen(props: {
     const controller = new AbortController();
     sending = controller;
     try {
-      // 通信の失敗や打ち切りなら、押してから 8 秒の間、同じ答えを自動で送り直す
+      // 通信の失敗やサーバーの 5xx ですぐに失敗したら、押してから 8 秒の間、同じ答えを自動で送り直す（打ち切りは送り直さない）
       const res = await sendAnswerWithRetry((timeoutMs) => api.answer(q.qid, index, timeoutMs), { signal: controller.signal });
       props.onAnswered(res.state, actionRevision);
     } catch (err) {

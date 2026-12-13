@@ -13,6 +13,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * fetch 自体が失敗した（電波の切り替わりやオフラインで応答が来なかった）ことを示す。
+ * 応答を受け取った後の本文の読み取りの失敗（同じ TypeError のことがある）と区別するために包む
+ */
+export class NetworkError extends Error {
+  constructor(readonly cause: TypeError) {
+    super(cause.message);
+    this.name = "NetworkError";
+  }
+}
+
 let clockOffset: number | null = null;
 
 function adjustRemainingWithServerClock(value: unknown, serverNow: number, clientNow: number): void {
@@ -47,7 +58,10 @@ async function request<T>(path: string, init?: RequestInit & { signal?: AbortSig
     else outer.addEventListener("abort", () => controller.abort(), { once: true });
   }
   try {
-    const res = await fetch(path, { ...init, signal: controller.signal });
+    const res = await fetch(path, { ...init, signal: controller.signal }).catch((error: unknown) => {
+      // 打ち切り（AbortError の DOMException）はそのまま投げる。送り直しの対象にしない
+      throw error instanceof TypeError ? new NetworkError(error) : error;
+    });
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
       throw new ApiError(res.status, body?.error ?? "internal", body?.reason);
