@@ -139,6 +139,22 @@ describe("explanationLines", () => {
     expect(lines[1].map((s) => s.text).join("")).toBe("二つ目の文です。");
   });
 
+  it("改行でも行を分ける（句点のない見出し行が次の文に付かない）", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("一つ目の文です。\n【見出し】\n二つ目の文です。");
+    expect(lines).toHaveLength(3);
+    expect(lines[0].map((s) => s.text).join("")).toBe("一つ目の文です。");
+    expect(lines[1].map((s) => s.text).join("")).toBe("【見出し】");
+    expect(lines[2].map((s) => s.text).join("")).toBe("二つ目の文です。");
+  });
+
+  it("空行は行を作らない", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("前の文です。\n\n後ろの文です。");
+    expect(lines).toHaveLength(2);
+    expect(lines[1].map((s) => s.text).join("")).toBe("後ろの文です。");
+  });
+
   it("** で囲まれた部分を太字として返す", async () => {
     const { explanationLines } = await import("../../src/client/ui-logic");
     const lines = explanationLines("合計は**年 360 万円**です。");
@@ -186,6 +202,15 @@ describe("explanationLines", () => {
     const { explanationLines } = await import("../../src/client/ui-logic");
     const lines = explanationLines("「言った。と伝えられる」という書き方です。");
     expect(lines).toHaveLength(1);
+  });
+
+  it("閉じない括弧のあとに改行があると、後続の行では句点で分かれる", async () => {
+    const { explanationLines } = await import("../../src/client/ui-logic");
+    const lines = explanationLines("閉じない括弧（のある行\n次の文です。さらに次です。");
+    expect(lines).toHaveLength(3);
+    expect(lines[0].map((s) => s.text).join("")).toBe("閉じない括弧（のある行");
+    expect(lines[1].map((s) => s.text).join("")).toBe("次の文です。");
+    expect(lines[2].map((s) => s.text).join("")).toBe("さらに次です。");
   });
 
   it("太字が文をまたいでも記号は残らず行に分かれる", async () => {

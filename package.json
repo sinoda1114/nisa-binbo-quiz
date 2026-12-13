@@ -12,7 +12,8 @@
     "cf-typegen": "wrangler types",
     "dev:e2e": "vite --config tests/e2e/vite.config.ts --host 127.0.0.1 --port 4178 --strictPort",
     "dev:e2e:fast": "vite --config tests/e2e/vite.fast.config.ts --host 127.0.0.1 --port 4179 --strictPort",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:tsumitate-data": "node scripts/build-tsumitate-data.mjs"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.70.2",
