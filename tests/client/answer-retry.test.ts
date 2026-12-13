@@ -198,6 +198,54 @@ describe("回答の自動再送", () => {
     expect(Math.min(...timeouts)).toBeGreaterThanOrEqual(ANSWER_MIN_ATTEMPT_MS);
   });
 
+  test("5xx が続くと、送り直しの待ちを 0.5 → 1 → 2 秒と延ばし、2 秒で頭打ちにする（揺らぎの真ん中）", async () => {
+    const clock = fakeClock();
+    const startedAt: number[] = [];
+    await expect(
+      sendAnswerWithRetry(
+        async () => {
+          startedAt.push(clock.now());
+          throw new ApiError(500, "internal");
+        },
+        { ...clock, random: () => 0.5 },
+      ),
+    ).rejects.toBeInstanceOf(ApiError);
+    // 0.5 秒おきなら 16 回送るところを 6 回に減らす
+    expect(startedAt).toEqual([0, 500, 1_500, 3_500, 5_500, 7_500]);
+  });
+
+  test("5xx の送り直しの待ちには ±25% の揺らぎを入れ、全員が同じ拍子で送り直さないようにする", async () => {
+    const waitsWith = async (random: number) => {
+      const waits: number[] = [];
+      let calls = 0;
+      await sendAnswerWithRetry(
+        async () => {
+          calls += 1;
+          if (calls < 3) throw new ApiError(503, "internal");
+          return "受付済み";
+        },
+        { now: () => 0, sleep: async (ms) => void waits.push(ms), random: () => random },
+      );
+      return waits;
+    };
+    expect(await waitsWith(0)).toEqual([ANSWER_RETRY_DELAY_MS * 0.75, ANSWER_RETRY_DELAY_MS * 2 * 0.75]);
+    expect(await waitsWith(0.999_999)).toEqual([expect.closeTo(ANSWER_RETRY_DELAY_MS * 1.25, 0), expect.closeTo(ANSWER_RETRY_DELAY_MS * 2 * 1.25, 0)]);
+  });
+
+  test("通信の失敗（NetworkError）は、サーバーに負荷を掛けないので 0.5 秒おきのまま送り直す", async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    await sendAnswerWithRetry(
+      async () => {
+        calls += 1;
+        if (calls < 4) throw networkError();
+        return "受付済み";
+      },
+      { now: () => 0, sleep: async (ms) => void waits.push(ms), random: () => 0 },
+    );
+    expect(waits).toEqual([ANSWER_RETRY_DELAY_MS, ANSWER_RETRY_DELAY_MS, ANSWER_RETRY_DELAY_MS]);
+  });
+
   test("送り直す前の待ちが延びて（画面ロックなど）残りが足りなくなったら、送らずに直前の失敗を返す", async () => {
     const clock = fakeClock();
     const startedAt: number[] = [];
