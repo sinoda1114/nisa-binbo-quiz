@@ -295,16 +295,25 @@ async function reloadThenAnswer(p: Participant, run: QuestionRun, mark: Mark) {
   if (mark !== "T") await answerOnScreen(p, run, mark);
 }
 
-/** 通信断の間に押すと送れず、復帰後に押し直した回答が 1 回だけ記録される */
+/** 通信断の間に押すと送れないが、押し直さなくても、復帰後に同じ答えが自動で送り直されて 1 回だけ記録される */
 async function answerAfterOfflineFailure(p: Participant, run: QuestionRun, mark: Exclude<Mark, "T">) {
   const page = p.page;
   await p.context.setOffline(true);
+  // 通信断の間の送信は応答を返さずに失敗するので、ここで捕まえるのは復帰後に送り直した回答の応答
+  const resent = page.waitForResponse((r) => r.url().endsWith("/api/answer") && r.request().method() === "POST");
   await page.locator(".btn-choice").filter({ has: page.getByText(choiceText(run.q, mark === "C"), { exact: true }) }).click();
-  await expect(page.getByText("回答を送信できませんでした。通信を確かめて、もう一度押してください")).toBeVisible();
   await expect(page.getByText(OFFLINE_WARNING, { exact: false })).toBeVisible();
+  // 送り直しの途中なので、失敗の案内はまだ出ない
+  await expect(page.getByText("回答を送信できませんでした")).toHaveCount(0);
   await p.context.setOffline(false);
+  const answered = await resent;
+  expect(answered.status(), `${p.name} の第 ${run.q} 問の送り直し`).toBe(200);
+  const body = (await answered.json()) as { result: unknown; state: StateView };
+  expect(body.result, `${p.name} に締切前の判定が返った`).toBeNull();
+  expect(body.state.phase).toBe("answer-wait");
+  await expect(page.getByRole("heading", { name: `第 ${run.q} 問の締切を待っています` })).toBeVisible();
+  await expect(page.locator(".advance-meter")).toBeVisible();
   await expect(page.getByText(OFFLINE_WARNING, { exact: false })).toHaveCount(0, { timeout: 10_000 });
-  await answerOnScreen(p, run, mark);
 }
 
 async function actOnQuestion(p: Participant, run: QuestionRun) {

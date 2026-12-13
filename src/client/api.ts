@@ -35,9 +35,12 @@ function adjustRemainingWithServerClock(value: unknown, serverNow: number, clien
   adjust((value as { state?: unknown } | null)?.state);
 }
 
-async function request<T>(path: string, init?: RequestInit & { signal?: AbortSignal }): Promise<T> {
+/** 1 回の通信を待つ上限。回答を送り直すときは、押してからの残り時間を上限に渡す（answer-retry.ts） */
+const REQUEST_TIMEOUT_MS = 8000;
+
+async function request<T>(path: string, init?: RequestInit & { signal?: AbortSignal }, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const outer = init?.signal;
   if (outer) {
     if (outer.aborted) controller.abort();
@@ -63,12 +66,16 @@ async function request<T>(path: string, init?: RequestInit & { signal?: AbortSig
   }
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+function post<T>(path: string, body: unknown, timeoutMs?: number): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    timeoutMs,
+  );
 }
 
 export function getState(signal?: AbortSignal): Promise<StateView> {
@@ -79,8 +86,9 @@ export function join(nickname: string, code: string, rejoin: boolean): Promise<{
   return post("/api/join", { nickname, code, rejoin });
 }
 
-export function answer(qid: string, choiceIndex: number): Promise<AnswerResponse> {
-  return post("/api/answer", { qid, choiceIndex });
+/** timeoutMs はこの 1 回を待つ上限。送り直しは呼び出し側（answer-retry.ts）が行う */
+export function answer(qid: string, choiceIndex: number, timeoutMs?: number): Promise<AnswerResponse> {
+  return post("/api/answer", { qid, choiceIndex }, timeoutMs);
 }
 
 export function next(step: number): Promise<StateView> {
