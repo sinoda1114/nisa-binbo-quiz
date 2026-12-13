@@ -4,8 +4,8 @@ import { ApiError } from "./api";
 export const ANSWER_SEND_BUDGET_MS = 8_000;
 /** 失敗してから送り直すまでの待ち */
 export const ANSWER_RETRY_DELAY_MS = 500;
-/** 残りがこれより短ければ、送り直さずに失敗を返す（届く見込みの薄い短い送信で、案内を遅らせない） */
-export const ANSWER_MIN_ATTEMPT_MS = 1_000;
+/** 残りがこれより短ければ、送り直さずに失敗を返す（届く見込みの薄い短すぎる送信はしない）。送り直しの待ちと同じ長さにして、7.5 秒の送信までは行う */
+export const ANSWER_MIN_ATTEMPT_MS = 500;
 
 export interface AnswerRetryOptions {
   /** 画面が閉じたときなどに中断する。中断後は送り直さない（送信中の 1 回はそのまま終わらせる） */
@@ -14,9 +14,14 @@ export interface AnswerRetryOptions {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-/** 送り直してよい失敗か。サーバーが決めた 4xx（締切後の not-current など）は、送り直しても結果が変わらない */
+/**
+ * 送り直してよい失敗か。通信の失敗（fetch の TypeError）とサーバーの 5xx だけを送り直す。
+ * 4xx（締切後の not-current など）は送り直しても結果が変わらない。応答の本文が読めない（SyntaxError）などの想定外の失敗と、
+ * 8 秒の打ち切り（AbortError）も送り直さない
+ */
 export function isRetryableAnswerError(error: unknown): boolean {
-  return !(error instanceof ApiError && error.status < 500);
+  if (error instanceof ApiError) return error.status >= 500;
+  return error instanceof TypeError;
 }
 
 /** 待つ。中断されたら、待ち時間の途中でもすぐ終わる */
@@ -55,7 +60,8 @@ export async function sendAnswerWithRetry<T>(send: (timeoutMs: number) => Promis
       if (options.signal?.aborted || !isRetryableAnswerError(error)) throw error;
       if (remaining() - ANSWER_RETRY_DELAY_MS < ANSWER_MIN_ATTEMPT_MS) throw error;
       await sleep(ANSWER_RETRY_DELAY_MS, options.signal);
-      if (options.signal?.aborted) throw error;
+      // 待ちは画面ロックなどで予定より延びることがある。待った後の残りでもう一度確かめる
+      if (options.signal?.aborted || remaining() < ANSWER_MIN_ATTEMPT_MS) throw error;
     }
   }
 }

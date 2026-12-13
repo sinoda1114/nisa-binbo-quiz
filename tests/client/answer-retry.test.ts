@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { ApiError } from "../../src/client/api";
-import { ANSWER_RETRY_DELAY_MS, ANSWER_SEND_BUDGET_MS, sendAnswerWithRetry } from "../../src/client/answer-retry";
+import {
+  ANSWER_MIN_ATTEMPT_MS,
+  ANSWER_RETRY_DELAY_MS,
+  ANSWER_SEND_BUDGET_MS,
+  isRetryableAnswerError,
+  sendAnswerWithRetry,
+} from "../../src/client/answer-retry";
 
 /** 時計を進めるだけの偽の時計。送信にかかった時間と、送り直す前の待ちを、実時間を使わずに再現する */
 function fakeClock() {
@@ -109,8 +115,8 @@ describe("回答の自動再送", () => {
         throw networkError();
       }, clock),
     ).rejects.toBeInstanceOf(TypeError);
-    // 残りが 1 秒を切る送信は始めない（7 秒の送信が最後）
-    expect(startedAt).toEqual(Array.from({ length: 15 }, (_, i) => i * 500));
+    // 残りが ANSWER_MIN_ATTEMPT_MS を切る送信は始めない（7.5 秒の送信が最後）
+    expect(startedAt).toEqual(Array.from({ length: 16 }, (_, i) => i * 500));
   });
 
   test("途中で通信が戻れば、その時点の送信で受け付けられる", async () => {
@@ -127,6 +133,92 @@ describe("回答の自動再送", () => {
     );
     expect(result).toBe("受付済み");
     expect(startedAt).toEqual([0, 500, 1_000, 1_500, 2_000, 2_500]);
+  });
+
+  test("7 秒を過ぎてから通信が戻っても、8 秒までに残りがあれば送り直して受け付けられる", async () => {
+    const clock = fakeClock();
+    const startedAt: number[] = [];
+    const timeouts: number[] = [];
+    const result = await sendAnswerWithRetry(
+      async (timeoutMs) => {
+        startedAt.push(clock.now());
+        timeouts.push(timeoutMs);
+        // 7.2 秒で通信が戻る
+        if (clock.now() < 7_200) throw networkError();
+        return "受付済み";
+      },
+      clock,
+    );
+    expect(result).toBe("受付済み");
+    expect(startedAt.at(-1)).toBe(7_500);
+    expect(timeouts.at(-1)).toBe(ANSWER_SEND_BUDGET_MS - 7_500);
+  });
+
+  test("送り直す前の待ちが延びて（画面ロックなど）残りが足りなくなったら、送らずに直前の失敗を返す", async () => {
+    const clock = fakeClock();
+    const startedAt: number[] = [];
+    const failure = networkError();
+    await expect(
+      sendAnswerWithRetry(
+        async () => {
+          startedAt.push(clock.now());
+          throw failure;
+        },
+        {
+          now: clock.now,
+          // 0.5 秒のはずの待ちが、タイマーの停止で 9 秒かかった
+          sleep: async () => {
+            clock.advance(9_000);
+          },
+        },
+      ),
+    ).rejects.toBe(failure);
+    expect(startedAt).toEqual([0]);
+  });
+
+  test("送り直す前の待ちが延びても、残りが ANSWER_MIN_ATTEMPT_MS 以上あれば、その残りを上限に送る", async () => {
+    const clock = fakeClock();
+    const timeouts: number[] = [];
+    const result = await sendAnswerWithRetry(
+      async (timeoutMs) => {
+        timeouts.push(timeoutMs);
+        if (timeouts.length === 1) throw networkError();
+        return "受付済み";
+      },
+      {
+        now: clock.now,
+        sleep: async () => {
+          clock.advance(ANSWER_SEND_BUDGET_MS - ANSWER_MIN_ATTEMPT_MS);
+        },
+      },
+    );
+    expect(result).toBe("受付済み");
+    expect(timeouts).toEqual([ANSWER_SEND_BUDGET_MS, ANSWER_MIN_ATTEMPT_MS]);
+  });
+
+  test.each([
+    ["応答の本文が JSON でない", new SyntaxError("Unexpected token '<'")],
+    ["想定外の例外", new Error("unexpected")],
+    ["8 秒の打ち切り", new DOMException("The operation was aborted.", "AbortError")],
+  ])("送り直しの対象は通信の失敗と 5xx だけ（%s は送り直さない）", async (_label, failure) => {
+    const clock = fakeClock();
+    let calls = 0;
+    await expect(
+      sendAnswerWithRetry(async () => {
+        calls += 1;
+        throw failure;
+      }, clock),
+    ).rejects.toBe(failure);
+    expect(calls).toBe(1);
+  });
+
+  test("isRetryableAnswerError は TypeError と ApiError の 5xx だけを送り直しの対象にする", () => {
+    expect(isRetryableAnswerError(networkError())).toBe(true);
+    expect(isRetryableAnswerError(new ApiError(500, "internal"))).toBe(true);
+    expect(isRetryableAnswerError(new ApiError(503, "internal"))).toBe(true);
+    expect(isRetryableAnswerError(new ApiError(409, "not-current"))).toBe(false);
+    expect(isRetryableAnswerError(new SyntaxError("bad json"))).toBe(false);
+    expect(isRetryableAnswerError("string")).toBe(false);
   });
 
   test("画面が閉じて中断されたら、送り直さずに失敗を返す", async () => {
