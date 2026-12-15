@@ -8,7 +8,7 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 - ブランチは `git fetch origin` の後に `origin/main` 起点で切る。
 - push 前にレビューを通す（Claude Code は `/ai-review`）。
 - CI が緑になってからマージする。デプロイは main マージ = 本番（手動デプロイしない）。
-- テスト先行（TDD）。検証は AI 自身が実行して PASS / FAIL を示す。
+- 検証は AI 自身が実行して PASS / FAIL を示す。ユーザーをテスターにしない。
 - lockfile をコミットし、CI は `npm ci`。`.npmrc` は `ignore-scripts=true`。秘密情報をログ・出力・コミットに出さない。
 
 ## このプロジェクト固有の値
