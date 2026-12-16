@@ -38,6 +38,14 @@ describe("問題データ", () => {
     ]);
   });
 
+  test("最新版の第5・6・9問と正解を出題する", () => {
+    expect(QUESTIONS[4].text).toContain("婚活");
+    expect(QUESTIONS[4].choices[QUESTIONS[4].answerIndex]).toBe("約 40 人");
+    expect(QUESTIONS[5].choices[QUESTIONS[5].answerIndex]).toBe("窓際FIRE");
+    expect(QUESTIONS[5].explanationFigure).toBeUndefined();
+    expect(QUESTIONS[8].choices[QUESTIONS[8].answerIndex]).toBe("0.01%ルール");
+  });
+
   test("本番は難易度の低い順", () => {
     const levels = questions.map((q) => q.level);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));

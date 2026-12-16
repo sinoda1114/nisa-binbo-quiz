@@ -53,7 +53,7 @@ export function finishSummary(answers: readonly Answer[], visibleQuestions: numb
   const unanswered = Math.max(QUESTIONS.length - answers.length, 0);
   return {
     score: scoreOf(answers),
-    // 最終順位と同じ数え方にする。未回答の問題は 0 点・20 秒（仕様書 §3）
+    // 最終順位と同じ数え方にする。未回答の問題は 0 点・30 秒（仕様書 §3）
     totalTimeMs: totalTimeMs(answers) + unanswered * TIME_LIMIT_MS,
     answers: QUESTIONS.map((q, index) => {
       const answer = byQid.get(q.id);
