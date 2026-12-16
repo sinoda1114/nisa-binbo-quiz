@@ -5,10 +5,12 @@ export function soloQuestion(qid: string) {
   const question = [PRACTICE, ...QUESTIONS].find((q) => q.id === qid);
   if (!question) return null;
   const choices = [...question.choices];
-  const random = new Uint32Array(choices.length - 1);
-  crypto.getRandomValues(random);
+  const random = new Uint32Array(1);
   for (let i = choices.length - 1; i > 0; i--) {
-    const j = random[i - 1] % (i + 1);
+    const range = i + 1;
+    const limit = Math.floor(2 ** 32 / range) * range;
+    do { crypto.getRandomValues(random); } while (random[0] >= limit);
+    const j = random[0] % range;
     [choices[i], choices[j]] = [choices[j], choices[i]];
   }
   return { qid: question.id, text: question.text, choices, figure: question.figure };

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { soloQuestion, soloAnswer } from "../../src/worker/solo-quiz";
 import { PRACTICE, QUESTIONS } from "../../src/worker/questions";
 
@@ -11,6 +11,17 @@ describe("一人用クイズ", () => {
       expect(view).not.toHaveProperty("explanation");
     }
     expect(soloQuestion("unknown")).toBeNull();
+  });
+  test("並べ替えで範囲外の乱数を引いたら引き直す", () => {
+    const values = [0, 0xffffffff, 1, 0];
+    const random = vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+      (array as Uint32Array)[0] = values.shift()!;
+      return array;
+    });
+    try {
+      expect(soloQuestion("q1")?.choices).toHaveLength(4);
+      expect(random).toHaveBeenCalledTimes(4);
+    } finally { random.mockRestore(); }
   });
   test("回答後に正誤・正解・解説と図を返す", () => {
     const q = QUESTIONS[3];
