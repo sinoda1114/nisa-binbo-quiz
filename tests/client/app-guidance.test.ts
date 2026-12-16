@@ -99,13 +99,13 @@ describe("待機と判定の案内", () => {
     }
   });
 
-  test("集計中の画面に残り秒数とゲージを出す", async () => {
+  test("集計中の画面に残り秒数とゲージを出さない", async () => {
     vi.useFakeTimers();
     const waiting = stateFor({ phase: "answer-wait", questionNumber: 4, nextChangeMs: 5_000 });
     const { dispose } = await renderApp(waiting);
     try {
-      expect(document.querySelector(".advance-count-number")?.textContent).toBe("5");
-      expect(document.querySelector(".advance-meter")?.getAttribute("role")).toBe("progressbar");
+      expect(document.querySelector(".advance-count-number")).toBeNull();
+      expect(document.querySelector(".advance-meter")).toBeNull();
     } finally {
       dispose();
     }

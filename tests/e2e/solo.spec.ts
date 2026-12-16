@@ -22,6 +22,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   for (let i = 1; i < 10; i++) {
     await page.locator(".btn-choice").first().click();
     await expect(page.getByRole("heading", { name: `第 ${i + 1} 問の締切を待っています` })).toBeVisible();
+    await expect(page.getByText("判定の表示まで")).toHaveCount(0);
     await page.clock.fastForward(23_000);
     await expect(page.locator(".stamp")).toBeVisible();
     await page.clock.fastForward(20_000);
