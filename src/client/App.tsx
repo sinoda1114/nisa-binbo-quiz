@@ -371,7 +371,7 @@ function WaitingStartScreen(props: { state: StateView }) {
   );
 }
 
-function AnswerWaitScreen(props: { state: StateView }) {
+export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
   let headingRef!: HTMLHeadingElement;
   onMount(() => headingRef?.focus());
   return (
@@ -381,7 +381,7 @@ function AnswerWaitScreen(props: { state: StateView }) {
         {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
       </h1>
       <div class="notice">
-        <p class="lead">全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。</p>
+        <p class="lead">{props.solo ? "回答の受付が終わると、正解・不正解の判定と解説が表示されます。" : "全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。"}</p>
       </div>
       <Show when={typeof props.state.nextChangeMs === "number"}>
         <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} totalMs={TIME_LIMIT_MS + GRACE_MS} label="判定の表示まで" />
@@ -390,11 +390,12 @@ function AnswerWaitScreen(props: { state: StateView }) {
   );
 }
 
-function QuestionScreen(props: {
+export function QuestionScreen(props: {
   state: StateView;
   onAnswered: (state: StateView, actionRevision: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
+  soloAnswer?: (index: number) => Promise<void>;
 }) {
   const [leftMs, setLeftMs] = createSignal(props.state.question?.remainingMs ?? 0);
   const [selected, setSelected] = createSignal<number | null>(null);
@@ -442,6 +443,11 @@ function QuestionScreen(props: {
     setBusy(true);
     const actionRevision = props.beginAction();
     setError("");
+    if (props.soloAnswer) {
+      try { await props.soloAnswer(index); }
+      catch { setBusy(false); setError("回答を送信できませんでした。通信を確かめて、もう一度押してください"); }
+      return;
+    }
     const controller = new AbortController();
     sending = controller;
     try {
@@ -583,11 +589,12 @@ function clearPreMainFlag() {
   }
 }
 
-function FeedbackScreen(props: {
+export function FeedbackScreen(props: {
   state: StateView;
   onNext: (state: StateView, actionRevision: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
+  soloNext?: () => void;
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -595,6 +602,7 @@ function FeedbackScreen(props: {
   // 開いたことの保存と復元は、再読み込みで練習の判定へ戻っても案内から再開するためのもの
   // 復元するのは同じ名前の参加のときだけ。違う名前で残っていた名残はここで捨てる
   const readPreMain = () => {
+    if (props.soloNext) return false;
     try {
       const saved = window.localStorage.getItem(PREMAIN_KEY);
       if (saved === null) return false;
@@ -635,7 +643,7 @@ function FeedbackScreen(props: {
   let preMainRef!: HTMLHeadingElement;
   onMount(() => stampRef?.focus());
   // 判定画面が外れるときは必ず保存を消す。本番の出題へ進むときは画面の内側ではなく外れるので、ここで掃除する
-  onCleanup(clearPreMainFlag);
+  onCleanup(() => { if (!props.soloNext) clearPreMainFlag(); });
   // 案内画面の表示・非表示の切り替わりにだけフォーカスを移す。
   // 通信復帰で本番の判定へ直接切り替わると部品は作り直されないので、onMount ではなくここで判定へフォーカスする
   // 本番の結果へ追いついたら案内の状態自体も戻す。練習の結果がまた届く経路ができても案内が再び出ないようにする
@@ -737,7 +745,7 @@ function FeedbackScreen(props: {
           class="btn btn-primary"
           type="button"
           disabled={busy()}
-          onClick={() => (result()?.isPractice ? setShowPreMain(true) : void advance())}
+          onClick={() => (props.soloNext ? props.soloNext() : result()?.isPractice ? setShowPreMain(true) : void advance())}
         >
           {busy() ? "進んでいます…" : result()?.isPractice ? "次へ進む" : "次の画面へ進む"}
         </button>
@@ -912,7 +920,7 @@ function QuestionReviewScreen(props: { state: StateView; onBack: () => void }) {
   );
 }
 
-function ResultScreen(props: { state: StateView }) {
+export function ResultScreen(props: { state: StateView }) {
   let headingRef!: HTMLHeadingElement;
   let sheetRef!: HTMLElement;
   const [mode, setMode] = createSignal<"result" | "review">("result");

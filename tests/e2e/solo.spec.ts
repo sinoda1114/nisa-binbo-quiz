@@ -1,26 +1,33 @@
 import { expect, test } from "@playwright/test";
 
-test("一人で練習と本番を解き、時間切れと自動進行を体験できる", async ({ page }) => {
+test("本番と同じ画面で一人用の全問を体験できる", async ({ page }) => {
   await page.clock.install();
   await page.goto("/solo");
-  await page.getByRole("button", { name: "練習問題から始める" }).click();
-  await expect(page.getByText("残り 20 秒")).toBeVisible();
-  await page.getByRole("button", { name: "360 万円", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
-  await page.getByRole("button", { name: "次の問題へ" }).click();
+  await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
+  await expect(page.locator(".count-number")).toHaveText("30");
+  await expect(page.locator(".meter")).toBeVisible();
+  await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
+  await expect(page.locator(".stamp")).toHaveText("正解");
+  await page.getByRole("button", { name: "次へ進む" }).click();
   await expect(page.getByText("ラテマネー", { exact: false })).toBeVisible();
-  await page.clock.fastForward(20_000);
-  await expect(page.getByRole("heading", { name: "時間切れ" })).toBeVisible();
+  await page.clock.fastForward(15_000);
+  await expect(page.locator(".count-number")).toHaveText("15");
+  const fill = await page.locator(".meter").evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue("--fill")));
+  expect(fill).toBeGreaterThan(45);
+  expect(fill).toBeLessThanOrEqual(50);
+  await page.clock.fastForward(18_000);
+  await expect(page.locator(".stamp")).toHaveText("時間切れ");
   await page.clock.fastForward(30_000);
   await expect(page.getByText("ふるさと納税で寄付", { exact: false })).toBeVisible();
   for (let i = 1; i < 10; i++) {
-    await page.locator(".solo-choice").first().click();
-    await expect(page.getByText("正解", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: i === 9 ? "結果を見る" : "次の問題へ" }).click();
+    await page.locator(".btn-choice").first().click();
+    await expect(page.getByRole("heading", { name: `第 ${i + 1} 問の締切を待っています` })).toBeVisible();
+    await page.clock.fastForward(33_000);
+    await expect(page.locator(".stamp")).toBeVisible();
+    await page.clock.fastForward(30_000);
+    if (i < 9) await expect(page.locator(".quiz-topline .kicker")).toHaveText(`第 ${i + 2} 問 / 10 問`);
   }
-  await expect(page.getByRole("heading", { name: "お疲れさまでした" })).toBeVisible();
-  await page.getByRole("button", { name: "もう一度" }).click();
-  await expect(page.getByRole("heading", { name: "ひとりでクイズを体験" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible();
 });
 
 test("回答の通信中に時間切れになっても二重に送信しない", async ({ page }) => {
@@ -34,13 +41,28 @@ test("回答の通信中に時間切れになっても二重に送信しない",
     await route.continue();
   });
   await page.goto("/solo");
-  await page.getByRole("button", { name: "練習問題から始める" }).click();
+  await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   const request = page.waitForRequest("**/api/solo/answer");
-  await page.getByRole("button", { name: "360 万円", exact: true }).click();
+  await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await request;
-  await page.clock.fastForward(20_000);
+  await page.clock.fastForward(33_000);
   expect(sent).toBe(1);
   release();
-  await expect(page.getByRole("heading", { name: "正解！" })).toBeVisible();
+  await expect(page.locator(".stamp")).toHaveText("正解");
   expect(sent).toBe(1);
+});
+
+test("練習後に続けて押しても次の問題は一度だけ読み込む", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let requests = 0;
+  await page.route("**/api/solo/question/q1", async (route) => { requests++; await pending; await route.continue(); });
+  await page.goto("/solo");
+  await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
+  await expect(page.locator(".stamp")).toHaveText("正解");
+  await page.getByRole("button", { name: "次へ進む" }).dblclick();
+  await expect.poll(() => requests).toBe(1);
+  release();
+  await expect(page.getByText("ラテマネー", { exact: false })).toBeVisible();
+  expect(requests).toBe(1);
 });

@@ -106,7 +106,6 @@ describe("解説の図（explanationFigure）の配信", () => {
     const cases: [number, string][] = [
       [PRACTICE_INDEX, "nisa-quota"],
       [3, "tsumitate-sim"],
-      [5, "buffett-bet"],
       [6, "rule-of-72"],
       [9, "tax-breakdown"],
     ];
@@ -114,6 +113,7 @@ describe("解説の図（explanationFigure）の配信", () => {
       expect(resultView(qIndex, a).explanationFigure).toBe(figure);
     }
     expect(resultView(1, a).explanationFigure).toBeUndefined();
+    expect(resultView(5, a).explanationFigure).toBeUndefined();
   });
 
   test("resultView は図の数値データを載せ、id とデータの種類が対応する", () => {
@@ -121,7 +121,6 @@ describe("解説の図（explanationFigure）の配信", () => {
     const cases: [number, string][] = [
       [PRACTICE_INDEX, "nisa-quota"],
       [3, "tsumitate-sim"],
-      [5, "buffett-bet"],
       [6, "rule-of-72"],
       [9, "tax-breakdown"],
     ];

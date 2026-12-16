@@ -60,8 +60,8 @@ describe("同期クイズ", () => {
     await startQuiz();
     const question = await p.state();
     expect(question.phase).toBe("question");
-    expect(question.nextChangeMs).toBeGreaterThan(20_000);
-    expect(question.nextChangeMs).toBeLessThanOrEqual(23_000);
+    expect(question.nextChangeMs).toBeGreaterThan(30_000);
+    expect(question.nextChangeMs).toBeLessThanOrEqual(33_000);
     await moveSyncToFeedback();
     const feedback = await p.state();
     expect(feedback.phase).toBe("feedback");
