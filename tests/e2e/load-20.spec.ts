@@ -613,7 +613,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
         expect(state.questionNumber).toBe(q);
         expect(typeof state.nextChangeMs).toBe("number");
         if (q === 1) {
-          // 待ち時間の差し替えが効いているか（効いていなければ本番の 30 秒で走ってしまう）
+          // 待ち時間の差し替えが効いているか（効いていなければ本番の 20 秒で走ってしまう）
           expect(state.question?.remainingMs ?? Number.NaN).toBeLessThanOrEqual(TIMING.timeLimitMs);
           expect(state.nextChangeMs as number).toBeLessThanOrEqual(TIMING.timeLimitMs + TIMING.graceMs);
           expect(state.nextChangeMs as number).toBeGreaterThan(TIMING.timeLimitMs + TIMING.graceMs - 5_000);

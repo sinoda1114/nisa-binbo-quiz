@@ -70,7 +70,7 @@ describe("境界の時刻での通し", () => {
         expect(r.ranking?.checkpoint).toBe(qi + 1);
         expect(r.ranking?.summary.total).toBe(3);
         expect(r.ranking?.summary.top[0]).toMatchObject({ nickname: "ア", score: (qi + 1) * 10, totalTimeMs: (qi + 1) * 5000 });
-        // 猶予中の回答は 30 秒で頭打ち。時間切れのウと同点・同時間で同順位
+        // 猶予中の回答は 20 秒で頭打ち。時間切れのウと同点・同時間で同順位
         expect(r.ranking?.summary.me).toMatchObject({ nickname: "イ", rank: 2, score: 0, totalTimeMs: (qi + 1) * TIME_LIMIT_MS });
         if (qi === 4) await evictRoom();
         t += RANKING_MS;
@@ -86,8 +86,8 @@ describe("境界の時刻での通し", () => {
     const result = await players[2].state();
     expect(result.ranking?.summary.top.map((e) => [e.nickname, e.rank, e.score, e.totalTimeMs])).toEqual([
       ["ア", 1, 100, 50_000],
-      ["イ", 2, 0, 300_000],
-      ["ウ", 2, 0, 300_000],
+      ["イ", 2, 0, 200_000],
+      ["ウ", 2, 0, 200_000],
     ]);
   });
 });

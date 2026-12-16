@@ -4,27 +4,27 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await page.clock.install();
   await page.goto("/solo");
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
-  await expect(page.locator(".count-number")).toHaveText("30");
+  await expect(page.locator(".count-number")).toHaveText("20");
   await expect(page.locator(".meter")).toBeVisible();
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await expect(page.locator(".stamp")).toHaveText("正解");
   await page.getByRole("button", { name: "次へ進む" }).click();
   await expect(page.getByText("ラテマネー", { exact: false })).toBeVisible();
-  await page.clock.fastForward(15_000);
-  await expect(page.locator(".count-number")).toHaveText("15");
+  await page.clock.fastForward(10_000);
+  await expect(page.locator(".count-number")).toHaveText("10");
   const fill = await page.locator(".meter").evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue("--fill")));
   expect(fill).toBeGreaterThan(45);
   expect(fill).toBeLessThanOrEqual(50);
-  await page.clock.fastForward(18_000);
+  await page.clock.fastForward(13_000);
   await expect(page.locator(".stamp")).toHaveText("時間切れ");
-  await page.clock.fastForward(30_000);
+  await page.clock.fastForward(20_000);
   await expect(page.getByText("ふるさと納税で寄付", { exact: false })).toBeVisible();
   for (let i = 1; i < 10; i++) {
     await page.locator(".btn-choice").first().click();
     await expect(page.getByRole("heading", { name: `第 ${i + 1} 問の締切を待っています` })).toBeVisible();
-    await page.clock.fastForward(33_000);
+    await page.clock.fastForward(23_000);
     await expect(page.locator(".stamp")).toBeVisible();
-    await page.clock.fastForward(30_000);
+    await page.clock.fastForward(20_000);
     if (i < 9) await expect(page.locator(".quiz-topline .kicker")).toHaveText(`第 ${i + 2} 問 / 10 問`);
   }
   await expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible();
@@ -45,7 +45,7 @@ test("回答の通信中に時間切れになっても二重に送信しない",
   const request = page.waitForRequest("**/api/solo/answer");
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await request;
-  await page.clock.fastForward(33_000);
+  await page.clock.fastForward(23_000);
   expect(sent).toBe(1);
   release();
   await expect(page.locator(".stamp")).toHaveText("正解");
