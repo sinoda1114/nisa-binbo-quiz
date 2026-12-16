@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import practice from "../../src/questions/practice.json";
 import questions from "../../src/questions/questions.json";
-import { validateQuestions } from "../../src/worker/questions";
+import { PRACTICE, QUESTIONS, validateQuestions } from "../../src/worker/questions";
 
 type Q = { id: string; level: number; text: string; choices: string[]; answerIndex: number; explanation: string };
 const all: Q[] = [...practice, ...questions];
@@ -26,8 +26,16 @@ describe("問題データ", () => {
     expect(q.explanation.length).toBeGreaterThan(0);
   });
 
-  test("正解の番号が全問同じではない（シャッフルだけに頼らない）", () => {
-    expect(new Set(questions.map((q) => q.answerIndex)).size).toBeGreaterThan(1);
+  test("出題される本番問題は q1 から q10 の順で、全問正解が先頭", () => {
+    expect(QUESTIONS.map((q) => q.id)).toEqual(Array.from({ length: 10 }, (_, i) => `q${i + 1}`));
+    for (const q of [PRACTICE, ...QUESTIONS]) {
+      expect(q.choices).toHaveLength(4);
+      expect(new Set(q.choices).size).toBe(4);
+      expect(q.answerIndex).toBe(0);
+    }
+    expect(QUESTIONS.slice(0, 3).map((q) => q.choices[0])).toEqual([
+      "毎日の何気ない小さな出費", "自分が現在住んでいる自治体", "ウエルシア",
+    ]);
   });
 
   test("本番は難易度の低い順", () => {

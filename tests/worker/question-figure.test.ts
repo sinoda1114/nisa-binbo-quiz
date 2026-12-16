@@ -69,7 +69,7 @@ describe("解説の図（explanationFigure）の配信", () => {
     expect(fb.lastResult?.explanationFigure).toBe("nisa-quota");
   });
 
-  test("第 1 問の判定では lastResult.explanationFigure に nisa-period が入る", async () => {
+  test("第 1 問の判定に旧問題の解説図は付かない", async () => {
     const p = new Player();
     await p.join("ずかた");
     await p.play([]);
@@ -78,7 +78,7 @@ describe("解説の図（explanationFigure）の配信", () => {
     const fb = await p.state();
     expect(fb.phase).toBe("feedback");
     expect(fb.lastResult?.qid).toBe("q1");
-    expect(fb.lastResult?.explanationFigure).toBe("nisa-period");
+    expect(fb.lastResult?.explanationFigure).toBeUndefined();
   });
 
   test("出題には explanationFigure を載せない（答えが漏れないようにするため）", async () => {
@@ -105,7 +105,6 @@ describe("解説の図（explanationFigure）の配信", () => {
     const a = { qid: "q1", choiceIndex: 0, correct: true, elapsedMs: 1000, timedOut: false };
     const cases: [number, string][] = [
       [PRACTICE_INDEX, "nisa-quota"],
-      [0, "nisa-period"],
       [3, "tsumitate-sim"],
       [5, "buffett-bet"],
       [6, "rule-of-72"],
@@ -121,7 +120,6 @@ describe("解説の図（explanationFigure）の配信", () => {
     const a = { qid: "q1", choiceIndex: 0, correct: true, elapsedMs: 1000, timedOut: false };
     const cases: [number, string][] = [
       [PRACTICE_INDEX, "nisa-quota"],
-      [0, "nisa-period"],
       [3, "tsumitate-sim"],
       [5, "buffett-bet"],
       [6, "rule-of-72"],
