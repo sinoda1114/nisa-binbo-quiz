@@ -46,7 +46,8 @@ export function WealthPyramid(props: { shares?: readonly number[]; showSource?: 
   };
   return (
     <figure class="wealth-pyramid">
-      <svg viewBox="0 0 320 192" role="img" aria-label={ariaLabel()}>
+      <svg viewBox="0 -76 320 272" role="img" aria-label={ariaLabel()}>
+        <polygon points="160,-76 112,4 208,4" fill="var(--ok)" />
         <For each={TIERS}>
           {(tier, index) => {
             const geo = tierGeometry(index());

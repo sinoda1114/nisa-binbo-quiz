@@ -136,6 +136,15 @@ describe("WealthPyramid の割合の出し分け", () => {
     return host;
   }
 
+  test("最上部に頂点があり、全ての層が表示される", () => {
+    const host = renderPyramid(WEALTH_PYRAMID_SHARES);
+    const svg = host.querySelector("svg")!;
+    expect(svg.getAttribute("viewBox")).toBe("0 -76 320 272");
+    expect(svg.querySelector("polygon")?.getAttribute("points")).toBe("160,-76 112,4 208,4");
+    expect(host.textContent).toContain("超富裕層 0.21%");
+    expect(host.textContent).toContain("マス層 79.43%");
+  });
+
   test("shares がなければ割合を出さない（出題画面。正解が漏れない）", () => {
     const host = renderPyramid(undefined);
     expect(host.textContent).toContain("アッパーマス層");
