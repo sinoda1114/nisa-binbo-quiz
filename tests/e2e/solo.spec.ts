@@ -51,3 +51,18 @@ test("回答の通信中に時間切れになっても二重に送信しない",
   await expect(page.locator(".stamp")).toHaveText("正解");
   expect(sent).toBe(1);
 });
+
+test("練習後に続けて押しても次の問題は一度だけ読み込む", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let requests = 0;
+  await page.route("**/api/solo/question/q1", async (route) => { requests++; await pending; await route.continue(); });
+  await page.goto("/solo");
+  await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
+  await expect(page.locator(".stamp")).toHaveText("正解");
+  await page.getByRole("button", { name: "次へ進む" }).dblclick();
+  await expect.poll(() => requests).toBe(1);
+  release();
+  await expect(page.getByText("ラテマネー", { exact: false })).toBeVisible();
+  expect(requests).toBe(1);
+});

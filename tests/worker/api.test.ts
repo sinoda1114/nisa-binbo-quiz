@@ -291,7 +291,7 @@ describe("参加", () => {
     try {
       const frozen = Date.now();
       await runRoom(async (_instance, state) => {
-        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(frozen - 20_500));
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(frozen - 30_500));
       });
       const res = await p.answerJson(qid, right);
       // 表示制限を過ぎても正誤は公開前なので、応答の result は null でなければならない。

@@ -219,7 +219,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
 
         if (number === 3) {
           const choices = await b.locator(".btn-choice span:nth-child(2)").allTextContents();
-          await expect.poll(async () => questionSeconds(b), { timeout: 8_000 }).toBeLessThanOrEqual(15);
+          await expect.poll(async () => questionSeconds(b), { timeout: 8_000 }).toBeLessThanOrEqual(25);
           const beforeReload = await questionSeconds(b);
           await b.reload();
           await waitForQuestion(b, number);

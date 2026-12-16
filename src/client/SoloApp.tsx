@@ -12,6 +12,7 @@ export function SoloApp() {
   let deadline = 0;
   let timer: number | undefined;
   let sending = false;
+  let loading = false;
   let pending: ResultView | undefined;
   let expired = false;
   let disposed = false;
@@ -30,6 +31,8 @@ export function SoloApp() {
   onCleanup(() => { disposed = true; clearTimer(); });
 
   async function loadQuestion(next: number) {
+    if (loading) return;
+    loading = true;
     clearTimer(); setError("");
     try {
       const id = next < 0 ? "practice1" : `q${next + 1}`;
@@ -47,6 +50,7 @@ export function SoloApp() {
       }, TIME_LIMIT_MS + GRACE_MS);
       window.scrollTo(0, 0);
     } catch { retryAction = () => void loadQuestion(next); setError("問題を読み込めませんでした。もう一度お試しください。"); }
+    finally { loading = false; }
   }
 
   function showFeedback(result: ResultView) {
