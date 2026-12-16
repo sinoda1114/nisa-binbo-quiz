@@ -78,6 +78,17 @@ describe("図の数値と解説文の一致", () => {
     // 合計は 100%（世帯数から計算した値なので、ずれるなら入力ミス）
     expect(WEALTH_PYRAMID_SHARES.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 5);
   });
+
+  test("第 4 問の解説の金額は、積立グラフの凡例と同じ値（万円単位で四捨五入）", async () => {
+    // かつて本文が「約 670 万円」、凡例が「671万円」で、同じ画面に違う数字が出ていた
+    const { TSUMITATE_VALUES_MANEN, TSUMITATE_NEUTRAL_VALUES_MANEN } = await import("../../src/worker/tsumitate-sim-data");
+    const { QUESTIONS } = await import("../../src/worker/questions");
+    const q4 = QUESTIONS.find((q) => q.id === "q4");
+    const endValue = Math.round(TSUMITATE_VALUES_MANEN[TSUMITATE_VALUES_MANEN.length - 1]);
+    const endNeutral = Math.round(TSUMITATE_NEUTRAL_VALUES_MANEN[TSUMITATE_NEUTRAL_VALUES_MANEN.length - 1]);
+    expect(q4?.explanation).toContain(`約 ${endValue} 万円`);
+    expect(q4?.explanation).toContain(`約 ${endNeutral} 万円`);
+  });
 });
 
 describe("validateQuestions", () => {

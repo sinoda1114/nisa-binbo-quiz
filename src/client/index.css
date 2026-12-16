@@ -695,7 +695,9 @@ input {
   margin: 0.75rem 0 0;
 }
 
-.expl-figure svg {
+/* グラフ本体（figure の直下の svg）だけに当てる。凡例の線見本（.expl-legend-item の中の小さな svg）に当たると、
+   横幅いっぱいの枠になって凡例の金額が細く折り返される */
+.expl-figure > svg {
   display: block;
   width: 100%;
   max-width: 22rem;
