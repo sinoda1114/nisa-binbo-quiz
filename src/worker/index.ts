@@ -11,6 +11,7 @@ import { EVENT_ID } from "./event-id";
 import { parseNickname } from "./name";
 import { normalizeRoomState } from "./room-state";
 import { matchesSecret } from "./secret-match";
+import { soloAnswer, soloQuestion } from "./solo-quiz";
 import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, startBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
@@ -191,6 +192,19 @@ app.use("*", async (c, next) => {
     return c.json({ error: "server-misconfigured" }, 500);
   }
   await next();
+});
+
+app.get("/solo/question/:qid", (c) => {
+  const question = soloQuestion(c.req.param("qid"));
+  return question ? c.json(question) : fail(c, 404, "not-found");
+});
+
+app.post("/solo/answer", async (c) => {
+  if (c.req.header("Content-Type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") return fail(c, 400, "invalid-request");
+  const body: unknown = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || !("qid" in body) || !("choice" in body) || typeof body.qid !== "string" || (body.choice !== null && typeof body.choice !== "string")) return fail(c, 400, "invalid-request");
+  const result = soloAnswer(body.qid, body.choice);
+  return result ? c.json(result) : fail(c, 400, "invalid-request");
 });
 
 app.get("/health", async (c) => c.json({ ok: true, eventStatus: await room(c).getStatus() }));
