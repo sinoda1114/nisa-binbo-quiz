@@ -90,7 +90,7 @@ describe("待機と判定の案内", () => {
     try {
       expect(document.body.textContent).toContain("本番の進め方");
       expect(document.body.textContent).toContain("本番は 10 問");
-      expect(document.body.textContent).toContain("1 問 30 秒");
+      expect(document.body.textContent).toContain("1 問 20 秒");
       expect(document.body.textContent).toContain("正解は 1 問 10 点");
       expect(document.querySelector(".advance-count-number")?.textContent).toBe("7");
       expect(document.querySelector(".advance-meter")?.getAttribute("role")).toBe("progressbar");

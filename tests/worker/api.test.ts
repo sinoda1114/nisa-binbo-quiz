@@ -53,12 +53,12 @@ describe("参加", () => {
     expect(res.headers.get("Set-Cookie")).toMatch(/pid=.+; Max-Age=\d+; Path=\/; HttpOnly; Secure; SameSite=Lax/);
     const joined = (await res.json()) as { state: StateView };
     expect(joined.state.phase).toBe("practice");
-    expect(joined.state.question?.remainingMs).toBeGreaterThan(29_000);
-    expect(joined.state.question?.remainingMs).toBeLessThanOrEqual(30_000);
+    expect(joined.state.question?.remainingMs).toBeGreaterThan(19_000);
+    expect(joined.state.question?.remainingMs).toBeLessThanOrEqual(20_000);
     const s = await p.state();
     expect(s.phase).toBe("practice");
     expect(s.nickname).toBe("たろう");
-    expect(s.question?.remainingMs).toBeLessThanOrEqual(30_000);
+    expect(s.question?.remainingMs).toBeLessThanOrEqual(20_000);
   });
 
   test("参加コードがない・違うと 403", async () => {
@@ -250,7 +250,7 @@ describe("参加", () => {
     // 時刻の設定と受付が 1 回の同期的な処理なので、CI の負荷で受付時刻がずれない
     const res = await runRoom(async (instance, state) => {
       const room = instance as unknown as RoomInternals;
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 22_500));
       const result = await room.answer(pidOf(state, "ぎりぎり2"), qid, right);
       if (!result.ok) throw new Error("answer rejected");
       return result.value;
@@ -283,7 +283,7 @@ describe("参加", () => {
     const q = questions.find((x) => x.id === qid);
     if (!q) throw new Error("unknown question");
     const right = st.question?.choices.indexOf(q.choices[q.answerIndex]) ?? 0;
-    // 30 秒の表示制限は過ぎたが通信猶予に 2.5 秒残る時点で、HTTP で答える。
+    // 20 秒の表示制限は過ぎたが通信猶予に 2.5 秒残る時点で、HTTP で答える。
     // Workers の Vitest では Worker も Durable Object もテストと同じ isolate で動き、Date を固定すると
     // Durable Object 内の Date.now も同じ値を返す。時計を止めてから絶対時刻で合わせるので、
     // 回答の往復に実時間がかかっても受付時刻は変わらず、通信猶予の窓への受付は決定的になる
@@ -291,7 +291,7 @@ describe("参加", () => {
     try {
       const frozen = Date.now();
       await runRoom(async (_instance, state) => {
-        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(frozen - 30_500));
+        state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(frozen - 20_500));
       });
       const res = await p.answerJson(qid, right);
       // 表示制限を過ぎても正誤は公開前なので、応答の result は null でなければならない。
@@ -402,7 +402,7 @@ describe("参加", () => {
     // 通信猶予に 500ms 残す時点で答える。時刻の設定と受付は 1 回の同期的な処理なので、CI の負荷で受付時刻がずれない
     await runRoom(async (instance, state) => {
       const room = instance as unknown as RoomInternals;
-      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 32_500));
+      state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 22_500));
       const result = await room.answer(pidOf(state, "ぎりぎり3"), qid, right);
       if (!result.ok) throw new Error("answer rejected");
     });
@@ -777,11 +777,11 @@ describe("出題と回答", () => {
     expect((await p.post("/api/answer", { qid: "practice1" })).status).toBe(400);
   });
 
-  test("締切（30 秒）を過ぎても猶予の 3 秒以内なら回答は有効で、回答時間は 30 秒に丸める", async () => {
+  test("締切（20 秒）を過ぎても猶予の 3 秒以内なら回答は有効で、回答時間は 20 秒に丸める", async () => {
     const p = new Player();
     await p.join("ひな");
     await startQuiz();
-    await rewindSync(31_000);
+    await rewindSync(21_000);
     await p.answerCurrent(true);
     await moveSyncToFeedback();
     const fb = await p.state();
@@ -817,7 +817,7 @@ describe("出題と回答", () => {
     await rewindSync(10_000);
     const s = await p.state();
     expect(s.question?.remainingMs).toBeLessThanOrEqual(20_000);
-    expect(s.question?.remainingMs).toBeGreaterThan(18_000);
+    expect(s.question?.remainingMs).toBeGreaterThan(8_000);
   });
 });
 
@@ -905,7 +905,7 @@ describe("ランキング", () => {
     expect(after.state.summary?.answers.every((a) => a.outcome === "unanswered")).toBe(true);
   });
 
-  test("最終結果の合計時間は、未回答を 30 秒とする最終順位の計算と一致する", async () => {
+  test("最終結果の合計時間は、未回答を 20 秒とする最終順位の計算と一致する", async () => {
     const p = new Player();
     await p.join("T");
     await p.play([true]);
