@@ -1,12 +1,13 @@
-import { Match, Show, Switch, createSignal, onCleanup, onMount } from "solid-js";
+import { Match, Show, Switch, createSignal, onCleanup } from "solid-js";
 import type { QuestionFigureId, ResultView, StateView } from "../shared/types";
 import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
-import { AnswerWaitScreen, FeedbackScreen, QuestionScreen, ResultScreen } from "./App";
+import { AnswerWaitScreen, FeedbackScreen, QuestionScreen, QuizRules, ResultScreen } from "./App";
 
 type SoloQuestion = { qid: string; text: string; choices: string[]; figure?: QuestionFigureId };
 
 export function SoloApp() {
   const [state, setState] = createSignal<StateView | null>(null);
+  const [started, setStarted] = createSignal(false);
   const [error, setError] = createSignal("");
   let index = -1;
   let deadline = 0;
@@ -97,9 +98,9 @@ export function SoloApp() {
     } else void loadQuestion(index + 1);
   }
 
-  onMount(() => void loadQuestion(-1));
   const noop = async () => {};
   return <main class="desk">
+    <Show when={started()} fallback={<section class="sheet"><p class="kicker">一人用</p><h1 class="title">NISA貧乏クイズ</h1><QuizRules solo /><button class="btn btn-primary" type="button" onClick={() => { setStarted(true); void loadQuestion(-1); }}>練習を始める</button></section>}>
     <Show when={state()} fallback={<section class="sheet"><p class="lead">問題を読み込んでいます…</p></section>}>
       {(current) => <Switch>
         <Match when={current().phase === "practice" || current().phase === "question"}>
@@ -111,6 +112,7 @@ export function SoloApp() {
         </Match>
         <Match when={current().phase === "result"}><ResultScreen state={current()} /></Match>
       </Switch>}
+    </Show>
     </Show>
     <Show when={error()}><section class="sheet"><p role="alert" class="error">{error()}</p><button class="btn btn-primary" type="button" onClick={() => retryAction()}>もう一度試す</button></section></Show>
   </main>;

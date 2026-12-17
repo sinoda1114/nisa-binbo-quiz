@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 test("本番と同じ画面で一人用の全問を体験できる", async ({ page }) => {
   await page.clock.install();
   await page.goto("/solo");
+  await expect(page.getByText("クイズのルールと流れ")).toBeVisible();
+  await page.getByRole("button", { name: "練習を始める" }).click();
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   await expect(page.locator(".count-number")).toHaveText("20");
   await expect(page.locator(".meter")).toBeVisible();
@@ -42,6 +44,8 @@ test("回答の通信中に時間切れになっても二重に送信しない",
     await route.continue();
   });
   await page.goto("/solo");
+  await expect(page.getByText("クイズのルールと流れ")).toBeVisible();
+  await page.getByRole("button", { name: "練習を始める" }).click();
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   const request = page.waitForRequest("**/api/solo/answer");
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
@@ -59,6 +63,8 @@ test("練習後に続けて押しても次の問題は一度だけ読み込む",
   let requests = 0;
   await page.route("**/api/solo/question/q1", async (route) => { requests++; await pending; await route.continue(); });
   await page.goto("/solo");
+  await expect(page.getByText("クイズのルールと流れ")).toBeVisible();
+  await page.getByRole("button", { name: "練習を始める" }).click();
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await expect(page.locator(".stamp")).toHaveText("正解");
   await page.getByRole("button", { name: "次へ進む" }).dblclick();

@@ -339,9 +339,26 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
           </button>
         </form>
       </Show>
+      <QuizRules totalQuestions={props.state.totalQuestions} />
       <p class="fineprint">LINE などのアプリ内ブラウザで開いている場合は、標準のブラウザで開いてください。</p>
     </section>
   );
+}
+
+export function QuizRules(props: { solo?: boolean; totalQuestions?: number }) {
+  return <section class="rules-box" aria-label="クイズのルール">
+    <h2 class="subhead">クイズのルールと流れ</h2>
+    <ul class="rules-list">
+      <li>まず練習を1問行い、そのあと本番は {props.totalQuestions ?? 10} 問です。</li>
+      <li>各問題は4択で、回答時間は {TIME_LIMIT_MS / 1000} 秒です。</li>
+      <li>正解は10点、不正解・時間切れは0点です。</li>
+      <li>締切後に判定と解説が表示され、{FEEDBACK_MS / 1000} 秒後に次へ進みます。</li>
+      <Show when={!props.solo} fallback={<li>一人用では、他の参加者との順位は表示されません。</li>}>
+        <li>本番は全員同時に始まり、5問目と9問目の後に途中順位を表示します。</li>
+        <li>同点の場合は、回答時間の合計が短い人が上位になります。</li>
+      </Show>
+    </ul>
+  </section>;
 }
 
 function WaitingStartScreen(props: { state: StateView }) {
@@ -357,16 +374,7 @@ function WaitingStartScreen(props: { state: StateView }) {
       <Show when={typeof props.state.nextChangeMs === "number"}>
         <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} totalMs={props.state.startDelayMs} label="第 1 問の開始まで" />
       </Show>
-      <section class="rules-box" aria-labelledby="rules-heading">
-        <h2 class="subhead" id="rules-heading">本番の進め方</h2>
-        <ul class="rules-list">
-          <li>本番は {props.state.totalQuestions} 問です。1 問 {TIME_LIMIT_MS / 1000} 秒で、4 つの選択肢から 1 つを押します。</li>
-          <li>正解は 1 問 10 点です。時間切れは 0 点です。</li>
-          <li>判定と解説は、全員の回答が締め切られたあとに同時に表示されます。</li>
-          <li>同じ点数なら、回答時間の合計が短い人が上位です。</li>
-          <li>画面は自動で進みます。本番の途中で閉じても、完走前なら同じ名前で戻れます。</li>
-        </ul>
-      </section>
+      <QuizRules totalQuestions={props.state.totalQuestions} />
     </section>
   );
 }
