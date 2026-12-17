@@ -85,6 +85,8 @@ describe("最終結果", () => {
       open?.click();
       await vi.advanceTimersByTimeAsync(0);
       expect(document.querySelector(".capture-only")).toBeNull();
+      expect(document.body.textContent).toContain("みんなで話そう");
+      expect(document.body.textContent).toContain("節約のためにやめた習慣");
       const share = document.querySelector("[data-share]");
       expect(share).toBeTruthy();
       expect((share?.parentElement as HTMLElement | null)?.hidden).toBe(true);

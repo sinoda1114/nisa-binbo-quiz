@@ -693,7 +693,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       await expect(firstPage.getByRole("button", { name: "X に投稿する" })).toBeVisible();
       await firstPage.getByRole("button", { name: "問題を復習する" }).click();
       await expect(firstPage.getByRole("heading", { name: "問題の振り返り" })).toBeVisible();
-      await expect(firstPage.getByRole("heading", { name: "問題と答え" })).toBeVisible();
+      await expect(firstPage.getByRole("heading", { name: "問題を振り返って話そう" })).toBeVisible();
       await expect(firstPage.locator(".review-list > li")).toHaveCount(TOTAL);
       await firstPage.getByRole("button", { name: "最終結果に戻る" }).first().click();
       await expect(firstPage.getByRole("heading", { name: "結果発表" })).toBeVisible();
