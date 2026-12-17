@@ -83,15 +83,15 @@ describe("待機と判定の案内", () => {
     }
   });
 
-  test("開始前の待機画面に本番の進め方と開始までのカウントダウンを出す", async () => {
+  test("開始前の待機画面にクイズのルールと流れと開始までのカウントダウンを出す", async () => {
     vi.useFakeTimers();
     const waiting = stateFor({ phase: "waiting-start", nextChangeMs: 7_000 });
     const { dispose } = await renderApp(waiting);
     try {
-      expect(document.body.textContent).toContain("本番の進め方");
+      expect(document.body.textContent).toContain("クイズのルールと流れ");
       expect(document.body.textContent).toContain("本番は 10 問");
-      expect(document.body.textContent).toContain("1 問 20 秒");
-      expect(document.body.textContent).toContain("正解は 1 問 10 点");
+      expect(document.body.textContent).toContain("回答時間は 20 秒");
+      expect(document.body.textContent).toContain("正解は10点");
       expect(document.querySelector(".advance-count-number")?.textContent).toBe("7");
       expect(document.querySelector(".advance-meter")?.getAttribute("role")).toBe("progressbar");
     } finally {

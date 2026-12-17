@@ -213,7 +213,7 @@ async function practice(p: Participant) {
   if (p.plan.practice === "stay-interstitial") return;
   await page.getByRole("button", { name: "本番の待機画面へ進む" }).click();
   await expect(page.getByRole("heading", { name: `${p.name} さん、準備できました` })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "本番の進め方" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "クイズのルールと流れ" })).toBeVisible();
 }
 
 async function waitForQuestion(page: Page, q: number, timeout: number) {
