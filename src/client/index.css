@@ -399,6 +399,14 @@ input {
   animation: stamp-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+.stamp.correct::before {
+  content: "◯ ";
+}
+
+.stamp.wrong:not(.timeout)::before {
+  content: "× ";
+}
+
 .stamp.correct {
   color: var(--ok);
 }

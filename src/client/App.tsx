@@ -712,7 +712,7 @@ export function FeedbackScreen(props: {
     <Show when={!(showPreMain() && result()?.isPractice)} fallback={preMain}>
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
-      <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true }}>
+      <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true, timeout: result()?.timedOut === true }}>
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
       </div>
       <Show when={!result()?.isPractice && props.state.nextChangeMs !== undefined}>
