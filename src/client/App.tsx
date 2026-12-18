@@ -348,6 +348,10 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
 export function QuizRules(props: { solo?: boolean; totalQuestions?: number }) {
   return <section class="rules-box" aria-label="クイズのルール">
     <h2 class="subhead">クイズのルールと流れ</h2>
+    <div class="rules-flow" aria-label="1問の流れ">
+      <div class="rules-flow-step"><span>① 問題に答える</span><strong>{TIME_LIMIT_MS / 1000} 秒</strong></div>
+      <div class="rules-flow-step"><span>② 判定と解説</span><strong>{FEEDBACK_MS / 1000} 秒</strong></div>
+    </div>
     <ul class="rules-list">
       <li>まず練習を1問行い、そのあと本番は {props.totalQuestions ?? 10} 問です。</li>
       <li>各問題は4択で、回答時間は {TIME_LIMIT_MS / 1000} 秒です。</li>
