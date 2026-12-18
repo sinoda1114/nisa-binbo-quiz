@@ -285,19 +285,9 @@ input {
 }
 
 .meter {
-  height: 4px;
+  height: 6px;
   margin-top: -0.7rem;
-  overflow: hidden;
-  background: rgb(28 20 14 / 0.12);
-}
-
-.meter::after {
-  content: "";
-  display: block;
-  width: var(--fill);
-  height: 100%;
-  background: var(--vermillion);
-  transition: width 100ms linear;
+  background: linear-gradient(to right, var(--vermillion) 0 var(--fill), #ded7cc var(--fill) 100%);
 }
 
 .practice-note {
@@ -339,8 +329,10 @@ input {
   text-align: left;
 }
 
-.btn-choice:hover:not(:disabled) {
-  background: rgb(28 20 14 / 0.05);
+@media (hover: hover) and (pointer: fine) {
+  .btn-choice:hover:not(:disabled) {
+    background: rgb(28 20 14 / 0.05);
+  }
 }
 
 .btn-choice.is-selected {
@@ -863,18 +855,7 @@ input {
 
 .advance-meter {
   height: 0.55rem;
-  overflow: hidden;
-  border: 1px solid rgb(28 20 14 / 0.32);
-  background: rgb(28 20 14 / 0.1);
-}
-
-.advance-meter::after {
-  content: "";
-  display: block;
-  width: var(--fill);
-  height: 100%;
-  background: var(--vermillion);
-  transition: width 180ms linear;
+  background: linear-gradient(to right, var(--vermillion) 0 var(--fill), #ded7cc var(--fill) 100%);
 }
 
 .advance-caption {
@@ -1066,3 +1047,8 @@ input {
 .capture-only {
   display: none !important;
 }
+
+.rules-flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin: 0.75rem 0; }
+.rules-flow-step { padding: 0.65rem; border: 1px solid var(--line); background: var(--paper); }
+.rules-flow-step strong { display: block; color: var(--vermillion); font-size: 1.15rem; }
+.rules-flow-step span { display: block; font-size: 0.85rem; }
