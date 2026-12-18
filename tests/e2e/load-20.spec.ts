@@ -258,7 +258,7 @@ async function answerOnScreen(p: Participant, run: QuestionRun, mark: Exclude<Ma
   expect(body.state.phase).toBe("answer-wait");
   expect(body.state.lastResult).toBeNull();
   await expect(page.getByRole("heading", { name: `第 ${run.q} 問の締切を待っています` })).toBeVisible();
-  await expect(page.locator(".advance-meter")).toBeVisible();
+  await expect(page.locator(".advance-meter")).toHaveCount(0);
 }
 
 /** 役割 C: 出題中に Cookie を消し、別の端末から開き直したのと同じ状態で名前を入れて戻る */
@@ -321,7 +321,7 @@ async function answerAfterOfflineFailure(p: Participant, run: QuestionRun, mark:
   expect(body.result, `${p.name} に締切前の判定が返った`).toBeNull();
   expect(body.state.phase).toBe("answer-wait");
   await expect(page.getByRole("heading", { name: `第 ${run.q} 問の締切を待っています` })).toBeVisible();
-  await expect(page.locator(".advance-meter")).toBeVisible();
+  await expect(page.locator(".advance-meter")).toHaveCount(0);
   await expect(page.getByText(OFFLINE_WARNING, { exact: false })).toHaveCount(0, { timeout: 10_000 });
 }
 
@@ -370,7 +370,7 @@ async function expectFeedback(p: Participant, run: QuestionRun) {
   await expect(page.locator(".kicker", { hasText: `第 ${run.q} 問の判定` }), `${p.name} の第 ${run.q} 問の判定`).toBeVisible({ timeout });
   await expect(page.locator(".stamp"), `${p.name} の第 ${run.q} 問の判定`).toHaveText(stampText(mark));
   await expect(page.locator(".answer-text")).toHaveText(correctText(run.q));
-  await expect(page.locator(".advance-meter")).toBeVisible();
+  await expect(page.locator(".advance-meter")).toHaveCount(0);
   if (mark === "T") {
     await expect(page.getByText(/^あなたの答え:/)).toHaveCount(0);
   } else {

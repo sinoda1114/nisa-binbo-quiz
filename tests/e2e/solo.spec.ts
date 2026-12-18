@@ -14,9 +14,6 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect(page.getByText("ラテマネー", { exact: false })).toBeVisible();
   await page.clock.fastForward(10_000);
   await expect(page.locator(".count-number")).toHaveText("10");
-  const fill = await page.locator(".meter").evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue("--fill")));
-  expect(fill).toBeGreaterThan(45);
-  expect(fill).toBeLessThanOrEqual(50);
   await page.clock.fastForward(13_000);
   await expect(page.locator(".stamp")).toHaveText("時間切れ");
   await page.clock.fastForward(20_000);

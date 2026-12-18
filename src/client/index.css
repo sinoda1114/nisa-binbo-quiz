@@ -287,7 +287,17 @@ input {
 .meter {
   height: 6px;
   margin-top: -0.7rem;
-  background: linear-gradient(to right, var(--vermillion) 0 var(--fill), #ded7cc var(--fill) 100%);
+  background: #ded7cc;
+  overflow: hidden;
+}
+
+.meter::after {
+  content: "";
+  display: block;
+  width: var(--fill);
+  height: 100%;
+  background: var(--vermillion);
+  transition: width 100ms linear;
 }
 
 .practice-note {
