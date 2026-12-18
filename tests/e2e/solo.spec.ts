@@ -7,7 +7,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await page.getByRole("button", { name: "練習を始める" }).click();
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   await expect(page.locator(".count-number")).toHaveText("20");
-  await expect(page.locator(".meter")).toHaveCount(0);
+  await expect(page.locator(".meter")).toBeVisible();
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await expect(page.locator(".stamp")).toHaveText("正解");
   await page.getByRole("button", { name: "次へ進む" }).click();
@@ -21,7 +21,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   for (let i = 1; i < 10; i++) {
     await page.locator(".btn-choice").first().click();
     await expect(page.getByRole("heading", { name: `第 ${i + 1} 問の締切を待っています` })).toBeVisible();
-    await expect(page.getByText("回答の締切まで")).toHaveCount(0);
+    await expect(page.getByText("回答の締切まで")).toBeVisible();
     await page.clock.fastForward(23_000);
     await expect(page.locator(".stamp")).toBeVisible();
     await page.clock.fastForward(20_000);

@@ -104,7 +104,7 @@ describe("待機と判定の案内", () => {
     const waiting = stateFor({ phase: "answer-wait", questionNumber: 4, nextChangeMs: 5_000 });
     const { dispose } = await renderApp(waiting);
     try {
-      expect(document.querySelector(".advance-count-number")).toBeNull();
+      expect(document.querySelector(".advance-count-number")?.textContent).toBe("2");
       expect(document.querySelector(".advance-meter")).toBeNull();
     } finally {
       dispose();

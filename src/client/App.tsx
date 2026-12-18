@@ -1,6 +1,6 @@
 import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { ExplanationFigureData, RankingSummary, StateView } from "../shared/types";
-import { FEEDBACK_MS, TIME_LIMIT_MS } from "../shared/timing";
+import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
 import { sendAnswerWithRetry } from "./answer-retry";
 import { ResultShare } from "./ResultShare";
@@ -395,6 +395,10 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
       <div class="notice">
         <p class="lead">{props.solo ? "回答の受付が終わると、正解・不正解の判定と解説が表示されます。" : "全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。"}</p>
       </div>
+      <Show when={typeof props.state.nextChangeMs === "number"}>
+        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" />
+        <p class="fineprint">締切後、通信のための3秒が過ぎると判定が表示されます。</p>
+      </Show>
     </section>
   );
 }
@@ -488,6 +492,7 @@ export function QuestionScreen(props: {
           <span class="count-unit">秒</span>
         </div>
       </div>
+      <div class="meter" style={{ "--fill": `${Math.min(100, (leftMs() / TIME_LIMIT_MS) * 100)}%` }} />
       <Show when={isPractice()}>
         <p class="practice-stamp">練習です</p>
         <p class="practice-note" id="practice-note">答えは点数に入りません</p>
