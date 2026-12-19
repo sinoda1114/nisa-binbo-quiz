@@ -60,7 +60,7 @@ export function SoloApp() {
     if (index >= 0) {
       if (result.correct) score += 10;
       totalTimeMs += elapsedMs;
-      answers.push({ qid: result.qid, outcome: result.timedOut ? "timeout" : result.correct ? "correct" : "wrong", questionText: state()?.question?.text, chosenText: result.chosenText, correctText: result.correctText });
+      answers.push({ qid: result.qid, outcome: result.timedOut ? "timeout" : result.correct ? "correct" : "wrong", questionText: state()?.question?.text, chosenText: result.chosenText, correctText: result.correctText, explanation: result.explanation, figure: result.figure, figureShares: result.figureShares, explanationFigureData: result.explanationFigureData });
     }
     setState({ ...base(), phase: "feedback", lastResult: result, nextChangeMs: index < 0 ? undefined : FEEDBACK_MS });
     if (index >= 0) timer = window.setTimeout(advance, FEEDBACK_MS);

@@ -853,13 +853,14 @@ function AnswerReview(props: { state: StateView }) {
   const detailed = createMemo(() => (props.state.summary?.answers ?? [])
     .map((answer, index) => ({ answer, number: index + 1 }))
     .filter((entry) => typeof entry.answer.questionText === "string" && typeof entry.answer.correctText === "string"));
+  const [reviewIndex, setReviewIndex] = createSignal(0);
   const chosenText = (answer: { chosenText?: string | null; outcome: string }) => answer.chosenText ?? (answer.outcome === "timeout" ? "時間切れ" : "答えていません");
   return (
     <Show when={detailed().length > 0}>
       <section class="review-section" aria-labelledby="review-heading">
         <h2 class="subhead" id="review-heading">問題を振り返って話そう</h2>
         <ol class="review-list">
-          <Index each={detailed()}>
+          <Index each={detailed().slice(reviewIndex(), reviewIndex() + 1)}>
             {(entry) => {
               const answer = () => entry().answer;
               const outcome = () => outcomeLabel(answer().outcome);
@@ -880,6 +881,13 @@ function AnswerReview(props: { state: StateView }) {
                       <dd>{answer().correctText}</dd>
                     </div>
                   </dl>
+                  <Show when={answer().explanation}>
+                    {(text) => <section class="explanation" aria-label="解説"><h3>解説</h3>
+                      <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
+                      <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
+                      <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
+                    </section>}
+                  </Show>
                   <Show when={DISCUSSION_TOPICS[answer().qid]}>
                     {(topic) => <p class="review-discussion"><strong>みんなで話そう：</strong>{topic()}</p>}
                   </Show>
@@ -888,6 +896,11 @@ function AnswerReview(props: { state: StateView }) {
             }}
           </Index>
         </ol>
+        <nav class="review-nav" aria-label="問題の切り替え">
+          <button class="btn btn-secondary" type="button" disabled={reviewIndex() === 0} onClick={() => { setReviewIndex(reviewIndex() - 1); }}>前の問題</button>
+          <span>{reviewIndex() + 1} / {detailed().length}</span>
+          <button class="btn btn-secondary" type="button" disabled={reviewIndex() >= detailed().length - 1} onClick={() => { setReviewIndex(reviewIndex() + 1); }}>次の問題</button>
+        </nav>
       </section>
     </Show>
   );
@@ -954,9 +967,6 @@ export function ResultScreen(props: { state: StateView }) {
           <button class="btn btn-secondary review-open" type="button" onClick={() => setMode("review")}>
             問題を復習する
           </button>
-          <div class="capture-only" aria-hidden="true">
-            <AnswerReview state={props.state} />
-          </div>
         </Show>
         <p class="fineprint">{DISCLAIMER}</p>
       </Show>

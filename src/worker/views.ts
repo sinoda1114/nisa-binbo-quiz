@@ -64,6 +64,10 @@ export function finishSummary(answers: readonly Answer[], visibleQuestions: numb
         questionText: q.text,
         chosenText: answer?.choiceIndex == null ? null : (q.choices[answer.choiceIndex] ?? null),
         correctText: q.choices[q.answerIndex],
+        explanation: q.explanation,
+        figure: q.figure,
+        figureShares: q.figure === "wealth-pyramid" ? [...WEALTH_PYRAMID_SHARES] : undefined,
+        explanationFigureData: q.explanationFigure ? explanationFigureData(q.explanationFigure) : undefined,
       };
     }),
   };
