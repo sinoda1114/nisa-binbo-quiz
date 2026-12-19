@@ -940,7 +940,7 @@ export function ResultScreen(props: { state: StateView }) {
         <p class="kicker">最終結果</p>
         <h1 class="headline" tabindex="-1" ref={headingRef}>結果発表</h1>
         <div class="score-card final">
-          <span class="score-label">あなたの得点</span>
+          <span class="score-label">{props.state.nickname ? `${props.state.nickname}さんの得点` : "あなたの得点"}</span>
           <strong>{props.state.summary?.score ?? 0}点</strong>
         </div>
         <Show when={props.state.ranking?.summary.me ?? props.state.ranking?.summary.top.find((entry) => entry.isMe)}>
