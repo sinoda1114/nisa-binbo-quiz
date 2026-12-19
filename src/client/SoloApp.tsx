@@ -8,6 +8,7 @@ type SoloQuestion = { qid: string; text: string; choices: string[]; figure?: Que
 export function SoloApp() {
   const [state, setState] = createSignal<StateView | null>(null);
   const [started, setStarted] = createSignal(false);
+  const [nickname, setNickname] = createSignal("");
   const [error, setError] = createSignal("");
   let index = -1;
   let deadline = 0;
@@ -24,7 +25,7 @@ export function SoloApp() {
   let elapsedMs = 0;
 
   const base = (): StateView => ({
-    phase: index < 0 ? "practice" : "question", eventStatus: "open", nickname: null,
+    phase: index < 0 ? "practice" : "question", eventStatus: "open", nickname: nickname().trim() || null,
     step: index + 1, questionNumber: index < 0 ? null : index + 1, totalQuestions: 10,
     question: null, lastResult: null, ranking: null, summary: null,
   });
@@ -100,7 +101,7 @@ export function SoloApp() {
 
   const noop = async () => {};
   return <main class="desk">
-    <Show when={started()} fallback={<section class="sheet"><p class="kicker">一人用</p><h1 class="title">NISA貧乏クイズ</h1><QuizRules solo /><button class="btn btn-primary" type="button" onClick={() => { setStarted(true); void loadQuestion(-1); }}>練習を始める</button></section>}>
+    <Show when={started()} fallback={<section class="sheet"><p class="kicker">一人用</p><h1 class="title">NISA貧乏クイズ</h1><QuizRules solo /><label class="field"><span>お名前（12文字まで・任意）</span><input value={nickname()} onInput={(event) => setNickname(event.currentTarget.value)} maxlength="12" autocomplete="nickname" placeholder="例: 篠田" /></label><button class="btn btn-primary" type="button" onClick={() => { setStarted(true); void loadQuestion(-1); }}>練習を始める</button></section>}>
     <Show when={state()} fallback={<section class="sheet"><p class="lead">問題を読み込んでいます…</p></section>}>
       {(current) => <Switch>
         <Match when={current().phase === "practice" || current().phase === "question"}>

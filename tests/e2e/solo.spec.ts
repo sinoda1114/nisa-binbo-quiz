@@ -4,6 +4,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await page.clock.install();
   await page.goto("/solo");
   await expect(page.getByText("クイズのルールと流れ")).toBeVisible();
+  await page.getByLabel("お名前（12文字まで・任意）").fill("篠田");
   await page.getByRole("button", { name: "練習を始める" }).click();
   await expect(page.getByText("練習です", { exact: true }).first()).toBeVisible();
   await expect(page.locator(".count-number")).toHaveText("20");
@@ -28,6 +29,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
     if (i < 9) await expect(page.locator(".quiz-topline .kicker")).toHaveText(`第 ${i + 2} 問 / 10 問`);
   }
   await expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible();
+  await expect(page.getByText("篠田さんの得点")).toBeVisible();
 });
 
 test("回答の通信中に時間切れになっても二重に送信しない", async ({ page }) => {
