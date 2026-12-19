@@ -101,7 +101,7 @@ describe("最終結果", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(document.body.textContent).toContain("結果発表");
       expect(document.querySelector(".result-sheet > .review-section")).toBeNull();
-      expect(document.querySelector(".capture-only .review-section")).toBeTruthy();
+      expect(document.querySelector(".capture-only .review-section")).toBeNull();
       expect(document.querySelector("[data-action='save-result-image']")).toBeTruthy();
     } finally {
       dispose();

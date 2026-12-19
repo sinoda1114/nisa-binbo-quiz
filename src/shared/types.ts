@@ -109,7 +109,7 @@ export interface FinishSummary {
   totalTimeMs: number;
   /** 本番の全問ぶん、問題の順に並ぶ。問題と答えは結果を保存できるように添える。
    *  デプロイ切替中の旧サーバーは詳細を返さないので、画面は欠けていても動く */
-  answers: { qid: string; outcome: QuestionOutcome; questionText?: string; chosenText?: string | null; correctText?: string }[];
+  answers: { qid: string; outcome: QuestionOutcome; questionText?: string; chosenText?: string | null; correctText?: string; explanation?: string; figure?: QuestionFigureId; figureShares?: number[]; explanationFigureData?: ExplanationFigureData }[];
 }
 
 export interface StateView {

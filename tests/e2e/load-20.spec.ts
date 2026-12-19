@@ -694,7 +694,9 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       await firstPage.getByRole("button", { name: "問題を復習する" }).click();
       await expect(firstPage.getByRole("heading", { name: "問題の振り返り" })).toBeVisible();
       await expect(firstPage.getByRole("heading", { name: "問題を振り返って話そう" })).toBeVisible();
-      await expect(firstPage.locator(".review-list > li")).toHaveCount(TOTAL);
+      await expect(firstPage.locator(".review-list > li")).toHaveCount(1);
+      await firstPage.getByRole("button", { name: "次の問題" }).click();
+      await expect(firstPage.locator(".review-q")).toHaveText("第 2 問");
       await firstPage.getByRole("button", { name: "最終結果に戻る" }).first().click();
       await expect(firstPage.getByRole("heading", { name: "結果発表" })).toBeVisible();
       await expect(firstPage.getByRole("button", { name: "結果を画像で保存" })).toBeVisible();
