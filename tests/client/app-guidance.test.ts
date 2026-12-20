@@ -102,10 +102,14 @@ describe("待機と判定の案内", () => {
     const state = feedbackState();
     state.questionNumber = 4;
     state.lastResult = { ...state.lastResult!, qid: "q4", explanationFigureData: explanationFigureData("tsumitate-sim") };
-    const { dispose } = await renderApp(state);
+    const { dispose, fetchMock } = await renderApp(state);
     try {
       expect(document.querySelector(".expl-figure svg")).not.toBeNull();
       expect(document.querySelector(".expl-figure")?.textContent).toContain("889");
+      fetchMock.mockImplementation(async () => ok({ ...state, step: 20, questionNumber: 7, lastResult: { ...state.lastResult!, qid: "q7", explanationFigureData: explanationFigureData("rule-of-72") } }));
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(document.querySelector(".expl-figure")?.textContent).toContain("2倍になる年数");
+      expect(document.querySelector(".expl-figure")?.textContent).not.toContain("889");
     } finally {
       dispose();
     }
