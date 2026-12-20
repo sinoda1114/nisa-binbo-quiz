@@ -346,7 +346,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
   );
 }
 
-export function QuizRules(props: { solo?: boolean; totalQuestions?: number }) {
+export function QuizRules(props: { solo?: boolean; totalQuestions?: number; afterPractice?: boolean }) {
   return <section class="rules-box" aria-label="クイズのルール">
     <h2 class="subhead">クイズのルールと流れ</h2>
     <div class="rules-flow" aria-label="1問の流れ">
@@ -354,7 +354,7 @@ export function QuizRules(props: { solo?: boolean; totalQuestions?: number }) {
       <div class="rules-flow-step"><span>② 判定と解説</span><strong>{FEEDBACK_MS / 1000} 秒</strong></div>
     </div>
     <ul class="rules-list">
-      <li>まず練習を1問行い、そのあと本番は {props.totalQuestions ?? 10} 問です。</li>
+      <li>{props.afterPractice ? "ここから" : "まず練習を1問行い、そのあと"}本番は {props.totalQuestions ?? 10} 問です。</li>
       <li>各問題は4択で、回答時間は {TIME_LIMIT_MS / 1000} 秒です。</li>
       <li>正解は10点、不正解・時間切れは0点です。</li>
       <li>締切後に判定と解説が表示され、{FEEDBACK_MS / 1000} 秒後に次へ進みます。</li>
@@ -379,7 +379,6 @@ function WaitingStartScreen(props: { state: StateView }) {
       <Show when={typeof props.state.nextChangeMs === "number"}>
         <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} label="第 1 問の開始まで" />
       </Show>
-      <QuizRules totalQuestions={props.state.totalQuestions} />
     </section>
   );
 }
@@ -679,8 +678,9 @@ export function FeedbackScreen(props: {
       <p class="kicker">練習終了</p>
       <h1 class="headline" tabindex="-1" ref={preMainRef}>ここから本番です</h1>
       <div class="notice">
-        <p class="lead">次から {props.state.totalQuestions} 問はすべて採点されます。全員で同時に始めるので、準備ができたら進んでください。</p>
+        <p class="lead">本番のルールを確認したら、待機画面へ進んでください。最初の問題は司会の合図で全員同時に始まります。</p>
       </div>
+      <QuizRules totalQuestions={props.state.totalQuestions} afterPractice />
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
