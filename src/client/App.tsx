@@ -539,12 +539,14 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
   let deadlineAt = 0;
   let lastKey: unknown;
+  let zeroCalled = false;
   createEffect(() => {
     const key = props.resetKey;
     const ms = props.nextChangeMs;
     if (key !== lastKey) {
       lastKey = key;
       deadlineAt = 0;
+      zeroCalled = false;
     }
     if (typeof ms !== "number" || !Number.isFinite(ms)) {
       setLeftMs(null);
@@ -552,7 +554,7 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
     }
     const estimate = performance.now() + ms;
     deadlineAt = deadlineAt === 0 ? estimate : Math.min(deadlineAt, estimate);
-    const tick = () => { const remaining = Math.max(0, deadlineAt - performance.now()); setLeftMs(remaining); if (remaining === 0) props.onZero?.(); };
+    const tick = () => { const remaining = Math.max(0, deadlineAt - performance.now()); setLeftMs(remaining); if (remaining === 0 && !zeroCalled) { zeroCalled = true; props.onZero?.(); } };
     tick();
     const interval = setInterval(tick, 200);
     onCleanup(() => clearInterval(interval));
