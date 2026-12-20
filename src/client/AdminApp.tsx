@@ -1,7 +1,8 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { ADMIN_TOKEN_UNTHROTTLED_LENGTH, isAdminTokenFormat } from "../shared/admin-token";
 import { adminStepLabel, adminTokenErrorMessage } from "./admin-ui-logic";
-import type { AdminStats, EventStatus } from "../shared/types";
+import type { AdminReview, AdminStats, EventStatus } from "../shared/types";
+import { AdminReviewView } from "./AdminReview";
 
 const START_REJECT_MESSAGES: Record<string, string> = {
   closing: "結果の発表を処理しています。終わってからもう一度押してください",
@@ -127,6 +128,10 @@ export function AdminApp() {
   const [resetMessage, setResetMessage] = createSignal("");
   const [resetError, setResetError] = createSignal("");
   const [resetGeneration, setResetGeneration] = createSignal<number | null>(null);
+  const [reviewOpen, setReviewOpen] = createSignal(false);
+  const [review, setReview] = createSignal<AdminReview | null>(null);
+  const [reviewLoading, setReviewLoading] = createSignal(false);
+  const [reviewError, setReviewError] = createSignal("");
   let resetBoxRef!: HTMLDetailsElement;
   createEffect(() => {
     if (!signedIn()) {
@@ -135,6 +140,9 @@ export function AdminApp() {
       setResetMessage("");
       setResetError("");
       setResetGeneration(null);
+      setReviewOpen(false);
+      setReview(null);
+      setReviewError("");
     }
   });
   let session = 0;
@@ -419,6 +427,21 @@ export function AdminApp() {
     setResetAnswer(value);
   }
 
+  async function openReview() {
+    setReviewOpen(true);
+    setReviewError("");
+    // 問題は開くたびに取り直す。管理画面を開いたままデプロイが入っても、古い問題のまま進行しない
+    setReview(null);
+    setReviewLoading(true);
+    try {
+      setReview(await adminRequest<AdminReview>("/api/admin/review", token()));
+    } catch {
+      setReviewError("問題の振り返りを読み込めませんでした。通信を確かめて、もう一度開いてください");
+    } finally {
+      setReviewLoading(false);
+    }
+  }
+
   async function resetAll() {
     const current = stats();
     if (!current) return;
@@ -529,6 +552,18 @@ export function AdminApp() {
         </Show>
         <Show when={signedIn()}>
           <p><a href="/presenter" target="_blank" rel="noopener">進行画面を開く（別タブ）</a></p>
+          <Show when={reviewOpen()}>
+            <Show when={review()} fallback={
+              <div>
+                <Show when={reviewLoading()}><p class="fineprint">問題の振り返りを読み込んでいます</p></Show>
+                <Show when={reviewError()}><p class="error" role="alert">{reviewError()}</p></Show>
+                <button class="btn" type="button" onClick={() => setReviewOpen(false)}>管理に戻る</button>
+              </div>
+            }>
+              {(data) => <AdminReviewView review={data()} questionStats={stats()?.questions ?? []} onClose={() => setReviewOpen(false)} />}
+            </Show>
+          </Show>
+          <Show when={!reviewOpen()}>
           <div class="admin-status">
             <span>状態</span>
             <strong>{stats() ? EVENT_STATUS_LABELS[stats()!.eventStatus] : "確認中"}</strong>
@@ -566,6 +601,9 @@ export function AdminApp() {
               }}
             >
               結果を発表
+            </button>
+            <button class="btn" type="button" disabled={busy() !== "" || stats() === null} onClick={() => void openReview()}>
+              問題の振り返り
             </button>
             <button class="btn" type="button" disabled={busy() !== "" || stats() === null} onClick={() => void logout()}>
               ログアウト
@@ -623,6 +661,7 @@ export function AdminApp() {
                 </section>
               </>
             )}
+          </Show>
           </Show>
         </Show>
         <Show when={error()}>

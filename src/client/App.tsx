@@ -1,5 +1,6 @@
 import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { ExplanationFigureData, RankingSummary, StateView } from "../shared/types";
+import { DISCUSSION_TOPICS } from "../shared/discussion-topics";
 import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
 import { sendAnswerWithRetry } from "./answer-retry";
@@ -826,19 +827,6 @@ function AnswerOutcomes(props: { state: StateView }) {
     </ol>
   );
 }
-
-const DISCUSSION_TOPICS: Record<string, string> = {
-  q1: "節約のためにやめた習慣はありますか？ 逆に、やめたくない習慣はありますか？",
-  q2: "今年はふるさと納税で何をもらいましたか？ おすすめの返礼品はありますか？",
-  q3: "ウエル活をしたことはありますか？ 他におすすめの買い物の節約術はありますか？",
-  q4: "10年前の自分にひとこと言えるなら、何と言いますか？ 投資を始めたきっかけは何でしたか？",
-  q5: "婚活で資産はアピールになると思いますか？ くらまさんにアドバイスするなら何と言いますか？",
-  q6: "将来、どんな働き方をしたいですか？ FIREを目指したいと思いますか？",
-  q7: "自分の資産が2倍になるまで、何年くらいかかりそうですか？",
-  q8: "次はどの層を目指したいですか？",
-  q9: "迷わず使っていいお金があったら、何に使いたいですか？",
-  q10: "NISAを始めて、税金のことを意識するようになりましたか？",
-};
 
 function AnswerReview(props: { state: StateView }) {
   const detailed = createMemo(() => (props.state.summary?.answers ?? [])

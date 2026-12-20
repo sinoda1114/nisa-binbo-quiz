@@ -12,6 +12,7 @@ import { parseNickname } from "./name";
 import { normalizeRoomState } from "./room-state";
 import { matchesSecret } from "./secret-match";
 import { soloAnswer, soloQuestion } from "./solo-quiz";
+import { adminReview } from "./views";
 import { JOIN_CODE_MAX, answerBody, joinBody, nextBody, removeBody, resetBody, startBody, statusBody } from "./schemas";
 
 export { EventRoom } from "./event-room";
@@ -362,6 +363,9 @@ admin.use(async (c, next) => {
 });
 
 admin.get("/stats", async (c) => c.json(await room(c).adminStats()));
+
+// 問題の振り返りは静止データなので部屋を介さず返す。正解を含むが、ここまで来るには管理の認証が要る
+admin.get("/review", (c) => c.json(adminReview()));
 admin.get("/presenter", async (c) => c.json(await room(c).presenterView()));
 
 admin.post("/status", async (c) => {

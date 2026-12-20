@@ -156,6 +156,25 @@ export interface AdminStats {
   syncStarted?: boolean;
 }
 
+/** 管理画面の問題の振り返りに返す 1 問ぶん。正解を含むので、認証済みの管理 API でだけ返す */
+export interface AdminReviewQuestion {
+  qid: string;
+  text: string;
+  /** 元の並びの選択肢（参加者ごとのシャッフルはしない） */
+  choices: string[];
+  correctIndex: number;
+  explanation: string;
+  figure?: QuestionFigureId;
+  figureShares?: number[];
+  explanationFigureData?: ExplanationFigureData;
+  visualExplanation?: VisualExplanation;
+}
+
+/** GET /api/admin/review の応答。本番の全問ぶん、出題の順に並ぶ */
+export interface AdminReview {
+  questions: AdminReviewQuestion[];
+}
+
 export type ApiErrorCode =
   | "not-open"
   | "already-joined"
