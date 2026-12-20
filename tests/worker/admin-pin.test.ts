@@ -4,7 +4,7 @@ import { ADMIN_GLOBAL_MAX_FAILURES, ADMIN_PIN_CUMULATIVE_MAX_FAILURES } from "..
 import { hmacSha256Hex } from "../../src/worker/cookie";
 import { EVENT_ID } from "../../src/worker/event-id";
 import type { Env } from "../../src/worker/env";
-import { RESET_ANSWER, adminRequest, resetAll} from "./helpers";
+import { adminRequest, resetAll} from "./helpers";
 
 const PIN = "13572468";
 const RECOVERY_TOKEN = "recovery-token-0123456789abcdef0123456789";
@@ -22,18 +22,9 @@ async function requestAdminPin(path: string, token: string, ip: string): Promise
   return requestWithSecret(path, token, { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN }, ip);
 }
 
-/** リセットのテストで使う現在の世代。誤答の計上より先に世代が照合されるので、確認時点の値が要る */
-async function fetchGeneration(envObj: Env, token: string, ip: string): Promise<number> {
-  const res = await workerApp.fetch(
-    new Request(`${ORIGIN}/api/admin/stats`, { headers: { Authorization: `Bearer ${token}`, "CF-Connecting-IP": ip } }),
-    envObj,
-  );
-  return ((await res.json()) as { generation: number }).generation;
-}
-
 beforeEach(async () => {
   // イベントのリセットは本番と同じく認証記録を残すので、テストの分離は専用の RPC で行う。
-  // 回答の完全ロックが残ったままだとリセット自体が 403 になるので、認証記録の消去を先に行う
+  // PIN の失敗回数やロックが残ったままだと前のテストの影響が出るので、認証記録の消去を先に行う
   const { env } = await import("cloudflare:workers");
   await (env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(EVENT_ID)) as unknown as { testOnlyClearAdminAuth(): void }).testOnlyClearAdminAuth();
   const res = await resetAll();
@@ -62,7 +53,6 @@ describe("短い管理 PIN", () => {
     expect(join.status).toBe(500);
   });
 
-
   test("PIN 運用で非常用トークンが無ければ設定ミスとして全経路を止める", async () => {
     const { env } = await import("cloudflare:workers");
     const secretEnv = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: undefined } as Partial<Env>;
@@ -72,7 +62,6 @@ describe("短い管理 PIN", () => {
     const health = await workerApp.fetch(new Request(`${ORIGIN}/api/health`), { ...env, ...secretEnv } as Env);
     expect(health.status).toBe(500);
   });
-
 
   test("正しい PIN の並行要求は照合中の枠だけでは拒否しない", async () => {
     const ip = `198.51.100.${++ipSerial}`;
@@ -101,7 +90,6 @@ describe("短い管理 PIN", () => {
     }
   });
 
-
   test("送信元を変えた失敗も全体の上限で止める", async () => {
     for (let i = 0; i < ADMIN_GLOBAL_MAX_FAILURES; i++) {
       expect((await requestAdminPin("/api/admin/stats", "00000000", `203.0.113.${i}`)).status).toBe(403);
@@ -109,8 +97,6 @@ describe("短い管理 PIN", () => {
     const blocked = await requestAdminPin("/api/admin/stats", PIN, "203.0.113.250");
     expect(blocked.status).toBe(429);
   });
-
-
 
   test("PIN で認証した管理セッションは、その送信元がロックされても使える", async () => {
     const ip = `198.51.100.${++ipSerial}`;
@@ -131,7 +117,6 @@ describe("短い管理 PIN", () => {
     );
     expect(session.status).toBe(200);
   });
-
 
   test("有効な管理セッションでも、添えた Bearer が違えば 403 にする", async () => {
     const ip = `198.51.100.${++ipSerial}`;
@@ -163,7 +148,6 @@ describe("短い管理 PIN", () => {
     expect((await requestWithSecret("/api/admin/stats", PIN, secrets, ip)).status).toBe(429);
     expect((await requestWithSecret("/api/admin/stats", RECOVERY_TOKEN, secrets, ip)).status).toBe(200);
   });
-
 
   test("有効な管理セッションでも、明示した PIN の照合はロックの対象にする", async () => {
     const ip = `198.51.100.${++ipSerial}`;
@@ -222,7 +206,6 @@ describe("短い管理 PIN", () => {
     expect(res.headers.get("Set-Cookie")).toMatch(/Max-Age=0|Expires=/);
   });
 
-
   test("ログアウトは認証なしでも Cookie を消せる", async () => {
     const { env } = await import("cloudflare:workers");
     // 長いトークン運用では管理セッションが発行されず、Cookie も無い。それでも終了できることが必要
@@ -271,7 +254,7 @@ describe("短い管理 PIN", () => {
       new Request(`${ORIGIN}/api/admin/reset`, {
         method: "POST",
         headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-        body: JSON.stringify({ confirm: "RESET", answer: RESET_ANSWER, generation }),
+        body: JSON.stringify({ confirm: "RESET", generation }),
       }),
       { ...env, ...secrets } as Env,
     );
@@ -289,7 +272,7 @@ describe("短い管理 PIN", () => {
       new Request(`${ORIGIN}/api/admin/reset`, {
         method: "POST",
         headers: { Authorization: `Bearer ${PIN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-        body: JSON.stringify({ confirm: "RESET", answer: RESET_ANSWER, generation }),
+        body: JSON.stringify({ confirm: "RESET", generation }),
       }),
       { ...env, ...secrets } as Env,
     );
@@ -302,155 +285,11 @@ describe("短い管理 PIN", () => {
       new Request(`${ORIGIN}/api/admin/reset`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip, Cookie: sessionCookie },
-        body: JSON.stringify({ confirm: "RESET", answer: RESET_ANSWER, generation }),
+        body: JSON.stringify({ confirm: "RESET", generation }),
       }),
       { ...env, ...secrets } as Env,
     );
     expect(((await resetWithSession.json()) as { error: string }).error).toBe("reset-requires-recovery");
-  });
-
-  test("秘密の質問を 3 回間違えると完全にロックされ、正解も受け付けない", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-    const resetWith = (answer: string) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-    // 1 回目と 2 回目は回答の誤り。3 回目の誤りで完全にロックされる
-    for (let i = 0; i < 3; i++) {
-      const res = await resetWith("ちがう小学校");
-      expect(res.status).toBe(403);
-      expect(((await res.json()) as { error: string }).error).toBe("bad-reset-answer");
-    }
-    // 4 回目は正解でもロックで拒否される
-    const locked = await resetWith(RESET_ANSWER);
-    expect(locked.status).toBe(403);
-    expect(((await locked.json()) as { error: string }).error).toBe("reset-locked");
-  });
-
-  test("長い管理トークンの運用でも間違い回答は回数に数える", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const { env } = await import("cloudflare:workers");
-    const longToken = env.ADMIN_TOKEN;
-    expect(longToken.length).toBeGreaterThanOrEqual(32);
-    const generation = await fetchGeneration(env, longToken, ip);
-    const resetWith = (answer: string) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${longToken}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        env,
-      );
-    for (let i = 0; i < 3; i++) {
-      expect((await resetWith("ちがう小学校")).status).toBe(403);
-    }
-    const locked = await resetWith(RESET_ANSWER);
-    expect(((await locked.json()) as { error: string }).error).toBe("reset-locked");
-  });
-
-  test("非常用トークンで入っても間違い回答は回数に数える", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-    const resetWith = (answer: string) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-    for (let i = 0; i < 3; i++) {
-      expect((await resetWith("ちがう小学校")).status).toBe(403);
-    }
-    const locked = await resetWith(RESET_ANSWER);
-    expect(((await locked.json()) as { error: string }).error).toBe("reset-locked");
-  });
-
-  test("間違い回答は送信元を変えても全体で数える", async () => {
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, "203.0.113.0");
-    const resetFrom = async (ip: string, answer: string) => {
-      const res = await workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-      return res;
-    };
-    // 送信元を変えて 3 回間違える。IP を替える攻撃でも全体で 3 回に達する
-    for (let i = 0; i < 3; i++) {
-      expect((await resetFrom(`203.0.113.${i}`, "ちがう小学校")).status).toBe(403);
-    }
-    // 新しい送信元からの正解もロックで拒否される
-    const locked = await resetFrom("203.0.113.6", RESET_ANSWER);
-    expect(((await locked.json()) as { error: string }).error).toBe("reset-locked");
-  });
-
-  test("空白だけの回答の設定は server-misconfigured にする", async () => {
-    const { env } = await import("cloudflare:workers");
-    const res = await workerApp.fetch(
-      new Request(`${ORIGIN}/api/health`, { headers: { "CF-Connecting-IP": `198.51.100.${++ipSerial}` } }),
-      { ...env, ADMIN_RESET_ANSWER: "   " } as Env,
-    );
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { error: string; secret?: string };
-    expect(body.error).toBe("server-misconfigured");
-    expect(body.secret).toBeUndefined();
-  });
-
-  test("シークレットの回答を更新するとロックが解ける", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-    const resetWith = (answer: string) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-    // 3 回間違えて完全にロックする
-    for (let i = 0; i < 3; i++) {
-      expect((await resetWith("ちがう小学校")).status).toBe(403);
-    }
-    expect(((await (await resetWith(RESET_ANSWER)).json()) as { error: string }).error).toBe("reset-locked");
-    // 回答を更新すると別の値として数え直すのでロックは解ける。照合は Durable Object が自分の env で行うので、
-    // 本番でシークレットを入れ替えた状態はバインディングの値を直接変えて真似る。ただし新しい回答で送る必要がある
-    const original = env.ADMIN_RESET_ANSWER;
-    env.ADMIN_RESET_ANSWER = "あたらしい回答";
-    try {
-      const generationAfter = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-      const unlocked = await workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer: "あたらしい回答", generation: generationAfter }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-      expect(unlocked.status).toBe(200);
-    } finally {
-      env.ADMIN_RESET_ANSWER = original;
-    }
   });
 
   test("必須シークレットが欠けていてもログアウトは Cookie を消す", async () => {
@@ -461,35 +300,10 @@ describe("短い管理 PIN", () => {
         headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": `198.51.100.${++ipSerial}` },
         body: "{}",
       }),
-      { ...env, ADMIN_RESET_ANSWER: "" } as Env,
+      { ...env, COOKIE_SECRET: "" } as Env,
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("Set-Cookie")).toContain("__Host-admin=");
-  });
-
-  test("並行して送られた回答も 3 回の上限を超えない", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-    const resetWith = (answer: string) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-    // 異なる誤答 6 つを同時に送る。直列に確定するので、失敗として計上されるのは正確に 3 件で、
-    // 残りはロック済みとして拒否される。バラバラに計上されると 6 件とも誤答になり、上限を超えて照合できる
-    const results = await Promise.all([1, 2, 3, 4, 5, 6].map((i) => resetWith(`ちがう${i}`)));
-    const bodies = await Promise.all(results.map(async (r) => ((await r.json()) as { error?: string }).error));
-    expect(bodies.filter((b) => b === "bad-reset-answer").length).toBe(3);
-    expect(bodies.filter((b) => b === "reset-locked").length).toBe(3);
-    // あらためて正解を送ってもロックされている。並行の中に正解が混ざっても、3 回目の失敗のあとでは消去を実行しない
-    const locked = await resetWith(RESET_ANSWER);
-    expect(((await locked.json()) as { error: string }).error).toBe("reset-locked");
   });
 
   test("IPv6 は /64 へ丸めて数えるので、ホスト部を変えても送信元ごとの上限を回避できない", async () => {
@@ -578,108 +392,32 @@ describe("短い管理 PIN", () => {
     expect(await stub.beginAdminAuth(["global"], "after-cap", cumulativeKey)).toBe(-1);
   });
 
-  test("並べ替えの鍵を更新してもリセット回答のロックは解けない", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-    const resetWith = (answer: string) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-    // 3 回間違えて完全にロックする
-    for (let i = 0; i < 3; i++) {
-      expect((await resetWith("ちがう小学校")).status).toBe(403);
-    }
-    // 並べ替えの鍵だけを更新しても、回答の累計は引き継がれる（ロックは回答の値にだけ紐づく）
-    const original = env.SHUFFLE_SECRET;
-    env.SHUFFLE_SECRET = "rotated-shuffle-secret-0123456789abcdef";
-    try {
-      expect(((await (await resetWith(RESET_ANSWER)).json()) as { error: string }).error).toBe("reset-locked");
-    } finally {
-      env.SHUFFLE_SECRET = original;
-    }
-  });
-
   test("開いた時点より前にリセットがあると、画面からの消去は成立しない", async () => {
     const ip = `198.51.100.${++ipSerial}`;
     const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
     const { env } = await import("cloudflare:workers");
-    const resetWith = (answer: string, generation: number) =>
+    const resetWith = (generation: number) =>
       workerApp.fetch(
         new Request(`${ORIGIN}/api/admin/reset`, {
           method: "POST",
           headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation }),
+          body: JSON.stringify({ confirm: "RESET", generation }),
         }),
         { ...env, ...secrets } as Env,
       );
     const stats = await requestWithSecret("/api/admin/stats", PIN, secrets, ip);
     const generation = ((await stats.json()) as { generation: number }).generation;
     // 画面を開いたあとに別のリセットが成立すると世代が進む
-    expect((await resetWith(RESET_ANSWER, generation)).status).toBe(200);
+    expect((await resetWith(generation)).status).toBe(200);
     // 開いたままの画面からの送信は、世代が変わっているので成立しない
-    const staleRes = await resetWith(RESET_ANSWER, generation);
+    const staleRes = await resetWith(generation);
     expect(staleRes.status).toBe(409);
     expect(((await staleRes.json()) as { error: string }).error).toBe("stale-generation");
     // 新しい世代を送れば成立する
     const stats2 = await requestWithSecret("/api/admin/stats", PIN, secrets, ip);
     const generation2 = ((await stats2.json()) as { generation: number }).generation;
     expect(generation2).toBeGreaterThan(generation);
-    expect((await resetWith(RESET_ANSWER, generation2)).status).toBe(200);
-  });
-
-  test("シークレットの反映がずれている間は消去も誤答の計上もしない", async () => {
-    // ワーカー側だけ新しい回答で動いている状態を真似る。Durable Object はプールの設定のままなので、
-    // 指紋が合わず、再試行を促す応答になる。誤答にも数えないので、反映後の再試行は回数を消費しない
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN, ADMIN_RESET_ANSWER: "rotated-answer-not-yet-in-do" } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const statsRes = await workerApp.fetch(
-      new Request(`${ORIGIN}/api/admin/stats`, { headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "CF-Connecting-IP": ip } }),
-      { ...env, ...secrets } as Env,
-    );
-    const generation = ((await statsRes.json()) as { generation: number }).generation;
-    const res = await workerApp.fetch(
-      new Request(`${ORIGIN}/api/admin/reset`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-        body: JSON.stringify({ confirm: "RESET", answer: "rotated-answer-not-yet-in-do", generation }),
-      }),
-      { ...env, ...secrets } as Env,
-    );
-    expect(res.status).toBe(409);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe("config-skew");
-  });
-
-  test("世代の違う要求は回答の誤り回数に数えない", async () => {
-    const ip = `198.51.100.${++ipSerial}`;
-    const secrets = { ADMIN_TOKEN: PIN, ADMIN_RECOVERY_TOKEN: RECOVERY_TOKEN } as Partial<Env>;
-    const { env } = await import("cloudflare:workers");
-    const generation = await fetchGeneration({ ...env, ...secrets } as Env, RECOVERY_TOKEN, ip);
-    const resetWith = (answer: string, gen: number) =>
-      workerApp.fetch(
-        new Request(`${ORIGIN}/api/admin/reset`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${RECOVERY_TOKEN}`, "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-          body: JSON.stringify({ confirm: "RESET", answer, generation: gen }),
-        }),
-        { ...env, ...secrets } as Env,
-      );
-    // 古い世代に誤答を乗せても 3 回の枠を消費しない。消費すると、受付の再開前に開いた画面や
-    // 遅れて届いた再送だけで、現行のイベントのリセットが永久にロックされてしまう
-    for (let i = 0; i < 3; i++) {
-      const stale = await resetWith("ちがう小学校", generation - 1);
-      expect(stale.status).toBe(409);
-    }
-    // 枠が残っていれば正しい世代と回答で消せる。数えられていれば 3 回目で完全ロックになる
-    expect((await resetWith(RESET_ANSWER, generation)).status).toBe(200);
+    expect((await resetWith(generation2)).status).toBe(200);
   });
 
   test("同時に送られた要求も送信元ごとの上限を超えない", async () => {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AdminStats, AnswerResponse, RankingView, StateView } from "../../src/shared/types";
 import questions from "../../src/questions/questions.json";
-import { RESET_ANSWER, JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, runRoom, setStatus, startQuiz, resetAll} from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, insertTimedOutAnswer, moveSyncToFeedback, rewindDelivery, rewindSync, runRoom, setStatus, startQuiz, resetAll} from "./helpers";
 import { START_DELAY_MS } from "../../src/worker/event-room";
 import { EVENT_ID } from "../../src/worker/event-id";
 import { applyOrder, shuffleOrder } from "../../src/worker/shuffle";
@@ -1080,8 +1080,6 @@ describe("管理", () => {
     await new Player().join("J");
     expect((await adminRequest("/api/admin/reset", {})).status).toBe(400);
     expect((await resetAll()).status).toBe(200);
-    const generation = ((await (await adminRequest("/api/admin/stats")).json()) as AdminStats).generation;
-    expect((await adminRequest("/api/admin/reset", { confirm: "RESET", answer: "wrong", generation })).status).toBe(403);
     expect((await adminRequest("/api/admin/reset", { confirm: "RESET" } as never)).status).toBe(400);
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;
     expect(stats).toMatchObject({ eventStatus: "waiting", participants: 0 });
@@ -1098,7 +1096,7 @@ describe("管理", () => {
     expect(reopenedGeneration).toBeGreaterThan(closedGeneration);
     await new Player().join("ふたりめ");
     // 受付を閉じた時点の世代で確かめたリセットは、再開後の参加者まで消せないよう拒否される
-    const stale = await adminRequest("/api/admin/reset", { confirm: "RESET", answer: RESET_ANSWER, generation: closedGeneration });
+    const stale = await adminRequest("/api/admin/reset", { confirm: "RESET", generation: closedGeneration });
     expect(stale.status).toBe(409);
     expect(((await stale.json()) as { error: string }).error).toBe("stale-generation");
     const stats = (await (await adminRequest("/api/admin/stats")).json()) as AdminStats;

@@ -9,7 +9,6 @@ const TEST_SECRETS = {
   ADMIN_TOKEN: "test-admin-token-0123456789abcdef",
   JOIN_CODE: "test-join-code-0123456789abcdefgh",
   ADMIN_RECOVERY_TOKEN: "test-recovery-token-0123456789abcdef",
-  ADMIN_RESET_ANSWER: "test-reset-answer",
   NISA_TEST_AUTH_CLEAR: "1",
 };
 
