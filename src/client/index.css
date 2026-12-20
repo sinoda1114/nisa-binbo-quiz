@@ -123,9 +123,13 @@ input {
 }
 
 .question-text {
-  font-size: clamp(1.45rem, 7vw, 1.9rem);
+  font-size: calc(clamp(1.45rem, 7vw, 1.9rem) - 0.125rem);
   line-height: 1.45;
   text-wrap: pretty;
+}
+
+.question-text, .review-question {
+  white-space: pre-line;
 }
 
 .lead,
