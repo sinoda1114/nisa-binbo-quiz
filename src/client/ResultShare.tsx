@@ -48,7 +48,7 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
     if (busy()) return;
     const message = postMessage();
     setBusy(true);
-    setNotice("投稿用の結果画像を作成しています。");
+    setNotice("投稿用の画像を作成し、コピーを試みています。");
     try {
       const png = capture();
       const clipboard = readPngClipboard();
@@ -64,16 +64,16 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
       let ready = "";
       if (copied && await copied) {
         setPreparedImageMethod("copied");
-        ready = "画像をコピーしました。";
+        ready = "画像をコピーしました。Xの投稿画面を開き、本文欄に画像を貼り付けてください。";
       } else {
         const blob = await png;
         setImageUrl((old) => { if (old) URL.revokeObjectURL(old); return URL.createObjectURL(blob); });
         downloadBlob(blob, RESULT_IMAGE_NAME);
         setPreparedImageMethod("saved");
-        ready = "画像を書き出しました。保存されない場合は、画像を長押しで保存できます。";
+        ready = "画像をコピーできなかったため、保存用の画像を用意しました。Xの投稿画面で画像を選んで添えてください。保存されない場合は画像を長押しで保存できます。";
       }
       setPreparedPostText(message);
-      setNotice(`${ready}「X の投稿画面を開く」を押すと、投稿文が入った画面へ進みます。`);
+      setNotice(ready);
     } catch {
       setPreparedPostText(message);
       setPreparedImageMethod(null);
@@ -109,6 +109,9 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
           </button>
         </Show>
       </div>
+      <Show when={busy()}>
+        <div class="share-skeleton" aria-hidden="true"><span /><span /><span /></div>
+      </Show>
       <p class="share-status" role="status">{notice()}</p>
       <Show when={!busy() ? preparedPostText() : null}>
         {(text) => (
