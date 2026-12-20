@@ -83,7 +83,7 @@ input {
     radial-gradient(circle at 90% 8%, rgb(142 36 24 / 0.045), transparent 24rem);
   border-radius: 2px;
   box-shadow: var(--shadow-sheet);
-  animation: sheet-in 200ms ease-out both;
+  animation: sheet-in 400ms ease-out both;
 }
 
 .kicker {
