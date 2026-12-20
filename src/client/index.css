@@ -1065,3 +1065,14 @@ input {
 
 .brief-diagram { display: grid; justify-items: center; gap: 0.35rem; padding: 1rem; border: 2px solid var(--line); background: var(--paper); text-align: center; font-size: clamp(1rem, 4.5vw, 1.25rem); line-height: 1.4; }
 .brief-diagram strong { color: var(--vermillion); }
+
+.visual-explanation { margin: 0; padding: 0.85rem; border: 1px solid var(--line); background: #f8f3e9; }
+.visual-items { display: flex; align-items: stretch; justify-content: center; gap: 0.25rem; }
+.visual-item { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.3rem; padding: 0.5rem 0.25rem; text-align: center; background: #e5edf2; border-bottom: 3px solid var(--navy-mid); overflow-wrap: anywhere; line-height: 1.35; }
+.visual-item strong { color: var(--ink); font-size: clamp(0.8rem, 3.6vw, 1.1rem); }
+.visual-label { font-size: 0.72rem; font-weight: 700; }
+.visual-operator { display: grid; place-items: center; color: var(--vermillion); font-size: 1.1rem; font-weight: 800; }
+.visual-items-compare .visual-item:nth-child(even) { background: #f4e5d9; border-color: var(--vermillion); }
+.visual-ratio { display: flex; align-items: center; justify-content: center; gap: 0.75rem; font-weight: 800; margin-bottom: 0.5rem; }
+.visual-ratio-circle { width: 3.5rem; aspect-ratio: 1; border-radius: 50%; background: conic-gradient(var(--vermillion) 0 var(--ratio), #c9d8e4 var(--ratio) 100%); }
+.visual-explanation figcaption { margin-top: 0.6rem; color: var(--muted); font-size: 0.85rem; line-height: 1.55; }

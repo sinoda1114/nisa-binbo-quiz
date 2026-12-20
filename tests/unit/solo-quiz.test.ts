@@ -10,9 +10,12 @@ describe("一人用クイズ", () => {
       expect(view).not.toHaveProperty("answerIndex");
       expect(view).not.toHaveProperty("explanation");
       expect(view).not.toHaveProperty("briefExplanation");
+      expect(view).not.toHaveProperty("visualExplanation");
       const result = soloAnswer(q.id, q.choices[q.answerIndex]);
       expect(result?.briefExplanation?.lead).toBeTruthy();
       expect(result?.briefExplanation?.detail).toBeTruthy();
+      expect(result?.visualExplanation?.items.length).toBeGreaterThanOrEqual(2);
+      expect(result?.visualExplanation?.note).toBeTruthy();
       expect(result?.explanation).toBe(q.explanation);
     }
     expect(soloQuestion("unknown")).toBeNull();

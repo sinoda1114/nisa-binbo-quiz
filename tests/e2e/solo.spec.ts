@@ -11,6 +11,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect(page.locator(".meter")).toBeVisible();
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await expect(page.locator(".stamp")).toHaveText("正解");
+  await expect(page.getByLabel("解説の図")).toBeVisible();
   await page.getByRole("button", { name: "次へ進む" }).click();
   await expect(page.getByText("ラテマネー", { exact: false })).toBeVisible();
   await page.clock.fastForward(10_000);
@@ -32,10 +33,11 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect(page.getByText("篠田さんの得点")).toBeVisible();
   await page.getByRole("button", { name: "問題を復習する" }).click();
   await expect(page.locator(".review-list > li")).toHaveCount(1);
-  await expect(page.getByLabel("解説")).toContainText("無意識に使っている少額のお金");
+  await expect(page.getByLabel("解説", { exact: true })).toContainText("無意識に使っている少額のお金");
+  await expect(page.getByLabel("解説", { exact: true }).getByLabel("解説の図")).toBeVisible();
   await page.getByRole("button", { name: "次の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 2 問");
-  await expect(page.getByLabel("解説")).toContainText("返礼品は原則もらえません");
+  await expect(page.getByLabel("解説", { exact: true })).toContainText("返礼品は原則もらえません");
   await page.getByRole("button", { name: "前の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 1 問");
 });

@@ -1,3 +1,4 @@
+import { VISUAL_EXPLANATIONS } from "./visual-explanations";
 import { BRIEF_EXPLANATIONS } from "./brief-explanations";
 import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
 import { WEALTH_PYRAMID_SHARES, explanationFigureData } from "./explanation-figure-data";
@@ -36,6 +37,7 @@ export function resultView(qIndex: number, a: Answer): ResultView {
     correctText: q.choices[q.answerIndex],
     explanation: q.explanation,
     briefExplanation: BRIEF_EXPLANATIONS[q.id],
+    visualExplanation: VISUAL_EXPLANATIONS[q.id],
     figure: q.figure,
     figureShares: q.figure === "wealth-pyramid" ? [...WEALTH_PYRAMID_SHARES] : undefined,
     explanationFigure: q.explanationFigure,
@@ -67,6 +69,7 @@ export function finishSummary(answers: readonly Answer[], visibleQuestions: numb
         chosenText: answer?.choiceIndex == null ? null : (q.choices[answer.choiceIndex] ?? null),
         correctText: q.choices[q.answerIndex],
         explanation: q.explanation,
+        visualExplanation: VISUAL_EXPLANATIONS[q.id],
         figure: q.figure,
         figureShares: q.figure === "wealth-pyramid" ? [...WEALTH_PYRAMID_SHARES] : undefined,
         explanationFigureData: q.explanationFigure ? explanationFigureData(q.explanationFigure) : undefined,

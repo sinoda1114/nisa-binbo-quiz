@@ -72,6 +72,8 @@ export type ExplanationFigureData =
   | { id: "rule-of-72"; formula: string; rows: { ratePct: number; years: number }[] }
   | { id: "tax-breakdown"; incomePct: number; reconstructionPct: number; localPct: number; totalPct: number };
 
+export type VisualExplanation = { style: "add" | "flow" | "ratio" | "compare"; items: { label: string; value: string }[]; note: string; ratioPct?: number };
+
 /** 直前に答えた問題の判定 */
 export interface ResultView {
   qid: string;
@@ -83,6 +85,7 @@ export interface ResultView {
   correctText: string;
   explanation: string;
   briefExplanation?: { lead: string; detail: string };
+  visualExplanation?: VisualExplanation;
   /** 問題に付く図。判定では割合まで表示に足せる */
   figure?: QuestionFigureId;
   /** figure="wealth-pyramid" のとき、各層の世帯割合（%）が上（超富裕層）から順に入る。
@@ -110,7 +113,7 @@ export interface FinishSummary {
   totalTimeMs: number;
   /** 本番の全問ぶん、問題の順に並ぶ。問題と答えは結果を保存できるように添える。
    *  デプロイ切替中の旧サーバーは詳細を返さないので、画面は欠けていても動く */
-  answers: { qid: string; outcome: QuestionOutcome; questionText?: string; chosenText?: string | null; correctText?: string; explanation?: string; figure?: QuestionFigureId; figureShares?: number[]; explanationFigureData?: ExplanationFigureData }[];
+  answers: { qid: string; outcome: QuestionOutcome; questionText?: string; chosenText?: string | null; correctText?: string; explanation?: string; figure?: QuestionFigureId; figureShares?: number[]; explanationFigureData?: ExplanationFigureData; visualExplanation?: VisualExplanation }[];
 }
 
 export interface StateView {

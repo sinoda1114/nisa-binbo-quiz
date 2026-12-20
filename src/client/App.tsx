@@ -7,6 +7,7 @@ import { ResultShare } from "./ResultShare";
 import { ACTIVE_POLL_INTERVAL_MS, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 import { WealthPyramid } from "./WealthPyramid";
 import { ExplanationFigure } from "./ExplanationFigures";
+import { VisualExplanation } from "./VisualExplanation";
 
 const DISCLAIMER = "このクイズは教育目的で、投資助言ではありません。制度の内容は 2026 年 12 月時点のものです。";
 
@@ -700,8 +701,9 @@ export function FeedbackScreen(props: {
         <p class="answer-label">答え</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
+      <Show when={result()?.visualExplanation}>{(data) => <VisualExplanation data={data()} />}</Show>
       <Show when={result()?.briefExplanation} fallback={<div class="explanation"><For each={explanationLines(result()?.explanation ?? "")}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}>
-        {(brief) => <div class="brief-diagram" aria-label="解説の要点"><span>{brief().lead}</span><span aria-hidden="true">↓</span><strong>{brief().detail}</strong></div>}
+        {(brief) => <Show when={!result()?.visualExplanation}><div class="brief-diagram" aria-label="解説の要点"><span>{brief().lead}</span><span aria-hidden="true">↓</span><strong>{brief().detail}</strong></div></Show>}
       </Show>
       <p class="fineprint">{DISCLAIMER}</p>
       <Show when={error()}>
@@ -858,6 +860,7 @@ function AnswerReview(props: { state: StateView }) {
                   </dl>
                   <Show when={answer().explanation}>
                     {(text) => <section class="explanation" aria-label="解説"><h3>解説</h3>
+                      <Show when={answer().visualExplanation}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
                       <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
                       <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
                       <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
