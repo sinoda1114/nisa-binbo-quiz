@@ -397,7 +397,7 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
         <p class="lead">{props.solo ? "回答の受付が終わると、正解・不正解の判定と解説が表示されます。" : "全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。"}</p>
       </div>
       <Show when={typeof props.state.nextChangeMs === "number"}>
-        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" />
+        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" caption={props.state.questionNumber === null ? "締切後に正解と解説を表示します。" : props.state.questionNumber === props.state.totalQuestions ? "締切後に正解と解説を表示し、結果へ進みます。" : !props.solo && (props.state.questionNumber === 5 || props.state.questionNumber === 9) ? "締切後に正解と解説を表示し、途中順位へ進みます。" : "締切後に正解と解説を表示し、次の問題へ進みます。"} />
         <p class="fineprint">締切後、通信のための3秒が過ぎると判定が表示されます。</p>
       </Show>
     </section>
@@ -531,7 +531,7 @@ export function QuestionScreen(props: {
 /** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
  *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
  *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
-function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string }) {
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string }) {
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
   let deadlineAt = 0;
   let lastKey: unknown;
@@ -566,7 +566,7 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
           </span>
         </Show>
       </div>
-      <p class="advance-caption">{leftMs() === 0 ? "まもなく切り替わります。" : "自動で次の画面へ進みます。"}</p>
+      <p class="advance-caption">{leftMs() === 0 ? "まもなく切り替わります。" : (props.caption ?? "自動で次の画面へ進みます。")}</p>
     </div>
   );
 }
@@ -872,10 +872,8 @@ function AnswerReview(props: { state: StateView }) {
                     {(text) => <section class="explanation" aria-label="解説"><h3>解説</h3>
                       <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
                       <Show when={answer().figure !== "wealth-pyramid" ? answer().visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
-                      <details class="review-details"><summary>詳しい解説を読む</summary>
                         <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
                         <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
-                      </details>
                     </section>}
                   </Show>
                   <Show when={DISCUSSION_TOPICS[answer().qid]}>
