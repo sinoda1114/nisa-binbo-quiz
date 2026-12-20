@@ -78,6 +78,19 @@ describe("待機と判定の案内", () => {
     const { dispose } = await renderApp(feedbackState());
     try {
       expect(document.querySelector(".answer-label")?.textContent).toBe("答え");
+      expect(document.querySelector(".advance-label")?.textContent).toBe("次の問題まで");
+      expect(document.querySelector(".advance-caption")?.textContent).toBe("自動で次の問題へ進みます。");
+    } finally {
+      dispose();
+    }
+  });
+
+  test.each([[5, "途中順位"], [9, "途中順位"], [10, "結果待ち"]])("第 %i 問の後は%sを案内する", async (questionNumber, destination) => {
+    vi.useFakeTimers();
+    const { dispose } = await renderApp({ ...feedbackState(), questionNumber });
+    try {
+      expect(document.querySelector(".advance-label")?.textContent).toBe(`${destination}まで`);
+      expect(document.querySelector(".advance-caption")?.textContent).toBe(`自動で${destination}へ進みます。`);
     } finally {
       dispose();
     }
