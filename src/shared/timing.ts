@@ -7,4 +7,4 @@ export const FEEDBACK_MS = 20_000;
 /** 途中ランキングを見せる時間 */
 export const RANKING_MS = 10_000;
 /** 同期開始の予告時間 */
-export const START_DELAY_MS = 8_000;
+export const START_DELAY_MS = 30_000;
