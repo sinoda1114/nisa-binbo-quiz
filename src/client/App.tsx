@@ -701,6 +701,7 @@ export function FeedbackScreen(props: {
         <p class="answer-label">答え</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
+      <Show when={result()?.briefExplanation?.text}>{(text) => <p class="explanation-line">{text()}</p>}</Show>
       <Show when={result()?.visualExplanation}>{(data) => <VisualExplanation data={data()} />}</Show>
       <Show when={result()?.briefExplanation} fallback={<div class="explanation"><For each={explanationLines(result()?.explanation ?? "")}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}>
         {(brief) => <Show when={!result()?.visualExplanation}><div class="brief-diagram" aria-label="解説の要点"><span>{brief().lead}</span><span aria-hidden="true">↓</span><strong>{brief().detail}</strong></div></Show>}
@@ -861,9 +862,11 @@ function AnswerReview(props: { state: StateView }) {
                   <Show when={answer().explanation}>
                     {(text) => <section class="explanation" aria-label="解説"><h3>解説</h3>
                       <Show when={answer().visualExplanation}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
-                      <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
-                      <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
-                      <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
+                      <details class="review-details"><summary>詳しい解説を読む</summary>
+                        <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
+                        <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
+                        <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
+                      </details>
                     </section>}
                   </Show>
                   <Show when={DISCUSSION_TOPICS[answer().qid]}>

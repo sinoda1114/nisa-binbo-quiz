@@ -14,6 +14,7 @@ describe("一人用クイズ", () => {
       const result = soloAnswer(q.id, q.choices[q.answerIndex]);
       expect(result?.briefExplanation?.lead).toBeTruthy();
       expect(result?.briefExplanation?.detail).toBeTruthy();
+      expect(result?.briefExplanation?.text).toBeTruthy();
       expect(result?.visualExplanation?.items.length).toBeGreaterThanOrEqual(2);
       expect(result?.visualExplanation?.note).toBeTruthy();
       expect(result?.explanation).toBe(q.explanation);
