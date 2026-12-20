@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { StateView } from "../../src/shared/types";
+import { explanationFigureData } from "../../src/worker/explanation-figure-data";
 
 beforeAll(async () => {
   await GlobalRegistrator.register({ url: "https://quiz.example/" });
@@ -78,6 +79,37 @@ describe("待機と判定の案内", () => {
     const { dispose } = await renderApp(feedbackState());
     try {
       expect(document.querySelector(".answer-label")?.textContent).toBe("答え");
+      expect(document.querySelector(".advance-label")?.textContent).toBe("次の問題まで");
+      expect(document.querySelector(".advance-caption")?.textContent).toBe("自動で次の問題へ進みます。");
+    } finally {
+      dispose();
+    }
+  });
+
+  test.each([[5, "途中順位"], [9, "途中順位"], [10, "結果待ち"]])("第 %i 問の後は%sを案内する", async (questionNumber, destination) => {
+    vi.useFakeTimers();
+    const { dispose } = await renderApp({ ...feedbackState(), questionNumber });
+    try {
+      expect(document.querySelector(".advance-label")?.textContent).toBe(`${destination}まで`);
+      expect(document.querySelector(".advance-caption")?.textContent).toBe(`自動で${destination}へ進みます。`);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("複利の判定画面に積立の推移グラフを表示する", async () => {
+    vi.useFakeTimers();
+    const state = feedbackState();
+    state.questionNumber = 4;
+    state.lastResult = { ...state.lastResult!, qid: "q4", explanationFigureData: explanationFigureData("tsumitate-sim") };
+    const { dispose, fetchMock } = await renderApp(state);
+    try {
+      expect(document.querySelector(".expl-figure svg")).not.toBeNull();
+      expect(document.querySelector(".expl-figure")?.textContent).toContain("889");
+      fetchMock.mockImplementation(async () => ok({ ...state, step: 20, questionNumber: 7, lastResult: { ...state.lastResult!, qid: "q7", explanationFigureData: explanationFigureData("rule-of-72") } }));
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(document.querySelector(".expl-figure")?.textContent).toContain("2倍になる年数");
+      expect(document.querySelector(".expl-figure")?.textContent).not.toContain("889");
     } finally {
       dispose();
     }
