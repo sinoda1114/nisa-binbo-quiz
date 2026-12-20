@@ -872,10 +872,8 @@ function AnswerReview(props: { state: StateView }) {
                     {(text) => <section class="explanation" aria-label="解説"><h3>解説</h3>
                       <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
                       <Show when={answer().figure !== "wealth-pyramid" ? answer().visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
-                      <details class="review-details"><summary>詳しい解説を読む</summary>
                         <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
                         <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
-                      </details>
                     </section>}
                   </Show>
                   <Show when={DISCUSSION_TOPICS[answer().qid]}>

@@ -38,7 +38,7 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect(page.getByText("篠田さんの得点")).toBeVisible();
   await page.getByRole("button", { name: "問題を復習する" }).click();
   await expect(page.locator(".review-list > li")).toHaveCount(1);
-  await expect(page.getByLabel("解説", { exact: true })).toContainText("無意識に使っている少額のお金");
+  await expect(page.getByLabel("解説", { exact: true }).getByText("無意識に使っている少額のお金", { exact: false })).toBeVisible();
   await expect(page.getByLabel("解説", { exact: true }).getByLabel("解説の図")).toBeVisible();
   await page.getByRole("button", { name: "次の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 2 問");
