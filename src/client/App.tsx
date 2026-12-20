@@ -4,7 +4,7 @@ import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
 import { sendAnswerWithRetry } from "./answer-retry";
 import { ResultShare } from "./ResultShare";
-import { ACTIVE_POLL_INTERVAL_MS, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
+import { ACTIVE_POLL_INTERVAL_MS, breakAfterPeriod, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 import { WealthPyramid } from "./WealthPyramid";
 import { ExplanationFigure } from "./ExplanationFigures";
 import { VisualExplanation } from "./VisualExplanation";
@@ -498,7 +498,7 @@ export function QuestionScreen(props: {
         <p class="practice-stamp">練習です</p>
         <p class="practice-note" id="practice-note">答えは点数に入りません</p>
       </Show>
-      <h1 class="question-text" tabindex="-1" ref={headingRef} aria-describedby={isPractice() ? "practice-note" : undefined}>{question()?.text}</h1>
+      <h1 class="question-text" tabindex="-1" ref={headingRef} aria-describedby={isPractice() ? "practice-note" : undefined}>{breakAfterPeriod(question()?.text ?? "")}</h1>
       <div class="choices" aria-label="回答の選択肢">
         <For each={question()?.choices ?? []}>
           {(choice, index) => (
@@ -712,11 +712,11 @@ export function FeedbackScreen(props: {
         <p class="answer-label">答え</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
-      <Show when={result()?.briefExplanation?.text}>{(text) => <p class="explanation-line">{text()}</p>}</Show>
+      <Show when={result()?.briefExplanation?.text}>{(text) => <div><For each={explanationLines(breakAfterPeriod(text()))}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}</Show>
       <Show when={result()?.figure === "wealth-pyramid"}><WealthPyramid shares={result()?.figureShares} /></Show>
       <Show when={result()?.figure !== "wealth-pyramid" ? result()?.visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} />}</Show>
       <Show when={result()?.explanationFigureData} keyed>{(data) => <ExplanationFigure data={data} />}</Show>
-      <Show when={result()?.briefExplanation} fallback={<div class="explanation"><For each={explanationLines(result()?.explanation ?? "")}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}>
+      <Show when={result()?.briefExplanation} fallback={<div class="explanation"><For each={explanationLines(breakAfterPeriod(result()?.explanation ?? ""))}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}>
         {(brief) => <Show when={!result()?.visualExplanation}><div class="brief-diagram" aria-label="解説の要点"><span>{brief().lead}</span><span aria-hidden="true">↓</span><strong>{brief().detail}</strong></div></Show>}
       </Show>
       <p class="fineprint">{DISCLAIMER}</p>
@@ -869,7 +869,7 @@ function AnswerReview(props: { state: StateView }) {
                     <span class="review-q">第 {entry().number} 問</span>
                     <span class="review-outcome">{outcome().mark} {outcome().label}</span>
                   </div>
-                  <p class="review-question">{answer().questionText}</p>
+                  <p class="review-question">{breakAfterPeriod(answer().questionText ?? "")}</p>
                   <dl class="review-answers">
                     <div>
                       <dt>あなたの答え</dt>
@@ -885,7 +885,7 @@ function AnswerReview(props: { state: StateView }) {
                       <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
                       <Show when={answer().figure !== "wealth-pyramid" ? answer().visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
                         <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
-                        <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
+                        <For each={explanationLines(breakAfterPeriod(text()))}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
                     </section>}
                   </Show>
                   <Show when={DISCUSSION_TOPICS[answer().qid]}>

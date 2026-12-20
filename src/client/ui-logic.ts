@@ -99,6 +99,11 @@ export function joinErrorMessage(code: string, reason?: string, rejoin = false):
 
 export type ExplanationSegment = { text: string; bold: boolean };
 
+/** 文末ごとに改行する。元の改行と文章末尾は重ねない。 */
+export function breakAfterPeriod(text: string): string {
+  return text.replace(/。(?!\n|$)/g, "。\n");
+}
+
 /** 解説文を句点（。）と改行で行へ分け、**で囲まれた部分を太字の区切りとして返す。
  *  太字を先に分けるので、太字が文をまたいでも記号は残らない。
  *  （）や「」の中の句点では分けない。閉じられていない ** は記号ごと平文に残す */

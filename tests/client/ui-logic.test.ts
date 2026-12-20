@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { StateView } from "../../src/shared/types";
-import { joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, remainingAtArrival, secondsLeft, serverClockOffset, stateAcceptance } from "../../src/client/ui-logic";
+import { breakAfterPeriod, joinCodeFromHash, joinErrorMessage, outcomeLabel, questionDeadlineAt, remainingAtArrival, secondsLeft, serverClockOffset, stateAcceptance } from "../../src/client/ui-logic";
+
+describe("句点の後の改行", () => {
+  it("文ごとに区切り、既存の改行や末尾に余分な改行を加えない", () => {
+    expect(breakAfterPeriod("一文目です。二文目です。\n三文目です。")).toBe("一文目です。\n二文目です。\n三文目です。");
+  });
+});
 
 describe("joinCodeFromHash", () => {
   it("QR のフラグメントから参加コードを取り出す", () => {

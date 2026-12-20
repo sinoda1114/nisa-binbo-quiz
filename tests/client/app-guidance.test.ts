@@ -74,6 +74,15 @@ async function renderApp(initialState: StateView) {
 }
 
 describe("待機と判定の案内", () => {
+  test("問題直後の解説は句点ごとに改行する", async () => {
+    vi.useFakeTimers();
+    const state = feedbackState();
+    state.lastResult = { ...state.lastResult!, briefExplanation: { lead: "要点", detail: "補足", text: "一文目です。二文目です。" } };
+    const { dispose } = await renderApp(state);
+    try {
+      expect([...document.querySelectorAll(".explanation-line")].map((line) => line.textContent)).toEqual(["一文目です。", "二文目です。"]);
+    } finally { dispose(); }
+  });
   test("判定画面では答えの見出しを「答え」と表示する", async () => {
     vi.useFakeTimers();
     const { dispose } = await renderApp(feedbackState());
