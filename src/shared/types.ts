@@ -84,7 +84,7 @@ export interface ResultView {
   chosenText: string | null;
   correctText: string;
   explanation: string;
-  briefExplanation?: { lead: string; detail: string };
+  briefExplanation?: { lead: string; detail: string; text?: string };
   visualExplanation?: VisualExplanation;
   /** 問題に付く図。判定では割合まで表示に足せる */
   figure?: QuestionFigureId;

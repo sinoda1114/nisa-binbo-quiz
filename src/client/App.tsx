@@ -701,7 +701,9 @@ export function FeedbackScreen(props: {
         <p class="answer-label">答え</p>
         <p class="answer-text">{result()?.correctText}</p>
       </div>
-      <Show when={result()?.visualExplanation}>{(data) => <VisualExplanation data={data()} />}</Show>
+      <Show when={result()?.briefExplanation?.text}>{(text) => <p class="explanation-line">{text()}</p>}</Show>
+      <Show when={result()?.figure === "wealth-pyramid"}><WealthPyramid shares={result()?.figureShares} /></Show>
+      <Show when={result()?.figure !== "wealth-pyramid" ? result()?.visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} />}</Show>
       <Show when={result()?.briefExplanation} fallback={<div class="explanation"><For each={explanationLines(result()?.explanation ?? "")}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}>
         {(brief) => <Show when={!result()?.visualExplanation}><div class="brief-diagram" aria-label="解説の要点"><span>{brief().lead}</span><span aria-hidden="true">↓</span><strong>{brief().detail}</strong></div></Show>}
       </Show>
@@ -831,11 +833,19 @@ function AnswerReview(props: { state: StateView }) {
     .map((answer, index) => ({ answer, number: index + 1 }))
     .filter((entry) => typeof entry.answer.questionText === "string" && typeof entry.answer.correctText === "string"));
   const [reviewIndex, setReviewIndex] = createSignal(0);
+  let reviewHeading!: HTMLHeadingElement;
+  function moveReview(offset: number) {
+    const next = reviewIndex() + offset;
+    if (next < 0 || next >= detailed().length) return;
+    setReviewIndex(next);
+    reviewHeading.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   const chosenText = (answer: { chosenText?: string | null; outcome: string }) => answer.chosenText ?? (answer.outcome === "timeout" ? "時間切れ" : "答えていません");
   return (
     <Show when={detailed().length > 0}>
       <section class="review-section" aria-labelledby="review-heading">
-        <h2 class="subhead" id="review-heading">問題を振り返って話そう</h2>
+        <h2 class="subhead" id="review-heading" tabindex="-1" ref={reviewHeading}>問題を振り返って話そう</h2>
         <ol class="review-list">
           <Index each={detailed().slice(reviewIndex(), reviewIndex() + 1)}>
             {(entry) => {
@@ -860,10 +870,12 @@ function AnswerReview(props: { state: StateView }) {
                   </dl>
                   <Show when={answer().explanation}>
                     {(text) => <section class="explanation" aria-label="解説"><h3>解説</h3>
-                      <Show when={answer().visualExplanation}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
                       <Show when={answer().figure === "wealth-pyramid"}><WealthPyramid shares={answer().figureShares} /></Show>
-                      <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
-                      <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
+                      <Show when={answer().figure !== "wealth-pyramid" ? answer().visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} detailed />}</Show>
+                      <details class="review-details"><summary>詳しい解説を読む</summary>
+                        <Show when={answer().explanationFigureData}>{(data) => <ExplanationFigure data={data()} />}</Show>
+                        <For each={explanationLines(text())}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For>
+                      </details>
                     </section>}
                   </Show>
                   <Show when={DISCUSSION_TOPICS[answer().qid]}>
@@ -875,9 +887,9 @@ function AnswerReview(props: { state: StateView }) {
           </Index>
         </ol>
         <nav class="review-nav" aria-label="問題の切り替え">
-          <button class="btn btn-secondary" type="button" disabled={reviewIndex() === 0} onClick={() => { setReviewIndex(reviewIndex() - 1); }}>前の問題</button>
+          <button class="btn btn-secondary" type="button" disabled={reviewIndex() === 0} onClick={() => moveReview(-1)}>前の問題</button>
           <span>{reviewIndex() + 1} / {detailed().length}</span>
-          <button class="btn btn-secondary" type="button" disabled={reviewIndex() >= detailed().length - 1} onClick={() => { setReviewIndex(reviewIndex() + 1); }}>次の問題</button>
+          <button class="btn btn-secondary" type="button" disabled={reviewIndex() >= detailed().length - 1} onClick={() => moveReview(1)}>次の問題</button>
         </nav>
       </section>
     </Show>

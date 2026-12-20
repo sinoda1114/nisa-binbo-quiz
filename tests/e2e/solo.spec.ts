@@ -26,6 +26,11 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
     await expect(page.getByText("回答の締切まで")).toBeVisible();
     await page.clock.fastForward(23_000);
     await expect(page.locator(".stamp")).toBeVisible();
+    if (i === 7) {
+      await expect(page.locator(".wealth-pyramid")).toContainText("アッパーマス層");
+      await expect(page.locator(".wealth-pyramid")).toContainText("3,000万円以上5,000万円未満");
+      await expect(page.locator(".wealth-pyramid")).toContainText("富裕層");
+    }
     await page.clock.fastForward(20_000);
     if (i < 9) await expect(page.locator(".quiz-topline .kicker")).toHaveText(`第 ${i + 2} 問 / 10 問`);
   }
@@ -37,9 +42,12 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect(page.getByLabel("解説", { exact: true }).getByLabel("解説の図")).toBeVisible();
   await page.getByRole("button", { name: "次の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 2 問");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole("heading", { name: "問題を振り返って話そう" })).toBeFocused();
   await expect(page.getByLabel("解説", { exact: true })).toContainText("返礼品は原則もらえません");
   await page.getByRole("button", { name: "前の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 1 問");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("回答の通信中に時間切れになっても二重に送信しない", async ({ page }) => {
