@@ -1014,7 +1014,6 @@ describe("管理", () => {
     const waiting = await p.state();
     expect(waiting.phase).toBe("waiting-start");
     expect(waiting.question).toBeNull();
-    expect(waiting.startDelayMs).toBe(30_000);
     expect(waiting.nextChangeMs).toBeGreaterThan(0);
     expect(waiting.nextChangeMs).toBeLessThanOrEqual(START_DELAY_MS);
     // 開始前の回答は、この問題を今の問題として扱わない

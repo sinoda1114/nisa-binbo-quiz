@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import questions from "../../src/questions/questions.json" with { type: "json" };
 import type { StateView } from "../../src/shared/types";
-import { ADMIN_TOKEN, BASE_URL, JOIN_CODE, REAL_TIMING } from "./test-config";
+import { ADMIN_TOKEN, BASE_URL, JOIN_CODE } from "./test-config";
 
 const QR_URL = `/#c=${encodeURIComponent(JOIN_CODE)}`;
 const names = ["あおい", "ひなた", "補助1", "補助2", "補助3", "補助4"];
@@ -102,7 +102,7 @@ test("通信が戻ると警告が消え、同期開始に追いつく", async ({
     await expect.poll(async () => {
       const state = await context.request.get(`${BASE_URL}/api/state`);
       return ((await state.json()) as StateView).questionNumber;
-    }, { timeout: REAL_TIMING.startDelayMs + 10_000 }).toBe(1);
+    }, { timeout: 15_000 }).toBe(1);
     await context.setOffline(false);
     await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 25_000 });
     await waitForQuestion(page, 1);
@@ -136,7 +136,7 @@ test("案内画面にとどまったまま本番の判定へ追いついても�
     await expect.poll(async () => {
       const state = await context.request.get(`${BASE_URL}/api/state`);
       return ((await state.json()) as StateView).phase;
-    }, { timeout: REAL_TIMING.startDelayMs + REAL_TIMING.timeLimitMs + REAL_TIMING.graceMs + 10_000, intervals: [1_000] }).toBe("feedback");
+    }, { timeout: 60_000, intervals: [1_000] }).toBe("feedback");
     // 通信が戻ると、練習と本番で同じ判定画面の部品が使い回されても案内は閉じ、本番の判定が出る
     await context.setOffline(false);
     await expect(page.getByRole("heading", { name: "ここから本番です" })).toHaveCount(0, { timeout: 15_000 });

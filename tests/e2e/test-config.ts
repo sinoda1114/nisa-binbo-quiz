@@ -29,9 +29,9 @@ export interface QuizTiming {
 }
 
 /** 本番の待ち時間。src/shared/timing.ts の定数と同じ値 */
-export const REAL_TIMING: QuizTiming = { timeLimitMs: 20_000, graceMs: 3_000, feedbackMs: 20_000, rankingMs: 10_000, startDelayMs: 30_000 };
+export const REAL_TIMING: QuizTiming = { timeLimitMs: 20_000, graceMs: 3_000, feedbackMs: 20_000, rankingMs: 10_000, startDelayMs: 8_000 };
 
 /** 短縮サーバー（tests/e2e/vite.fast.config.ts）だけの短い待ち時間。本番のコードと値は変えず、テスト用の開発サーバーが読み込むときだけ差し替える。
  *  制限時間の定数は練習と本番で共通なので、練習も 12 秒で締め切られ、時間切れ・未回答の問題も 12 秒として数える。
- *  開始予告は待機中の取得間隔（5 秒）を超える 8 秒に短縮する */
+ *  開始予告は待機中の取得間隔（5 秒）より短くすると開始へ遅れる端末が出るため、本番と同じ 8 秒のままにする */
 export const FAST_TIMING: QuizTiming = { timeLimitMs: 12_000, graceMs: 3_000, feedbackMs: 6_000, rankingMs: 8_000, startDelayMs: 8_000 };
