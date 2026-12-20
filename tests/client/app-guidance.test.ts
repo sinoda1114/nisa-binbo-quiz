@@ -138,6 +138,12 @@ describe("待機と判定の案内", () => {
     try {
       expect(document.querySelector(".advance-count-number")?.textContent).toBe("2");
       expect(document.body.textContent).toContain("締切後に正解と解説を表示し、次の問題へ進みます。");
+      expect(document.body.textContent).not.toContain("通信のための3秒");
+      expect(document.querySelector(".wait-spinner")).toBeNull();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(document.querySelector(".advance-count-number")?.textContent).toBe("0");
+      expect(document.querySelector(".wait-spinner")).not.toBeNull();
+      expect(document.querySelector(".advance-caption")?.textContent).toContain("まもなく切り替わります。");
       expect(document.querySelector(".advance-meter")).toBeNull();
     } finally {
       dispose();
