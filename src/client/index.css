@@ -1100,8 +1100,14 @@ input {
 .visual-explanation figcaption { margin-top: 0.6rem; color: var(--muted); font-size: 0.85rem; line-height: 1.55; }
 
 .share-skeleton { display: grid; gap: 0.45rem; padding: 0.8rem; border: 1px solid var(--line); background: var(--paper); }
+.share-invitation { line-height: 1.7; }
+.share-actions [data-action="reprepare-result-image"] { grid-column: 1 / -1; }
+.share-copy-notice { position: relative; overflow: hidden; padding: 0.8rem 1rem; background: #e8f0f5; border-left: 4px solid var(--navy-mid); animation: share-notice-enter 0.4s ease-out both; }
+.share-copy-notice::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.65) 50%, transparent 70%); transform: translateX(-100%); animation: share-notice-shimmer 1.2s ease-in-out 3; }
+@keyframes share-notice-enter { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes share-notice-shimmer { to { transform: translateX(100%); } }
 .share-skeleton span { display: block; height: 0.7rem; border-radius: 0.2rem; background: linear-gradient(90deg, #ded7cc 25%, #f5eee4 50%, #ded7cc 75%); background-size: 200% 100%; animation: share-skeleton-move 1.2s ease-in-out infinite; }
 .share-skeleton span:nth-child(2) { width: 80%; }
 .share-skeleton span:nth-child(3) { width: 55%; }
 @keyframes share-skeleton-move { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .share-skeleton span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .share-skeleton span, .share-copy-notice, .share-copy-notice::after { animation: none; } }
