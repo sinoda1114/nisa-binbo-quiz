@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { Player, adminRequest, finishSyncStep, moveSyncToFeedback, resetAll, setStatus, startQuiz } from "./helpers";
+import { Player, adminRequest, finishSyncStep, moveSyncToFeedback, resetAll, runRoom, setStatus, startQuiz } from "./helpers";
 
 beforeEach(async () => { await resetAll(); await setStatus("open"); });
 
@@ -30,5 +30,12 @@ describe("進行役の画面", () => {
     expect(ranking.state.phase).toBe("ranking");
     expect(ranking.state.ranking.checkpoint).toBe(5);
     expect(ranking.state.ranking.summary.total).toBe(1);
+    const settling = await runRoom(async (instance) => {
+      const room = instance as { pendingAnswers: Map<number, Set<{ pid: string; promise: Promise<void> }>>; presenterView: () => Promise<{ state: { phase: string; ranking: unknown } }> };
+      room.pendingAnswers.set(4, new Set([{ pid: "test", promise: Promise.resolve() }]));
+      try { return await room.presenterView(); } finally { room.pendingAnswers.clear(); }
+    });
+    expect(settling.state.phase).toBe("answer-wait");
+    expect(settling.state.ranking).toBeNull();
   });
 });

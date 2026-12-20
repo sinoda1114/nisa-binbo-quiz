@@ -603,6 +603,9 @@ export class EventRoom extends DurableObject<Env> {
       if (!this.resultsSettling(sync, step)) {
         base.phase = "ranking";
         base.ranking = rankingView({ kind: "checkpoint", checkpoint: step.checkpoint }, this.rankInputs(), "");
+      } else {
+        base.phase = "answer-wait";
+        base.nextChangeMs = null;
       }
       return { state: base, participants, answered: 0 };
     }
