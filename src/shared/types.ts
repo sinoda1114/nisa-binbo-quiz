@@ -82,6 +82,7 @@ export interface ResultView {
   chosenText: string | null;
   correctText: string;
   explanation: string;
+  briefExplanation?: { lead: string; detail: string };
   /** 問題に付く図。判定では割合まで表示に足せる */
   figure?: QuestionFigureId;
   /** figure="wealth-pyramid" のとき、各層の世帯割合（%）が上（超富裕層）から順に入る。

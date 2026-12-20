@@ -1062,3 +1062,6 @@ input {
 .rules-flow-step { padding: 0.65rem; border: 1px solid var(--line); background: var(--paper); }
 .rules-flow-step strong { display: block; color: var(--vermillion); font-size: 1.15rem; }
 .rules-flow-step span { display: block; font-size: 0.85rem; }
+
+.brief-diagram { display: grid; justify-items: center; gap: 0.35rem; padding: 1rem; border: 2px solid var(--line); background: var(--paper); text-align: center; font-size: clamp(1rem, 4.5vw, 1.25rem); line-height: 1.4; }
+.brief-diagram strong { color: var(--vermillion); }

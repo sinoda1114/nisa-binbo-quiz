@@ -9,6 +9,11 @@ describe("一人用クイズ", () => {
       expect(view?.choices).toHaveLength(4);
       expect(view).not.toHaveProperty("answerIndex");
       expect(view).not.toHaveProperty("explanation");
+      expect(view).not.toHaveProperty("briefExplanation");
+      const result = soloAnswer(q.id, q.choices[q.answerIndex]);
+      expect(result?.briefExplanation?.lead).toBeTruthy();
+      expect(result?.briefExplanation?.detail).toBeTruthy();
+      expect(result?.explanation).toBe(q.explanation);
     }
     expect(soloQuestion("unknown")).toBeNull();
   });
