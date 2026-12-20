@@ -1,4 +1,4 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { ExplanationFigureData, RankingSummary, StateView } from "../shared/types";
 import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
@@ -386,12 +386,9 @@ function WaitingStartScreen(props: { state: StateView }) {
 
 export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
   let headingRef!: HTMLHeadingElement;
-  const [waiting, setWaiting] = createSignal(false);
-  createEffect(on(() => props.state.step, () => setWaiting(false), { defer: true }));
   onMount(() => headingRef?.focus());
   return (
     <section class="sheet">
-      <Show when={waiting()} fallback={<>
       <p class="kicker">集計中です</p>
       <h1 class="headline" tabindex="-1" ref={headingRef}>
         {props.state.questionNumber === null ? "結果を確かめています" : `第 ${props.state.questionNumber} 問の締切を待っています`}
@@ -400,9 +397,8 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
         <p class="lead">{props.solo ? "回答の受付が終わると、正解・不正解の判定と解説が表示されます。" : "全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。"}</p>
       </div>
       <Show when={typeof props.state.nextChangeMs === "number"}>
-        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" onZero={() => setWaiting(true)} caption={props.state.questionNumber === null ? "締切後に正解と解説を表示します。" : props.state.questionNumber === props.state.totalQuestions ? "締切後に正解と解説を表示し、結果へ進みます。" : !props.solo && (props.state.questionNumber === 5 || props.state.questionNumber === 9) ? "締切後に正解と解説を表示し、途中順位へ進みます。" : "締切後に正解と解説を表示し、次の問題へ進みます。"} />
+        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" loadingAtZero caption={props.state.questionNumber === null ? "締切後に正解と解説を表示します。" : props.state.questionNumber === props.state.totalQuestions ? "締切後に正解と解説を表示し、結果へ進みます。" : !props.solo && (props.state.questionNumber === 5 || props.state.questionNumber === 9) ? "締切後に正解と解説を表示し、途中順位へ進みます。" : "締切後に正解と解説を表示し、次の問題へ進みます。"} />
       </Show>
-      </>}><div class="wait-full" role="status"><span class="wait-spinner" aria-hidden="true" /><h1>回答を集計しています</h1><p>まもなく正解と解説を表示します。</p></div></Show>
     </section>
   );
 }
@@ -535,18 +531,16 @@ export function QuestionScreen(props: {
 /** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
  *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
  *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
-function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string; loadingAtZero?: boolean; onZero?: () => void }) {
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string; loadingAtZero?: boolean }) {
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
   let deadlineAt = 0;
   let lastKey: unknown;
-  let zeroCalled = false;
   createEffect(() => {
     const key = props.resetKey;
     const ms = props.nextChangeMs;
     if (key !== lastKey) {
       lastKey = key;
       deadlineAt = 0;
-      zeroCalled = false;
     }
     if (typeof ms !== "number" || !Number.isFinite(ms)) {
       setLeftMs(null);
@@ -554,7 +548,7 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
     }
     const estimate = performance.now() + ms;
     deadlineAt = deadlineAt === 0 ? estimate : Math.min(deadlineAt, estimate);
-    const tick = () => { const remaining = Math.max(0, deadlineAt - performance.now()); setLeftMs(remaining); if (remaining === 0 && !zeroCalled) { zeroCalled = true; props.onZero?.(); } };
+    const tick = () => setLeftMs(Math.max(0, deadlineAt - performance.now()));
     tick();
     const interval = setInterval(tick, 200);
     onCleanup(() => clearInterval(interval));
@@ -564,15 +558,15 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
   return (
     <div class="advance-note" classList={{ danger: seconds() <= 5 }}>
       <div class="advance-heading">
-        <span class="advance-label">{label()}</span>
-        <Show when={leftMs() !== null} fallback={<span class="advance-soon">まもなく切り替わります</span>}>
+        <span class="advance-label">{props.loadingAtZero && leftMs() === 0 ? "回答を集計しています" : label()}</span>
+        <Show when={!(props.loadingAtZero && leftMs() === 0)} fallback={<span class="wait-spinner" role="status" aria-label="集計中" />}><Show when={leftMs() !== null} fallback={<span class="advance-soon">まもなく切り替わります</span>}>
           <span class="advance-count">
             <span class="advance-count-number">{seconds()}</span>
             <span class="advance-count-unit">秒</span>
           </span>
-        </Show>
+        </Show></Show>
       </div>
-      <p class="advance-caption" aria-live="polite"><Show when={props.loadingAtZero && leftMs() === 0}><span class="wait-spinner" aria-hidden="true" /></Show>{leftMs() === 0 ? "まもなく切り替わります。" : (props.caption ?? "自動で次の画面へ進みます。")}</p>
+      <p class="advance-caption" aria-live="polite">{leftMs() === 0 ? (props.loadingAtZero ? "まもなく正解と解説を表示します。" : "まもなく切り替わります。") : (props.caption ?? "自動で次の画面へ進みます。")}</p>
     </div>
   );
 }

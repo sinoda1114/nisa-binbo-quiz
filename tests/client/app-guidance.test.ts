@@ -152,7 +152,8 @@ describe("待機と判定の案内", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(document.querySelector(".advance-count-number")).toBeNull();
       expect(document.querySelector(".wait-spinner")).not.toBeNull();
-      expect(document.querySelector(".wait-full")?.textContent).toContain("回答を集計しています");
+      expect(document.querySelector(".advance-label")?.textContent).toContain("回答を集計しています");
+      expect(document.body.textContent).toContain("第 4 問の締切を待っています");
       expect(document.querySelector(".advance-meter")).toBeNull();
     } finally {
       dispose();
