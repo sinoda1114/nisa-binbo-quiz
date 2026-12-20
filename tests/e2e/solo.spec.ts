@@ -42,9 +42,12 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect(page.getByLabel("解説", { exact: true }).getByLabel("解説の図")).toBeVisible();
   await page.getByRole("button", { name: "次の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 2 問");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole("heading", { name: "問題を振り返って話そう" })).toBeFocused();
   await expect(page.getByLabel("解説", { exact: true })).toContainText("返礼品は原則もらえません");
   await page.getByRole("button", { name: "前の問題" }).click();
   await expect(page.locator(".review-q")).toHaveText("第 1 問");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("回答の通信中に時間切れになっても二重に送信しない", async ({ page }) => {

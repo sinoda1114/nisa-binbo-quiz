@@ -833,11 +833,19 @@ function AnswerReview(props: { state: StateView }) {
     .map((answer, index) => ({ answer, number: index + 1 }))
     .filter((entry) => typeof entry.answer.questionText === "string" && typeof entry.answer.correctText === "string"));
   const [reviewIndex, setReviewIndex] = createSignal(0);
+  let reviewHeading!: HTMLHeadingElement;
+  function moveReview(offset: number) {
+    const next = reviewIndex() + offset;
+    if (next < 0 || next >= detailed().length) return;
+    setReviewIndex(next);
+    reviewHeading.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   const chosenText = (answer: { chosenText?: string | null; outcome: string }) => answer.chosenText ?? (answer.outcome === "timeout" ? "時間切れ" : "答えていません");
   return (
     <Show when={detailed().length > 0}>
       <section class="review-section" aria-labelledby="review-heading">
-        <h2 class="subhead" id="review-heading">問題を振り返って話そう</h2>
+        <h2 class="subhead" id="review-heading" tabindex="-1" ref={reviewHeading}>問題を振り返って話そう</h2>
         <ol class="review-list">
           <Index each={detailed().slice(reviewIndex(), reviewIndex() + 1)}>
             {(entry) => {
@@ -879,9 +887,9 @@ function AnswerReview(props: { state: StateView }) {
           </Index>
         </ol>
         <nav class="review-nav" aria-label="問題の切り替え">
-          <button class="btn btn-secondary" type="button" disabled={reviewIndex() === 0} onClick={() => { setReviewIndex(reviewIndex() - 1); }}>前の問題</button>
+          <button class="btn btn-secondary" type="button" disabled={reviewIndex() === 0} onClick={() => moveReview(-1)}>前の問題</button>
           <span>{reviewIndex() + 1} / {detailed().length}</span>
-          <button class="btn btn-secondary" type="button" disabled={reviewIndex() >= detailed().length - 1} onClick={() => { setReviewIndex(reviewIndex() + 1); }}>次の問題</button>
+          <button class="btn btn-secondary" type="button" disabled={reviewIndex() >= detailed().length - 1} onClick={() => moveReview(1)}>次の問題</button>
         </nav>
       </section>
     </Show>
