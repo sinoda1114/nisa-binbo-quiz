@@ -96,6 +96,7 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
 
   return (
     <div class="result-share" data-share>
+      <p class="share-invitation">NISA貧乏クイズはこんな感じでした！ぜひクイズやNISA貧乏バーの感想もつぶやいてみてください。</p>
       <div class="share-actions">
         <button class="btn btn-secondary" type="button" data-action="save-result-image" disabled={busy()} onClick={() => void saveImage()}>
           結果を画像で保存
@@ -112,7 +113,9 @@ export function ResultShare(props: { state: StateView; paper: () => HTMLElement 
       <Show when={busy()}>
         <div class="share-skeleton" aria-hidden="true"><span /><span /><span /></div>
       </Show>
-      <p class="share-status" role="status">{notice()}</p>
+      <Show when={notice() === "画像をコピーしました。Xの投稿画面を開き、本文欄に画像を貼り付けてください。"} fallback={<p class="share-status" role="status">{notice()}</p>}>
+        <p class="share-status share-copy-notice" role="status">{notice()}</p>
+      </Show>
       <Show when={!busy() ? preparedPostText() : null}>
         {(text) => (
           <p class="share-status"><a href={xShareHref(text())} target="_blank" rel="noopener noreferrer">X の投稿画面が開かないときはこちら</a></p>
