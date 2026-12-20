@@ -362,6 +362,7 @@ admin.use(async (c, next) => {
 });
 
 admin.get("/stats", async (c) => c.json(await room(c).adminStats()));
+admin.get("/presenter", async (c) => c.json(await room(c).presenterView()));
 
 admin.post("/status", async (c) => {
   const body = await readBody(c, statusBody);
