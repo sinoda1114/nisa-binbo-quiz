@@ -258,7 +258,7 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
           await expect(a.locator(".stamp")).toHaveCount(0);
           await expect(b.locator(".count-number")).toHaveText("0", { timeout: 35_000 });
           await expect(b.locator(".btn-choice").first()).toBeDisabled();
-          await expect(a.getByRole("heading", { name: "回答を集計しています" })).toBeVisible();
+          await expect(a.getByText("回答を集計しています", { exact: true })).toBeVisible();
         } else {
           await answerOnScreen(b, number, true);
         }
