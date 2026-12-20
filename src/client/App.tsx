@@ -406,6 +406,7 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
 
 export function QuestionScreen(props: {
   state: StateView;
+  presenter?: boolean;
   onAnswered: (state: StateView, actionRevision: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
@@ -506,10 +507,10 @@ export function QuestionScreen(props: {
               class="btn btn-choice"
               classList={{ "is-selected": selected() === index() }}
               type="button"
-              disabled={busy() || leftMs() === 0}
+              disabled={props.presenter || busy() || leftMs() === 0}
               onClick={() => void choose(index())}
             >
-              <span class="choice-key">{index() + 1}</span>
+              <Show when={!props.presenter}><span class="choice-key">{index() + 1}</span></Show>
               <span>{choice}</span>
             </button>
           )}
@@ -584,6 +585,7 @@ function clearPreMainFlag() {
 
 export function FeedbackScreen(props: {
   state: StateView;
+  presenter?: boolean;
   onNext: (state: StateView, actionRevision: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
@@ -688,9 +690,9 @@ export function FeedbackScreen(props: {
     <Show when={!(showPreMain() && result()?.isPractice)} fallback={preMain}>
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
-      <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true, timeout: result()?.timedOut === true }}>
+      <Show when={!props.presenter}><div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true, timeout: result()?.timedOut === true }}>
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
-      </div>
+      </div></Show>
       <Show when={!result()?.isPractice && props.state.nextChangeMs !== undefined}>
         <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} label="次の画面まで" />
       </Show>
@@ -726,7 +728,7 @@ export function FeedbackScreen(props: {
   );
 }
 
-function RankingList(props: { summary: RankingSummary }) {
+export function RankingList(props: { summary: RankingSummary }) {
   const inTop = () => props.summary.me !== null && props.summary.top.some((entry) => entry.isMe);
   return (
     <div class="ranking-box" data-no-capture>
