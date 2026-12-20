@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { StateView } from "../../src/shared/types";
+import { explanationFigureData } from "../../src/worker/explanation-figure-data";
 
 beforeAll(async () => {
   await GlobalRegistrator.register({ url: "https://quiz.example/" });
@@ -91,6 +92,20 @@ describe("待機と判定の案内", () => {
     try {
       expect(document.querySelector(".advance-label")?.textContent).toBe(`${destination}まで`);
       expect(document.querySelector(".advance-caption")?.textContent).toBe(`自動で${destination}へ進みます。`);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("複利の判定画面に積立の推移グラフを表示する", async () => {
+    vi.useFakeTimers();
+    const state = feedbackState();
+    state.questionNumber = 4;
+    state.lastResult = { ...state.lastResult!, qid: "q4", explanationFigureData: explanationFigureData("tsumitate-sim") };
+    const { dispose } = await renderApp(state);
+    try {
+      expect(document.querySelector(".expl-figure svg")).not.toBeNull();
+      expect(document.querySelector(".expl-figure")?.textContent).toContain("889");
     } finally {
       dispose();
     }
