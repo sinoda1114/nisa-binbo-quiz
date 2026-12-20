@@ -528,6 +528,7 @@ export function AdminApp() {
           </Show>
         </Show>
         <Show when={signedIn()}>
+          <p><a href="/presenter" target="_blank" rel="noopener">進行画面を開く（別タブ）</a></p>
           <div class="admin-status">
             <span>状態</span>
             <strong>{stats() ? EVENT_STATUS_LABELS[stats()!.eventStatus] : "確認中"}</strong>

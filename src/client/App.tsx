@@ -397,8 +397,7 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
         <p class="lead">{props.solo ? "回答の受付が終わると、正解・不正解の判定と解説が表示されます。" : "全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。"}</p>
       </div>
       <Show when={typeof props.state.nextChangeMs === "number"}>
-        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" caption={props.state.questionNumber === null ? "締切後に正解と解説を表示します。" : props.state.questionNumber === props.state.totalQuestions ? "締切後に正解と解説を表示し、結果へ進みます。" : !props.solo && (props.state.questionNumber === 5 || props.state.questionNumber === 9) ? "締切後に正解と解説を表示し、途中順位へ進みます。" : "締切後に正解と解説を表示し、次の問題へ進みます。"} />
-        <p class="fineprint">締切後、通信のための3秒が過ぎると判定が表示されます。</p>
+        <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" loadingAtZero caption={props.state.questionNumber === null ? "締切後に正解と解説を表示します。" : props.state.questionNumber === props.state.totalQuestions ? "締切後に正解と解説を表示し、結果へ進みます。" : !props.solo && (props.state.questionNumber === 5 || props.state.questionNumber === 9) ? "締切後に正解と解説を表示し、途中順位へ進みます。" : "締切後に正解と解説を表示し、次の問題へ進みます。"} />
       </Show>
     </section>
   );
@@ -406,6 +405,7 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
 
 export function QuestionScreen(props: {
   state: StateView;
+  presenter?: boolean;
   onAnswered: (state: StateView, actionRevision: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
@@ -506,10 +506,10 @@ export function QuestionScreen(props: {
               class="btn btn-choice"
               classList={{ "is-selected": selected() === index() }}
               type="button"
-              disabled={busy() || leftMs() === 0}
+              disabled={props.presenter || busy() || leftMs() === 0}
               onClick={() => void choose(index())}
             >
-              <span class="choice-key">{index() + 1}</span>
+              <Show when={!props.presenter}><span class="choice-key">{index() + 1}</span></Show>
               <span>{choice}</span>
             </button>
           )}
@@ -531,7 +531,7 @@ export function QuestionScreen(props: {
 /** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
  *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
  *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
-function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string }) {
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string; loadingAtZero?: boolean }) {
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
   let deadlineAt = 0;
   let lastKey: unknown;
@@ -566,7 +566,7 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
           </span>
         </Show>
       </div>
-      <p class="advance-caption">{leftMs() === 0 ? "まもなく切り替わります。" : (props.caption ?? "自動で次の画面へ進みます。")}</p>
+      <p class="advance-caption" aria-live="polite"><Show when={props.loadingAtZero && leftMs() === 0}><span class="wait-spinner" aria-hidden="true" /></Show>{leftMs() === 0 ? "まもなく切り替わります。" : (props.caption ?? "自動で次の画面へ進みます。")}</p>
     </div>
   );
 }
@@ -584,6 +584,7 @@ function clearPreMainFlag() {
 
 export function FeedbackScreen(props: {
   state: StateView;
+  presenter?: boolean;
   onNext: (state: StateView, actionRevision: number) => void;
   refresh: (force?: boolean) => Promise<void>;
   beginAction: () => number;
@@ -591,6 +592,11 @@ export function FeedbackScreen(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  const nextDestination = () => {
+    if (props.state.questionNumber === props.state.totalQuestions) return props.soloNext ? "結果発表" : "結果待ち";
+    if (!props.soloNext && (props.state.questionNumber === 5 || props.state.questionNumber === 9)) return "途中順位";
+    return "次の問題";
+  };
   // 練習の判定から進むときは、いったん「ここから本番です」の画面を自分のペースで読んでもらう。
   // 開いたことの保存と復元は、再読み込みで練習の判定へ戻っても案内から再開するためのもの
   // 復元するのは同じ名前の参加のときだけ。違う名前で残っていた名残はここで捨てる
@@ -688,11 +694,16 @@ export function FeedbackScreen(props: {
     <Show when={!(showPreMain() && result()?.isPractice)} fallback={preMain}>
     <section class="sheet">
       <p class="kicker">{result()?.isPractice ? "練習の判定" : `第 ${props.state.questionNumber} 問の判定`}</p>
-      <div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true, timeout: result()?.timedOut === true }}>
+      <Show when={!props.presenter}><div class="stamp" tabindex="-1" ref={stampRef} classList={{ correct: result()?.correct === true, wrong: result()?.correct !== true, timeout: result()?.timedOut === true }}>
         {result()?.timedOut ? "時間切れ" : result()?.correct ? "正解" : "不正解"}
-      </div>
+      </div></Show>
       <Show when={!result()?.isPractice && props.state.nextChangeMs !== undefined}>
-        <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} label="次の画面まで" />
+        <AutoAdvanceNote
+          nextChangeMs={props.state.nextChangeMs}
+          resetKey={props.state.step}
+          label={`${nextDestination()}まで`}
+          caption={`自動で${nextDestination()}へ進みます。`}
+        />
       </Show>
       <Show when={result()?.chosenText}>
         {(chosen) => <p class="lead">あなたの答え: {chosen()}</p>}
@@ -704,6 +715,7 @@ export function FeedbackScreen(props: {
       <Show when={result()?.briefExplanation?.text}>{(text) => <div><For each={explanationLines(breakAfterPeriod(text()))}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}</Show>
       <Show when={result()?.figure === "wealth-pyramid"}><WealthPyramid shares={result()?.figureShares} /></Show>
       <Show when={result()?.figure !== "wealth-pyramid" ? result()?.visualExplanation : undefined}>{(data) => <VisualExplanation data={data()} />}</Show>
+      <Show when={result()?.explanationFigureData} keyed>{(data) => <ExplanationFigure data={data} />}</Show>
       <Show when={result()?.briefExplanation} fallback={<div class="explanation"><For each={explanationLines(breakAfterPeriod(result()?.explanation ?? ""))}>{(line) => <p class="explanation-line"><For each={line}>{(part) => part.bold ? <strong>{part.text}</strong> : part.text}</For></p>}</For></div>}>
         {(brief) => <Show when={!result()?.visualExplanation}><div class="brief-diagram" aria-label="解説の要点"><span>{brief().lead}</span><span aria-hidden="true">↓</span><strong>{brief().detail}</strong></div></Show>}
       </Show>
@@ -726,7 +738,7 @@ export function FeedbackScreen(props: {
   );
 }
 
-function RankingList(props: { summary: RankingSummary }) {
+export function RankingList(props: { summary: RankingSummary }) {
   const inTop = () => props.summary.me !== null && props.summary.top.some((entry) => entry.isMe);
   return (
     <div class="ranking-box" data-no-capture>

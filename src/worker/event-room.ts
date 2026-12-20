@@ -579,6 +579,56 @@ export class EventRoom extends DurableObject<Env> {
     };
   }
 
+  /** 参加者を作らず、同期中の公開段階だけを進行役へ返す。 */
+  async presenterView(): Promise<{ state: StateView; participants: number; answered: number }> {
+    const now = Date.now();
+    this.ensureSyncProgress(this.expiryNow(now));
+    const sync = this.store.syncProgress();
+    const step = stepAt(sync?.step ?? 0);
+    const status = this.store.status();
+    const participants = this.store.allParticipants().length;
+    const base: StateView = {
+      phase: "waiting-start", eventStatus: status, nickname: null, step: sync?.step ?? 0,
+      questionNumber: step.kind === "question" ? step.index + 1 : null, totalQuestions: TOTAL_QUESTIONS,
+      question: null, nextChangeMs: sync ? nextSyncChangeMs(sync, step, now) : null,
+      lastResult: null, ranking: null, summary: null,
+    };
+    if (status === "revealed") {
+      base.phase = "result";
+      base.ranking = rankingView({ kind: "final" }, this.rankInputs(), "");
+      return { state: base, participants, answered: 0 };
+    }
+    if (!sync || now < sync.startedAt) return { state: base, participants, answered: 0 };
+    if (step.kind === "ranking") {
+      if (!this.resultsSettling(sync, step)) {
+        base.phase = "ranking";
+        base.ranking = rankingView({ kind: "checkpoint", checkpoint: step.checkpoint }, this.rankInputs(), "");
+      } else {
+        base.phase = "answer-wait";
+        base.nextChangeMs = null;
+      }
+      return { state: base, participants, answered: 0 };
+    }
+    if (step.kind !== "question") {
+      base.phase = "waiting-reveal";
+      return { state: base, participants, answered: 0 };
+    }
+    const question = questionAt(step.index);
+    const answered = this.questionCounts()[step.index]?.answered ?? 0;
+    if (now >= feedbackStartsAt(sync.startedAt) && !this.hasPendingAnswers(step.index)) {
+      base.phase = "feedback";
+      base.lastResult = resultView(step.index, timeoutAnswer(question.id));
+    } else {
+      base.phase = "question";
+      base.question = {
+        qid: question.id, text: question.text,
+        choices: applyOrder(question.choices, this.orderFor("presenter", question.id, question.choices.length)),
+        remainingMs: Math.max(0, sync.startedAt + TIME_LIMIT_MS - now), figure: question.figure,
+      };
+    }
+    return { state: base, participants, answered };
+  }
+
   async setStatus(next: EventStatus): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
     const now = Date.now();
     this.ensureSyncProgress(this.expiryNow(now));
