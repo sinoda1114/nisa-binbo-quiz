@@ -6,7 +6,6 @@ import { FEEDBACK_MS, RANKING_MS, START_DELAY_MS } from "../../src/worker/event-
 import { GRACE_MS, TIME_LIMIT_MS } from "../../src/worker/scoring";
 import { stepAt } from "../../src/worker/steps";
 
-export const RESET_ANSWER = "test-reset-answer";
 export const ADMIN_TOKEN = "test-admin-token-0123456789abcdef";
 export const JOIN_CODE = "test-join-code-0123456789abcdefgh";
 const ORIGIN = "https://quiz.example";
@@ -127,7 +126,7 @@ export async function adminRequest(path: string, body?: unknown, token = ADMIN_T
 export async function resetAll(token?: string): Promise<Response> {
   const statsRes = await adminRequest("/api/admin/stats", undefined, token);
   const stats = (await statsRes.json()) as { generation: number };
-  return adminRequest("/api/admin/reset", { confirm: "RESET", answer: RESET_ANSWER, generation: stats.generation }, token);
+  return adminRequest("/api/admin/reset", { confirm: "RESET", generation: stats.generation }, token);
 }
 
 export async function setStatus(status: "open" | "closed" | "revealed") {

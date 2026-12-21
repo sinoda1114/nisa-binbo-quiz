@@ -175,8 +175,5 @@ export type ApiErrorCode =
   | "server-misconfigured"
   | "auth-expired"
   | "pin-retired"
-  | "bad-reset-answer"
   | "stale-generation"
-  | "reset-requires-recovery"
-  | "reset-locked"
-  | "config-skew";
+  | "reset-requires-recovery";

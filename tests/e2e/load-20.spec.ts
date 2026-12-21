@@ -474,7 +474,7 @@ test.beforeEach(async ({ request }) => {
   const { generation } = await adminStats(request);
   const response = await request.post(`${ORIGIN}/api/admin/reset`, {
     headers: { Origin: ORIGIN, Authorization: `Bearer ${ADMIN_API_TOKEN}` },
-    data: { confirm: "RESET", answer: TEST_BINDINGS.ADMIN_RESET_ANSWER, generation },
+    data: { confirm: "RESET", generation },
   });
   expect(response.ok()).toBeTruthy();
 });

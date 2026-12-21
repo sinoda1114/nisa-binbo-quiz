@@ -4,9 +4,7 @@ import { FEEDBACK_MS, RANKING_MS, START_DELAY_MS } from "../shared/timing";
 import type { Env } from "./env";
 import { decideJoin } from "./name";
 import type { RankInput } from "./ranking";
-import { hmacSha256Hex } from "./cookie";
 import { PRACTICE_INDEX, type ParticipantRow, RoomStore } from "./room-store";
-import { matchesSecret } from "./secret-match";
 import { GRACE_MS, TIME_LIMIT_MS, isExpired, judgeAnswer, timeoutAnswer } from "./scoring";
 import { applyOrder, shuffleOrder } from "./shuffle";
 import { STEPS, TOTAL_QUESTIONS, stepAt } from "./steps";
@@ -46,9 +44,6 @@ const ADMIN_FAILURE_LOCK_MS = 10 * 60 * 1000;
 export const ADMIN_IP_MAX_FAILURES = 5;
 export const ADMIN_GLOBAL_MAX_FAILURES = 100;
 const ADMIN_AUTH_KEY_PREFIX = "admin-auth:";
-const RESET_LOCK_KEY_PREFIX = "admin-auth:reset-lock:";
-// 秘密の質問は 3 回外すと完全にロックする。10 分ではなく永久。総当たりの試行を根本から絞る
-const RESET_ANSWER_MAX_FAILURES = 3;
 /** PIN の失敗の累計の上限。時間窓の上限は繰り返し解除されるため、累計で総当たりの総量を止める。
     管理トークンの値ごとに数えるので、運営者がトークンを入れ替えれば解除できる（攻撃者には入れ替えられない） */
 export const ADMIN_PIN_CUMULATIVE_MAX_FAILURES = 500;
@@ -173,9 +168,10 @@ export class EventRoom extends DurableObject<Env> {
     if (now - this.adminAuthCleanupAt < ADMIN_CLEANUP_INTERVAL_MS) return;
     this.adminAuthCleanupAt = now;
     for (const row of this.store.metaEntries(ADMIN_AUTH_KEY_PREFIX)) {
-      // 完全ロックの回数行と PIN の累計行は JSON ではなく永久に残す。掃除の対象外。
-      // ここで消すと時間をまたいだ累計が積み上がらず、永久ロックが一度も発動しなくなる
-      if (row.key.startsWith(RESET_LOCK_KEY_PREFIX) || row.key.startsWith(PIN_CUMULATIVE_KEY_PREFIX)) continue;
+      // PIN の累計行は JSON ではなく永久に残す。掃除の対象外。
+      // ここで消すと時間をまたいだ累計が積み上がらず、永久ロックが一度も発動しなくなる。
+      // 廃止した秘密の質問のロック行（admin-auth:reset-lock:）は数値文字列で、状態として読むと項目のない空と見なされ、ここで自然に消える
+      if (row.key.startsWith(PIN_CUMULATIVE_KEY_PREFIX)) continue;
       const state = pruneAdminAuthState(parseAdminAuthState(row.value), now);
       const serialized = JSON.stringify(state satisfies AdminAuthState);
       if (state.lockedUntil > now || state.failures.length > 0 || state.pending.length > 0) {
@@ -695,55 +691,16 @@ export class EventRoom extends DurableObject<Env> {
     return "removed";
   }
 
-  /** リセットの回答の失敗が上限へ達しているか。回答の値ごとに数える。
-      シークレットを更新すると別の値になるので、更新が解除の口になる */
-  #resetAnswerLocked(answerKey: string): boolean {
-    return parseLockCount(this.store.metaValue(`${RESET_LOCK_KEY_PREFIX}${answerKey}`)) >= RESET_ANSWER_MAX_FAILURES;
-  }
-
-  /** 回答の失敗を永久に数える。正解しても消えない。同期ストレージの読み書きだけで完結させ、並行の要求でも数え漏らさない */
-  #noteResetAnswerFailure(answerKey: string): void {
-    const key = `${RESET_LOCK_KEY_PREFIX}${answerKey}`;
-    this.store.setMetaValue(key, String(parseLockCount(this.store.metaValue(key)) + 1));
-  }
-
-  /** リセットの試行を確定する。回答の照合は呼び出し元に委ねず、このバインディングのシークレットでここが行う。
-      照合の結果を引数で受け取る作りだと、経路の追加やデプロイ切り替え中の別の版から確認なしで消去できてしまう。
-      照合とキーの導出（await を挟む）ではストレージに触れず、ロックの確認・失敗の計上・世代の照合と消去は
-      待ちを挟まない同期の1処理で行う。Durable Object は同期コードの途中で他の要求を割り込ませないので、
-      並行して送られた要求も上限を超えて照合できない。3 回目の失敗が確定したあとの要求は、正解でも消去を実行しない */
-  async tryResetWithAnswer(answer: string, expectedGeneration: number, answerFingerprint: string): Promise<"locked" | "wrong" | "reset" | "stale" | "skew"> {
-    const configured = this.env.ADMIN_RESET_ANSWER;
-    if (typeof configured !== "string" || configured.trim().length === 0) throw new Error("ADMIN_RESET_ANSWER is not configured");
-    const normalizedConfigured = configured.trim().normalize("NFC");
-    // シークレットを更新した直後は、ワーカーとこのバインディングで設定がずれることがある。
-    // ずれたまま照合すると、新しい正答を誤答として数え、古い回答で消去が通ってしまう。
-    // 呼び出し元が持つ設定の指紋と一致しなければ、消去も計上もせず再試行を促す。指紋は保存しないので、
-    // ストレージを読む人が手元で候補を照合する材料にはならない
-    const ownFingerprint = await hmacSha256Hex(`reset-fp:${normalizedConfigured}`, "reset-answer-fingerprint-fixed-key-000000");
-    if (answerFingerprint !== ownFingerprint) return "skew";
-    const answerOk = await matchesSecret(answer.trim().normalize("NFC"), normalizedConfigured, "ADMIN_RESET_ANSWER", 1);
-    // 識別子は非常用トークンを鍵にした HMAC にする。鍵なしのハッシュだと、ストレージを読める人が
-    // 3 回の上限とは無関係に手元で候補を照合できる（回答は推測しやすい値になりがち）。
-    // 非常用トークンは 32 文字以上の乱数で、入れ替えは紛失時だけの稀な操作とし、
-    // 入れ替えるとロックの累計は数え直しになる（解除の口は回答の更新が正規）。回答を更新しても識別子が変わりロックは解ける
-    // 非常用トークンは起動時の設定検査が保証している（無ければワーカーが全経路を止める）
-    const answerKey = await hmacSha256Hex(`reset-answer:${normalizedConfigured}`, this.env.ADMIN_RECOVERY_TOKEN as string);
-    // ここから同期の確定処理。世代の違う要求は何も数えずに差し戻す。受付の再開前に開いた確認画面や、
-    // 遅れて届いた再送が、現行のイベントの枠を誤って消費しないようにする。世代が違えば回答の正誤に関係なく
-    // 同じ応答なので、この経路からは回答の当たり外れも分からない
+  /** 消去の試行を確定する。世代の照合と消去の両方を待ちを挟まない同期の 1 処理で行う。
+      Durable Object は同期コードの途中で他の要求を割り込ませないので、照合と消去の間に受付が再開されることはない */
+  tryReset(expectedGeneration: number): "reset" | "stale" {
     if (expectedGeneration !== this.currentGeneration()) return "stale";
-    if (this.#resetAnswerLocked(answerKey)) return "locked";
-    if (!answerOk) {
-      this.#noteResetAnswerFailure(answerKey);
-      return "wrong";
-    }
     this.#applyReset();
     return "reset";
   }
 
   /** テスト専用。HTTP 経路からは公開しない。PIN 認証の失敗回数とロックをすべて消す。
-      回答の完全ロックまで消える公開 RPC を本番に残さないため、テスト用のバインディングがない環境では例外にする */
+      ロックを消せる公開 RPC を本番に残さないため、テスト用のバインディングがない環境では例外にする */
   testOnlyClearAdminAuth(): void {
     if (this.env.NISA_TEST_AUTH_CLEAR !== "1") throw new Error("test-only method requires NISA_TEST_AUTH_CLEAR binding");
     this.store.deleteMetaPrefix(ADMIN_AUTH_KEY_PREFIX);
@@ -758,7 +715,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** リハーサルの後や、イベント終了後に、参加者・回答・イベント状態をすべて消す（仕様書 §7）。
-      秘密の質問・ロック・世代の確認を必ず通すため、消去の実行は RPC から届かないプライベートメソッドに閉じ込める。
+      世代の確認を必ず通すため、消去の実行は RPC から届かないプライベートメソッドに閉じ込める。
       公開メソッドにすると、デプロイの切り替え中に残る旧版のワーカーや、今後の経路の追加から確認なしで呼べてしまう */
   #applyReset(): void {
     // イベントの参加者・回答は消すが、PIN の総当たりロックまで消えるとリセットが回避口になる。

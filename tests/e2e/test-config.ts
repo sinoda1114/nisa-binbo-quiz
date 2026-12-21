@@ -10,7 +10,6 @@ export const TEST_BINDINGS = {
   ADMIN_TOKEN,
   JOIN_CODE,
   ADMIN_RECOVERY_TOKEN: "test-recovery-token-0123456789abcdef",
-  ADMIN_RESET_ANSWER: "test-reset-answer",
 };
 
 /** 短縮サーバーの管理 PIN。本番と同じく短い PIN で運用し、PIN のログインと管理セッションの経路を通す。
