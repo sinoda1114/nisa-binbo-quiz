@@ -391,8 +391,8 @@ interface RankingRead {
   mine: { rank: number; total: number; score: number } | null;
 }
 
-async function readRanking(page: Page): Promise<RankingRead> {
-  await expect(page.locator(".ranking-list li")).toHaveCount(5);
+async function readRanking(page: Page, expectedRows: number): Promise<RankingRead> {
+  await expect(page.locator(".ranking-list li")).toHaveCount(expectedRows);
   const top = await page.locator(".ranking-list li").evaluateAll((items) =>
     items.map((li) => ({
       rank: Number((li.querySelector(".rank")?.textContent ?? "").replace("位", "")),
@@ -654,7 +654,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
 
         if ((CHECKPOINTS as readonly number[]).includes(q)) {
           await Promise.all(participants.map((p) => expect(p.page.getByRole("heading", { name: `${q} 問目までの順位` })).toBeVisible({ timeout: TIMING.feedbackMs + 10_000 })));
-          const reads = await Promise.all(participants.map((p) => readRanking(p.page)));
+          const reads = await Promise.all(participants.map((p) => readRanking(p.page, 5)));
           checkRankings(participants, reads, q);
           // 管理画面は 2 秒ごとに取り直すので、追いつくまで待つ
           await expect.poll(async () => (await readAdminScreen(admin)).positions, { timeout: 5_000 }).toContain(`${q} 問目の順位${participants.length} 人`);
@@ -686,7 +686,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       await confirmButton(admin, "結果を発表");
       await expect(admin.locator(".admin-status")).toContainText("結果発表済み");
       await Promise.all(participants.map((p) => expect(p.page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 15_000 })));
-      const reads = await Promise.all(participants.map((p) => readRanking(p.page)));
+      const reads = await Promise.all(participants.map((p) => readRanking(p.page, participants.length)));
       checkRankings(participants, reads, TOTAL, true);
       await Promise.all(participants.map((p) => expect(p.page.locator(".score-card.final strong"), `${p.name} の最終得点`).toHaveText(`${scoreAt(p.plan, TOTAL)}点`)));
       const outcomesByPage = await Promise.all(participants.map((p) => readOutcomes(p.page)));
