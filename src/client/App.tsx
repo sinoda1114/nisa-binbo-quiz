@@ -741,8 +741,20 @@ export function FeedbackScreen(props: {
 
 export function RankingList(props: { summary: RankingSummary }) {
   const inTop = () => props.summary.me !== null && props.summary.top.some((entry) => entry.isMe);
+  // 同点の比較は、上位の行に入らず下に単独で出る本人も対象にする。本人だけが同点の相手ということがある
+  const entries = () => {
+    const me = props.summary.me;
+    return me !== null && !inTop() ? [...props.summary.top, me] : [...props.summary.top];
+  };
   // 得点が同じなのに順位が分かれている組があるか。あるときだけ根拠の注記を出す
-  const hasSplitTie = () => props.summary.top.some((entry, i) => props.summary.top.some((other, j) => i !== j && other.score === entry.score && other.rank !== entry.rank));
+  const hasSplitTie = () => entries().some((entry, i) => entries().some((other, j) => i !== j && other.score === entry.score && other.rank !== entry.rank));
+  // 順位が違うのに小数 1 桁で同じ秒数に丸まると根拠が読めない。そういう組があるときだけ桁を増やす。
+  // 時間はミリ秒の整数なので、時間が違う限り小数 3 桁で必ず分かれる
+  const timeDigits = () => (entries().some((entry, i) => entries().some((other, j) =>
+    i !== j && other.score === entry.score && other.rank !== entry.rank && other.totalTimeMs !== entry.totalTimeMs
+      && (other.totalTimeMs / 1000).toFixed(1) === (entry.totalTimeMs / 1000).toFixed(1),
+  )) ? 3 : 1);
+  const formatTime = (ms: number) => `${(ms / 1000).toFixed(timeDigits())}秒`;
   return (
     <div class="ranking-box" data-no-capture>
       <ol class="ranking-list">
@@ -752,7 +764,7 @@ export function RankingList(props: { summary: RankingSummary }) {
               <span class="rank">{entry.rank}位</span>
               <span class="rank-name">{entry.nickname}</span>
               <span class="rank-score">{entry.score}点</span>
-              <span class="rank-time">{(entry.totalTimeMs / 1000).toFixed(1)}秒</span>
+              <span class="rank-time">{formatTime(entry.totalTimeMs)}</span>
             </li>
           )}
         </For>
@@ -761,7 +773,7 @@ export function RankingList(props: { summary: RankingSummary }) {
         <p class="tie-note">同点のときは回答時間の合計が短い方が上位です。各行の秒数が合計時間です</p>
       </Show>
       <Show when={props.summary.me && !inTop()}>
-        <p class="my-rank">あなたは {props.summary.me?.rank} 位 / {props.summary.total} 人（{props.summary.me?.score}点）</p>
+        <p class="my-rank">あなたは {props.summary.me?.rank} 位 / {props.summary.total} 人（{props.summary.me?.score}点・{formatTime(props.summary.me?.totalTimeMs ?? 0)}）</p>
       </Show>
     </div>
   );
