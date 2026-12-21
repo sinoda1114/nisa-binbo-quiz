@@ -409,13 +409,16 @@ async function readRanking(page: Page): Promise<RankingRead> {
 }
 
 /** 全員の順位表示を、回答計画から独立に求めた得点と突き合わせる */
-function checkRankings(participants: Participant[], reads: RankingRead[], k: number) {
+function checkRankings(participants: Participant[], reads: RankingRead[], k: number, final = false) {
   const byName = new Map(participants.map((p) => [p.name, p]));
   const shared = reads[0].top.map(({ rank, name, score }) => ({ rank, name, score }));
   reads.forEach((read, i) => {
     expect(read.top.map(({ rank, name, score }) => ({ rank, name, score })), `${participants[i].name} の上位表示が他の人と違う`).toEqual(shared);
   });
-  expect(shared.map((row) => row.score), `${k} 問目までの上位 5 人の得点`).toEqual(topScores(k));
+  if (final) {
+    expect(shared, "最終順位は全員ぶん出る").toHaveLength(participants.length);
+  }
+  expect(shared.map((row) => row.score), final ? "最終順位の得点" : `${k} 問目までの上位 5 人の得点`).toEqual(topScores(k, final ? participants.length : 5));
   shared.forEach((row, i) => {
     const owner = byName.get(row.name);
     expect(owner, `上位表示に知らない名前 ${row.name}`).toBeDefined();
@@ -684,7 +687,7 @@ test("20 人が同時に参加し、受付から最終結果まで通る", async
       await expect(admin.locator(".admin-status")).toContainText("結果発表済み");
       await Promise.all(participants.map((p) => expect(p.page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 15_000 })));
       const reads = await Promise.all(participants.map((p) => readRanking(p.page)));
-      checkRankings(participants, reads, TOTAL);
+      checkRankings(participants, reads, TOTAL, true);
       await Promise.all(participants.map((p) => expect(p.page.locator(".score-card.final strong"), `${p.name} の最終得点`).toHaveText(`${scoreAt(p.plan, TOTAL)}点`)));
       const outcomesByPage = await Promise.all(participants.map((p) => readOutcomes(p.page)));
       outcomesByPage.forEach((outcomes, i) => expect(outcomes).toEqual(participants[i].plan.answers.map(stampText)));
