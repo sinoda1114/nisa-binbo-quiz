@@ -129,9 +129,9 @@ async function hasAdminSession(c: Ctx): Promise<boolean> {
 
 const ROOM_ERROR_STATUS = { "no-participant": 401, "not-current": 409 } as const;
 
-/** 必須シークレットの欠落をデプロイ後すぐに見つけられるようにする。退路の非常用トークンと秘密の質問の回答も常に必須にする */
+/** 必須シークレットの欠落をデプロイ後すぐに見つけられるようにする。退路の非常用トークンも常に必須にする */
 function missingConfigSecret(env: Env): string | null {
-  for (const name of ["COOKIE_SECRET", "SHUFFLE_SECRET", "JOIN_CODE", "ADMIN_TOKEN", "ADMIN_RESET_ANSWER"] as const) {
+  for (const name of ["COOKIE_SECRET", "SHUFFLE_SECRET", "JOIN_CODE", "ADMIN_TOKEN"] as const) {
     // 空白だけの値は設定がないのと同じ欠落として扱う
     if (typeof env[name] !== "string" || env[name].trim().length === 0) return name;
   }
@@ -158,16 +158,6 @@ function missingConfigSecret(env: Env): string | null {
   // 通常と非常用が同じ値だと、控えとして保管した非常用トークンが日常の管理認証に使えてしまい、
   // 長い管理トークンの運用で非常用を受け付けないという分離が成り立たない
   if (recovery && env.ADMIN_TOKEN === recovery) return "ADMIN_RECOVERY_TOKEN";
-  // 秘密の質問の回答も他の資格情報と使い回さない。参加コードと同じなら会場の QR で回答まで配ることになり、
-  // 管理系トークンと同じならそのトークンが漏れた時点で回答の確認が独立した防御にならない。
-  // 照合時と同じく前後の空白を落として NFC に正規化してから比べる
-  const normalizedAnswer = (env.ADMIN_RESET_ANSWER as string).trim().normalize("NFC");
-  const credentials = [env.JOIN_CODE, env.ADMIN_TOKEN, recovery].filter((v): v is string => typeof v === "string");
-  if (credentials.some((v) => v.trim().normalize("NFC") === normalizedAnswer)) return "ADMIN_RESET_ANSWER";
-  // 前段のループで空でない文字列であることは確かめ済み
-  const resetAnswer = env.ADMIN_RESET_ANSWER as string;
-  if (new TextEncoder().encode(resetAnswer).length > 1024) return "ADMIN_RESET_ANSWER";
-  if (/[\u0000-\u001f\u007f]/.test(resetAnswer)) return "ADMIN_RESET_ANSWER";
   return null;
 }
 
@@ -396,31 +386,13 @@ admin.post("/remove", async (c) => {
 admin.post("/reset", async (c) => {
   const body = await readBody(c, resetBody);
   if (!body) return fail(c, 400, "invalid-request");
-  // 全データ消去だけは、管理トークンを抜かれても止められるよう秘密の質問で二重に止める。
-  // 質問の内容は画面にも出さず、答えを知る運営者だけが消せる
-  // 回答は管理トークンを抜かれたときの最後の止めなので、認証の方法に関係なく上限をかける。
-  // PIN 認証の回数とは別の系統で数える。正しい PIN で入るたびに失敗が消える系統だと、回答の総当たりを止められないため。
-  // 会場の送信元が PIN でロックされてもこの系統は影響されないので、非常用トークンでも上限を外さない
-  // 確認した時点の世代を必須にする。省略して処理時点の世代を採用すると、認証の待ちで遅れた要求が
-  // 受付の再開後の参加者まで消してしまう。curl などでは先に stats の世代を確かめてから送る
-  const generation = body.generation;
   // 全データ消去は、日常の PIN やブラウザーのセッションでは受け付けず、
-  // 運営者だけが保管する非常用トークン（長い管理トークンの運用では管理トークン）を要求する。
-  // PIN を抜かれただけでは、回答の総当たりを試すことすらできない
+  // 運営者だけが保管する非常用トークン（長い管理トークンの運用では管理トークン）を要求する
   const method = c.get("adminAuthMethod");
   if (method !== "recovery" && method !== "token") return fail(c, 403, "reset-requires-recovery");
-  // 回答は非常用トークンまで抜かれたときの最後の止め。3 回外すと完全にロックし、
-  // 総当たりの試行を根本から絞る。回答の値ごとに数えるため、
-  // 運営者がシークレットの回答を更新すればロックは解ける（攻撃者には更新できない）。
-  // 照合は Durable Object が自分のシークレットで行い、ここでは生の回答を渡すだけにする。
-  // 照合済みの結果を引数で渡す作りだと、別の経路やデプロイ切り替え中の版から確認を飛ばせてしまう
-  // 照合は Durable Object が自分のシークレットで行う。こちらの設定の指紋を渡し、
-  // シークレット更新直後のずれがある間は、誤答の計上も消去もしないようにする
-  const answerFingerprint = await hmacSha256Hex(`reset-fp:${(c.env.ADMIN_RESET_ANSWER as string).trim().normalize("NFC")}`, "reset-answer-fingerprint-fixed-key-000000");
-  const outcome = await room(c).tryResetWithAnswer(body.answer, generation, answerFingerprint);
-  if (outcome === "skew") return fail(c, 409, "config-skew");
-  if (outcome === "locked") return fail(c, 403, "reset-locked");
-  if (outcome === "wrong") return fail(c, 403, "bad-reset-answer");
+  // 確認した時点の世代を必須にする。省略して処理時点の世代を採用すると、認証の待ちで遅れた要求が
+  // 受付の再開後の参加者まで消してしまう。curl などでは先に stats の世代を確かめてから送る
+  const outcome = await room(c).tryReset(body.generation);
   if (outcome === "stale") return fail(c, 409, "stale-generation");
   return c.json({ ok: true });
 });

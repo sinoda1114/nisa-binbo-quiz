@@ -77,7 +77,7 @@ test.beforeEach(async ({ request }) => {
   const { generation } = (await stats.json()) as { generation: number };
   const response = await request.post(`${BASE_URL}/api/admin/reset`, {
     headers: { Origin: BASE_URL, Authorization: `Bearer ${ADMIN_TOKEN}` },
-    data: { confirm: "RESET", answer: "test-reset-answer", generation },
+    data: { confirm: "RESET", generation },
   });
   expect(response.ok()).toBeTruthy();
 });
