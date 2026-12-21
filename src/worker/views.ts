@@ -1,6 +1,6 @@
 import { VISUAL_EXPLANATIONS } from "./visual-explanations";
 import { BRIEF_EXPLANATIONS } from "./brief-explanations";
-import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
+import type { AdminReview, Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
 import { WEALTH_PYRAMID_SHARES, explanationFigureData } from "./explanation-figure-data";
 import { type Question, PRACTICE, QUESTIONS } from "./questions";
 import { rankAtCheckpoint, rankFinal, summarize, type RankInput } from "./ranking";
@@ -75,6 +75,23 @@ export function finishSummary(answers: readonly Answer[], visibleQuestions: numb
         explanationFigureData: q.explanationFigure ? explanationFigureData(q.explanationFigure) : undefined,
       };
     }),
+  };
+}
+
+/** 管理画面の問題の振り返り。本番の全問を正解・解説つきで返す。運営者だけが見るのでシャッフル前の並びのまま */
+export function adminReview(): AdminReview {
+  return {
+    questions: QUESTIONS.map((q) => ({
+      qid: q.id,
+      text: q.text,
+      choices: [...q.choices],
+      correctIndex: q.answerIndex,
+      explanation: q.explanation,
+      figure: q.figure,
+      figureShares: q.figure === "wealth-pyramid" ? [...WEALTH_PYRAMID_SHARES] : undefined,
+      explanationFigureData: q.explanationFigure ? explanationFigureData(q.explanationFigure) : undefined,
+      visualExplanation: VISUAL_EXPLANATIONS[q.id],
+    })),
   };
 }
 
