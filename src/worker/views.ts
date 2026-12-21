@@ -90,5 +90,6 @@ export function rankingView(kind: RankingKind, participants: readonly RankInput[
     participants.filter((p) => p.answers.length > 0),
     TOTAL_QUESTIONS,
   );
-  return { checkpoint: null, final: true, summary: summarize(ranked, pid) };
+  // 最終順位は全員ぶんを出す（途中ランキングの上位 5 人とは違う）。表彰で全員の順位を見せるため
+  return { checkpoint: null, final: true, summary: summarize(ranked, pid, ranked.length) };
 }

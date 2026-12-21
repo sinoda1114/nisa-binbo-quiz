@@ -71,3 +71,20 @@ describe("summarize", () => {
     expect(summarize(tie, "t0", 5).top).toHaveLength(5);
   });
 });
+
+describe("rankingView", () => {
+  const many = Array.from({ length: 8 }, (_, i) => p(`v${i}`, Array.from({ length: 10 }, () => ok(1000 + i))));
+
+  test("結果発表の最終順位は全員ぶんを返す", async () => {
+    const { rankingView } = await import("../../src/worker/views");
+    const view = rankingView({ kind: "final" }, many, "v7");
+    expect(view.summary?.top).toHaveLength(8);
+    expect(view.summary?.top.map((e) => e.nickname)).toContain("V7");
+  });
+
+  test("途中ランキングは上位 5 人のまま", async () => {
+    const { rankingView } = await import("../../src/worker/views");
+    const view = rankingView({ kind: "checkpoint", checkpoint: 5 }, many, "v7");
+    expect(view.summary?.top).toHaveLength(5);
+  });
+});

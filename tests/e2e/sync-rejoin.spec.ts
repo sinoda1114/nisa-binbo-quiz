@@ -296,8 +296,9 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       await expect(bResults.nth(1).locator(".outcome-label")).toHaveText("正解");
       await confirmButton(admin, "結果を発表");
       await Promise.all([a, b].map((page) => expect(page.getByRole("heading", { name: "結果発表" })).toBeVisible({ timeout: 10_000 })));
+      // 最終順位は全員ぶん出る（途中ランキングの上位 5 人とは違う）
       await Promise.all([a, b].map(async (page) => {
-        await expect(page.locator(".ranking-list li")).toHaveCount(5);
+        await expect(page.locator(".ranking-list li")).toHaveCount(6);
       }));
       const finalTop = await a.locator(".ranking-list li").allTextContents();
       expect(await b.locator(".ranking-list li").allTextContents()).toEqual(finalTop);
@@ -305,11 +306,16 @@ test("複数参加者が同期して完走し、Cookie 消失から再入場で�
       expect(finalTop[4]).toContain("5位");
       expect(finalTop[4]).toContain(names[1]);
       expect(finalTop[4]).toContain("90点");
+      expect(finalTop[5]).toContain("6位");
+      expect(finalTop[5]).toContain(names[0]);
+      expect(finalTop[5]).toContain("10点");
       const finalStateResponse = await aContext.request.get(`${BASE_URL}/api/state`);
       expect(finalStateResponse.ok()).toBeTruthy();
       expect(((await finalStateResponse.json()) as StateView).ranking?.final).toBe(true);
       await expect(a.locator(".score-card")).toContainText("10点");
-      await expect(a.locator(".my-rank")).toContainText("6 位 / 6 人");
+      await expect(a.locator(".my-rank")).toHaveCount(0);
+      await expect(a.locator(".ranking-list .me")).toContainText("6位");
+      await expect(a.locator(".ranking-list .me")).toContainText(names[0]);
       await expect(b.locator(".score-card")).toContainText("90点");
       await expect(b.locator(".ranking-list .me")).toContainText(names[1]);
       const returning = await (await createContext(true)).newPage();
