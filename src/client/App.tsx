@@ -741,6 +741,8 @@ export function FeedbackScreen(props: {
 
 export function RankingList(props: { summary: RankingSummary }) {
   const inTop = () => props.summary.me !== null && props.summary.top.some((entry) => entry.isMe);
+  // 得点が同じなのに順位が分かれている組があるか。あるときだけ根拠の注記を出す
+  const hasSplitTie = () => props.summary.top.some((entry, i) => props.summary.top.some((other, j) => i !== j && other.score === entry.score && other.rank !== entry.rank));
   return (
     <div class="ranking-box" data-no-capture>
       <ol class="ranking-list">
@@ -750,10 +752,14 @@ export function RankingList(props: { summary: RankingSummary }) {
               <span class="rank">{entry.rank}位</span>
               <span class="rank-name">{entry.nickname}</span>
               <span class="rank-score">{entry.score}点</span>
+              <span class="rank-time">{(entry.totalTimeMs / 1000).toFixed(1)}秒</span>
             </li>
           )}
         </For>
       </ol>
+      <Show when={hasSplitTie()}>
+        <p class="tie-note">同点のときは回答時間の合計が短い方が上位です。各行の秒数が合計時間です</p>
+      </Show>
       <Show when={props.summary.me && !inTop()}>
         <p class="my-rank">あなたは {props.summary.me?.rank} 位 / {props.summary.total} 人（{props.summary.me?.score}点）</p>
       </Show>

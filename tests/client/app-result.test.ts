@@ -107,4 +107,60 @@ describe("最終結果", () => {
       dispose();
     }
   });
+
+  test("同点で順位が分かれるとき、行に合計時間が出て根拠の注記が出る", async () => {
+    vi.useFakeTimers();
+    const state = resultState();
+    state.ranking = {
+      checkpoint: null,
+      final: true,
+      summary: {
+        top: [
+          { rank: 1, nickname: "はやと", score: 80, totalTimeMs: 42_300, isMe: false },
+          { rank: 2, nickname: "たろう", score: 80, totalTimeMs: 55_700, isMe: true },
+          { rank: 3, nickname: "しげる", score: 60, totalTimeMs: 61_200, isMe: false },
+        ],
+        me: { rank: 2, nickname: "たろう", score: 80, totalTimeMs: 55_700, isMe: true },
+        total: 3,
+      },
+    };
+    const { dispose } = await renderApp(state);
+    try {
+      const rows = [...document.querySelectorAll(".ranking-list li")];
+      expect(rows).toHaveLength(3);
+      expect(rows[0].querySelector(".rank-time")?.textContent).toBe("42.3秒");
+      expect(rows[1].querySelector(".rank-time")?.textContent).toBe("55.7秒");
+      // 同点（80点）で順位が分かれているので、短い合計時間の方が上位という注記が出る
+      const note = document.querySelector(".tie-note");
+      expect(note?.textContent).toContain("同点");
+      expect(note?.textContent).toContain("回答時間の合計");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("同点でないときは注記が出ない", async () => {
+    vi.useFakeTimers();
+    const state = resultState();
+    state.ranking = {
+      checkpoint: null,
+      final: true,
+      summary: {
+        top: [
+          { rank: 1, nickname: "はやと", score: 90, totalTimeMs: 42_300, isMe: false },
+          { rank: 2, nickname: "たろう", score: 80, totalTimeMs: 55_700, isMe: true },
+        ],
+        me: { rank: 2, nickname: "たろう", score: 80, totalTimeMs: 55_700, isMe: true },
+        total: 2,
+      },
+    };
+    const { dispose } = await renderApp(state);
+    try {
+      expect(document.querySelector(".tie-note")).toBeNull();
+      // 行の時間は同点でなくても出る
+      expect(document.querySelector(".ranking-list li .rank-time")?.textContent).toBe("42.3秒");
+    } finally {
+      dispose();
+    }
+  });
 });
