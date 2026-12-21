@@ -403,7 +403,7 @@ async function readRanking(page: Page, expectedRows: number): Promise<RankingRea
   );
   const myRank = page.locator(".my-rank");
   if ((await myRank.count()) === 0) return { top, mine: null };
-  const match = /あなたは (\d+) 位 \/ (\d+) 人（(\d+)点）/.exec(await myRank.innerText());
+  const match = /あなたは (\d+) 位 \/ (\d+) 人（(\d+)点(?:・[\d.]+秒)?）/.exec(await myRank.innerText());
   expect(match, "自分の順位の表示").not.toBeNull();
   return { top, mine: { rank: Number(match?.[1]), total: Number(match?.[2]), score: Number(match?.[3]) } };
 }
