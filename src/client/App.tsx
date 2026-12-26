@@ -4,6 +4,7 @@ import { DISCUSSION_TOPICS } from "../shared/discussion-topics";
 import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
 import { sendAnswerWithRetry } from "./answer-retry";
+import { clearPendingAnswer, pendingAnswer, rememberPendingAnswer } from "./pending-answer";
 import { ResultShare } from "./ResultShare";
 import { ACTIVE_POLL_INTERVAL_MS, breakAfterPeriod, explanationLines, joinCodeFromHash, joinErrorMessage, outcomeLabel, pollIntervalMs, questionDeadlineAt, secondsLeft, stateAcceptance, type StateSource } from "./ui-logic";
 import { WealthPyramid } from "./WealthPyramid";
@@ -278,6 +279,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
       // 送信の前に消す。参加の識別子は画面側から見えず、同じ名前の別の参加に古い案内を復元できないため。
       // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
       clearPreMainFlag();
+      if (!asRejoin) clearPendingAnswer();
       const res = await api.join(nickname(), code(), asRejoin);
       // 再入場でも消す。参加の識別子は画面側からは見えないので、同じ名前の別の参加に古い案内を復元しないための代償。
       // 再入場はサーバー上の段（練習の判定）から再開するので、案内をもう一度読むだけで進行に支障はない
@@ -396,6 +398,7 @@ export function AnswerWaitScreen(props: { state: StateView; solo?: boolean }) {
       <div class="notice">
         <p class="lead">{props.solo ? "回答の受付が終わると、正解・不正解の判定と解説が表示されます。" : "全員分の受付が終わると、正解・不正解の判定と解説が同時に表示されます。"}</p>
       </div>
+      <Show when={props.state.submittedChoiceText}>{(choice) => <p class="lead">受け付けた答え: {choice()}</p>}</Show>
       <Show when={typeof props.state.nextChangeMs === "number"}>
         <AutoAdvanceNote nextChangeMs={Math.max(0, (props.state.nextChangeMs ?? 0) - GRACE_MS)} resetKey={props.state.step} label="回答の締切まで" loadingAtZero caption={props.state.questionNumber === null ? "締切後に正解と解説を表示します。" : props.state.questionNumber === props.state.totalQuestions ? "締切後に正解と解説を表示し、結果へ進みます。" : !props.solo && (props.state.questionNumber === 5 || props.state.questionNumber === 9) ? "締切後に正解と解説を表示し、途中順位へ進みます。" : "締切後に正解と解説を表示し、次の問題へ進みます。"} />
       </Show>
@@ -417,7 +420,7 @@ export function QuestionScreen(props: {
   const [error, setError] = createSignal("");
   const isPractice = () => props.state.phase === "practice";
   const question = () => props.state.question;
-  let lastQid: string | null = null;
+  let lastQuestionKey: string | null = null;
   let deadlineAt = 0;
   let headingRef!: HTMLHeadingElement;
   let sending: AbortController | null = null;
@@ -430,19 +433,23 @@ export function QuestionScreen(props: {
   createEffect(() => {
     const q = question();
     if (!q) return;
-    const previousQid = lastQid;
-    if (q.qid !== lastQid) {
-      lastQid = q.qid;
+    // 名前か並びが違えば別の参加（リセット後の参加し直しなど）なので、同じ問題でも選択と締切を引き継がない
+    const questionKey = JSON.stringify([props.state.nickname, props.state.step, q.qid, q.choices]);
+    const isNewQuestion = questionKey !== lastQuestionKey;
+    if (isNewQuestion) {
+      lastQuestionKey = questionKey;
       // 前の問題の送り直しが残っていれば止める（画面ロックから戻ったら次の問題だったときなど）
       sending?.abort();
-      setSelected(null);
+      const restored = props.presenter || props.soloAnswer ? null : pendingAnswer({ nickname: props.state.nickname, step: props.state.step, qid: q.qid, choices: q.choices });
+      setSelected(restored);
       setBusy(false);
-      setError("");
+      setError(restored === null ? "" : "前に選んだ答えを確認しています。同じ答えをもう一度押してください");
       window.scrollTo(0, 0);
       headingRef?.focus();
     }
     const now = performance.now();
-    deadlineAt = questionDeadlineAt(deadlineAt, now, q.remainingMs, q.qid !== previousQid);
+    // 投影では通信時間を安全側に引くため、次の速い応答で残り時間が増えることもある。
+    deadlineAt = props.presenter ? now + q.remainingMs : questionDeadlineAt(deadlineAt, now, q.remainingMs, isNewQuestion);
     const interval = setInterval(() => {
       setLeftMs(Math.max(0, deadlineAt - performance.now()));
     }, 100);
@@ -452,8 +459,9 @@ export function QuestionScreen(props: {
 
   async function choose(index: number) {
     const q = question();
-    if (!q || busy() || leftMs() === 0) return;
+    if (!q || busy() || leftMs() === 0 || (!props.soloAnswer && selected() !== null && selected() !== index)) return;
     setSelected(index);
+    if (!props.soloAnswer) rememberPendingAnswer({ nickname: props.state.nickname, step: props.state.step, qid: q.qid, choices: q.choices }, index, leftMs());
     setBusy(true);
     const actionRevision = props.beginAction();
     setError("");
@@ -476,7 +484,7 @@ export function QuestionScreen(props: {
         setError("この問題は締め切られました。状態を確かめています…");
         await props.refresh(true);
       } else {
-        setError("回答を送信できませんでした。通信を確かめて、もう一度押してください");
+        setError("回答を送信できませんでした。通信を確かめて、同じ答えをもう一度押してください");
         await props.refresh(true);
       }
     } finally {
@@ -506,7 +514,7 @@ export function QuestionScreen(props: {
               class="btn btn-choice"
               classList={{ "is-selected": selected() === index() }}
               type="button"
-              disabled={props.presenter || busy() || leftMs() === 0}
+              disabled={props.presenter || busy() || leftMs() === 0 || (!props.soloAnswer && selected() !== null && selected() !== index())}
               onClick={() => void choose(index())}
             >
               <Show when={!props.presenter}><span class="choice-key">{index() + 1}</span></Show>
@@ -531,7 +539,7 @@ export function QuestionScreen(props: {
 /** 自動で切り替わる画面の残り秒数。取得のたびにサーバー側の見積もりへ合わせ、通信の遅れが少ない見積もり（小さい値）を残す。
  *  resetKey（画面の段）が変わったら見積もりを捨てる。残すのは同じ段の中だけにしないと、
  *  通信断からの復帰で前の段の過ぎた締切を引き継いで残り秒数が出なくなる */
-function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string; loadingAtZero?: boolean }) {
+function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; resetKey: unknown; label?: string; caption?: string; loadingAtZero?: boolean; allowCorrection?: boolean }) {
   const [leftMs, setLeftMs] = createSignal<number | null>(null);
   let deadlineAt = 0;
   let lastKey: unknown;
@@ -547,7 +555,7 @@ function AutoAdvanceNote(props: { nextChangeMs: number | null | undefined; reset
       return;
     }
     const estimate = performance.now() + ms;
-    deadlineAt = deadlineAt === 0 ? estimate : Math.min(deadlineAt, estimate);
+    deadlineAt = deadlineAt === 0 || props.allowCorrection ? estimate : Math.min(deadlineAt, estimate);
     const tick = () => setLeftMs(Math.max(0, deadlineAt - performance.now()));
     tick();
     const interval = setInterval(tick, 200);
@@ -702,6 +710,7 @@ export function FeedbackScreen(props: {
         <AutoAdvanceNote
           nextChangeMs={props.state.nextChangeMs}
           resetKey={props.state.step}
+          allowCorrection={props.presenter}
           label={`${nextDestination()}まで`}
           caption={`自動で${nextDestination()}へ進みます。`}
         />

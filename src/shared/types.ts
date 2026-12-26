@@ -126,6 +126,8 @@ export interface StateView {
   questionNumber: number | null;
   totalQuestions: number;
   question: QuestionView | null;
+  /** 締切待ちにサーバーが受け付けた本人の答え。旧サーバーでは欠ける */
+  submittedChoiceText?: string | null;
   /** 同期クイズで次に画面が変わるまでの時間。開始や結果発表など管理者の操作を待つときは null。
    *  デプロイ切替中の旧サーバーは項目自体を返さず undefined になる（手動で進めるボタンの出し分けに使う） */
   nextChangeMs?: number | null;

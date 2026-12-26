@@ -17,7 +17,10 @@ export function SoloApp() {
   let loading = false;
   let pending: ResultView | undefined;
   let expired = false;
+  /** 時間内に押したが、まだ判定を受け取れていない答え。通信の失敗で時間切れに変えないために残す */
+  let unconfirmed: { choice: string; answeredAfterMs: number } | undefined;
   let disposed = false;
+  const requests = new Set<AbortController>();
   let retryAction: () => void = () => {};
   const answers: NonNullable<StateView["summary"]>["answers"] = [];
   let score = 0;
@@ -30,7 +33,21 @@ export function SoloApp() {
     question: null, lastResult: null, ranking: null, summary: null,
   });
   const clearTimer = () => { if (timer !== undefined) window.clearTimeout(timer); timer = undefined; };
-  onCleanup(() => { disposed = true; clearTimer(); });
+  onCleanup(() => { disposed = true; clearTimer(); for (const request of requests) request.abort(); });
+
+  async function soloRequest<T>(path: string, init?: RequestInit): Promise<T> {
+    const controller = new AbortController();
+    requests.add(controller);
+    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetch(path, { ...init, signal: controller.signal });
+      if (!response.ok) throw new Error("request failed");
+      return await response.json() as T;
+    } finally {
+      window.clearTimeout(timeout);
+      requests.delete(controller);
+    }
+  }
 
   async function loadQuestion(next: number) {
     if (loading) return;
@@ -38,20 +55,18 @@ export function SoloApp() {
     clearTimer(); setError("");
     try {
       const id = next < 0 ? "practice1" : `q${next + 1}`;
-      const response = await fetch(`/api/solo/question/${id}`);
-      if (!response.ok) throw new Error();
-      const question: SoloQuestion = await response.json();
+      const question = await soloRequest<SoloQuestion>(`/api/solo/question/${id}`);
       if (disposed) return;
-      index = next; pending = undefined; expired = false;
+      index = next; pending = undefined; expired = false; unconfirmed = undefined;
       deadline = performance.now() + TIME_LIMIT_MS + GRACE_MS;
       setState({ ...base(), question: { ...question, remainingMs: TIME_LIMIT_MS } });
       timer = window.setTimeout(() => {
         expired = true;
         if (pending) showFeedback(pending);
-        else if (!sending) void submit(null).catch(() => { retryAction = () => void submit(null).catch(() => setError("判定を取得できませんでした。")); setError("時間切れの判定を取得できませんでした。もう一度お試しください。"); });
+        else if (!sending) void submitAtDeadline();
       }, TIME_LIMIT_MS + GRACE_MS);
       window.scrollTo(0, 0);
-    } catch { retryAction = () => void loadQuestion(next); setError("問題を読み込めませんでした。もう一度お試しください。"); }
+    } catch { if (!disposed) { retryAction = () => void loadQuestion(next); setError("問題を読み込めませんでした。もう一度お試しください。"); } }
     finally { loading = false; }
   }
 
@@ -67,15 +82,19 @@ export function SoloApp() {
     window.scrollTo(0, 0);
   }
 
-  async function submit(choice: string | null) {
+  /** 締切後の判定。押した答えが残っていれば、押した時刻のまま送り直す。失敗の案内は submit が出す */
+  function submitAtDeadline() {
+    return submit(unconfirmed?.choice ?? null, unconfirmed?.answeredAfterMs).catch(() => {});
+  }
+
+  async function submit(choice: string | null, answeredAfterMs = performance.now() - (deadline - TIME_LIMIT_MS - GRACE_MS)) {
     const current = state();
     if (sending || !current?.question) return;
     sending = true; setError("");
-    elapsedMs = Math.min(TIME_LIMIT_MS, Math.max(0, performance.now() - (deadline - TIME_LIMIT_MS - GRACE_MS)));
+    if (choice !== null) unconfirmed = { choice, answeredAfterMs };
+    elapsedMs = Math.min(TIME_LIMIT_MS, Math.max(0, answeredAfterMs));
     try {
-      const response = await fetch("/api/solo/answer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qid: current.question.qid, choice }) });
-      if (!response.ok) throw new Error();
-      const result: ResultView = await response.json();
+      const result = await soloRequest<ResultView>("/api/solo/answer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qid: current.question.qid, choice }) });
       if (disposed) return;
       if (index < 0 || expired || performance.now() >= deadline) showFeedback(result);
       else {
@@ -83,9 +102,10 @@ export function SoloApp() {
         setState({ ...current, phase: "answer-wait", nextChangeMs: Math.max(0, deadline - performance.now()) });
       }
     } catch (error) {
+      if (disposed) return;
       if (expired || performance.now() >= deadline) {
-        retryAction = () => void submit(null).catch(() => setError("判定を取得できませんでした。"));
-        setError("時間切れの判定を取得できませんでした。もう一度お試しください。");
+        retryAction = () => void submitAtDeadline();
+        setError(`${choice === null ? "時間切れの" : ""}判定を取得できませんでした。もう一度お試しください。`);
       }
       throw error;
     } finally { sending = false; }
