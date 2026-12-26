@@ -4,6 +4,25 @@ import { Player, adminRequest, finishSyncStep, moveSyncToFeedback, resetAll, run
 beforeEach(async () => { await resetAll(); await setStatus("open"); });
 
 describe("進行役の画面", () => {
+  test("締切後の回答人数には時間切れの人を含めない", async () => {
+    const answered = new Player();
+    const unanswered = new Player();
+    await answered.join("回答した人");
+    await unanswered.join("時間切れの人");
+    await startQuiz();
+    const before = await (await adminRequest("/api/admin/presenter")).json() as { answered: number };
+    expect(before.answered).toBe(0);
+    await answered.answerCurrent(true);
+    const during = await (await adminRequest("/api/admin/presenter")).json() as { answered: number };
+    expect(during.answered).toBe(1);
+    await moveSyncToFeedback();
+    const presenter = await (await adminRequest("/api/admin/presenter")).json() as { state: { phase: string }; participants: number; answered: number };
+    expect(presenter.state.phase).toBe("feedback");
+    expect(presenter.participants).toBe(2);
+    expect(presenter.answered).toBe(1);
+    expect((await unanswered.state()).lastResult?.timedOut).toBe(true);
+  });
+
   test("参加者に数えず、締切まで正解を隠し、判定で解説を表示する", async () => {
     const player = new Player();
     expect((await player.join("参加者" )).status).toBe(200);

@@ -10,6 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "visibilityState");
   document.body.innerHTML = "";
+  window.sessionStorage.clear();
 });
 
 afterAll(async () => {
@@ -151,7 +152,7 @@ describe("回答の送信に失敗したときの自動再送", () => {
   });
 
   test(
-    "応答が来ないときは、これまでどおり押してから 8 秒まで待って失敗の案内を出し、ボタンを戻す（遅い応答を途中で見切らない）",
+    "応答が来ないときは 8 秒後に同じ答えだけを押し直せる",
     { timeout: 20_000 },
     async () => {
       const script = scriptedFetch([hanging]);
@@ -163,12 +164,60 @@ describe("回答の送信に失敗したときの自動再送", () => {
         expect(shownAfter).toBeGreaterThanOrEqual(7_900);
         expect(shownAfter).toBeLessThan(11_000);
         expect(script.answers.map((a) => a.body)).toEqual([sameAnswer]);
-        expect(choiceButtons().every((b) => !b.disabled)).toBe(true);
+        expect(choiceButtons().map((button) => button.disabled)).toEqual([true, true, false, true]);
+        expect(document.body.textContent).toContain("同じ答えをもう一度押してください");
       } finally {
         dispose();
       }
     },
   );
+
+  test("通信失敗後に再読み込みしても、同じ問題は最初の答えだけを再送する", async () => {
+    const script = scriptedFetch([
+      () => Promise.resolve(apiError(400, "invalid-request")),
+      () => Promise.resolve(ok({ result: null, state: { ...answerWaitState(3), submittedChoiceText: "う" } })),
+    ]);
+    const first = await renderApp(script.impl);
+    try {
+      await pressChoice("う");
+      await vi.waitFor(() => expect(document.body.textContent).toContain(SEND_FAILED));
+      expect(choiceButtons().map((button) => button.disabled)).toEqual([true, true, false, true]);
+    } finally { first.dispose(); }
+    document.body.innerHTML = "";
+    const second = await renderApp(script.impl);
+    try {
+      await vi.waitFor(() => expect(choiceButtons()).toHaveLength(4));
+      expect(choiceButtons().map((button) => button.disabled)).toEqual([true, true, false, true]);
+      choiceButtons()[0].click();
+      expect(script.answers).toHaveLength(1);
+      choiceButtons()[2].click();
+      await vi.waitFor(() => expect(document.body.textContent).toContain("受け付けた答え: う"));
+      expect(script.answers.map((a) => a.body)).toEqual([sameAnswer, sameAnswer]);
+    } finally { second.dispose(); }
+  });
+
+  test("別タブですでに答えていた場合は、サーバーが受け付けた答えを表示する", async () => {
+    const script = scriptedFetch([
+      () => Promise.resolve(ok({ result: null, state: { ...answerWaitState(3), submittedChoiceText: "あ" } })),
+    ]);
+    const { dispose } = await renderApp(script.impl);
+    try {
+      await pressChoice("う");
+      await vi.waitFor(() => expect(document.body.textContent).toContain("受け付けた答え: あ"));
+    } finally { dispose(); }
+  });
+
+  test("通信猶予中に受け付けた答えも集計中の画面に表示する", async () => {
+    const script = scriptedFetch([
+      () => Promise.resolve(ok({ result: null, state: { ...answerWaitState(3), nextChangeMs: 2_000, submittedChoiceText: "あ" } })),
+    ]);
+    const { dispose } = await renderApp(script.impl);
+    try {
+      await pressChoice("う");
+      await vi.waitFor(() => expect(document.querySelector(".advance-label")?.textContent).toBe("回答を集計しています"));
+      expect(document.body.textContent).toContain("受け付けた答え: あ");
+    } finally { dispose(); }
+  });
 
   test("送り直す前の待ちの間に、状態取得で締切待ちへ進んだら（回答は届いていた）送り直さない", async () => {
     const script = scriptedFetch([networkFailure]);

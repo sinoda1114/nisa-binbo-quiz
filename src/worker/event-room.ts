@@ -614,7 +614,7 @@ export class EventRoom extends DurableObject<Env> {
       return { state: base, participants, answered: 0 };
     }
     const question = questionAt(step.index);
-    const answered = this.questionCounts()[step.index]?.answered ?? 0;
+    const answered = this.store.submittedCount(step.index);
     if (now >= feedbackStartsAt(sync.startedAt) && !this.hasPendingAnswers(step.index)) {
       base.phase = "feedback";
       base.lastResult = resultView(step.index, timeoutAnswer(question.id));
@@ -973,7 +973,10 @@ export class EventRoom extends DurableObject<Env> {
       const result = answered ?? timeoutAnswer(questionAt(qIndex).id);
       return { ...base, phase: "feedback", lastResult: resultView(qIndex, result) };
     }
-    if (answered) return { ...base, phase: "answer-wait" };
+    if (answered) {
+      const submittedChoiceText = answered.choiceIndex === null ? null : (questionAt(qIndex).choices[answered.choiceIndex] ?? null);
+      return { ...base, phase: "answer-wait", submittedChoiceText };
+    }
     return { ...base, phase: "question", question: this.questionView(row, qIndex, sync?.startedAt ?? now, clockNow) };
   }
 

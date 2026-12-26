@@ -50,15 +50,15 @@ test("本番と同じ画面で一人用の全問を体験できる", async ({ pa
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-test("回答の通信中に時間切れになっても二重に送信しない", async ({ page }) => {
+test("回答が応答しなければ打ち切り、もう一度押して進める", async ({ page }) => {
   await page.clock.install();
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   let sent = 0;
   await page.route("**/api/solo/answer", async (route) => {
     sent++;
-    await pending;
-    await route.continue();
+    if (sent === 1) await pending;
+    await route.continue().catch(() => {});
   });
   await page.goto("/solo");
   await expect(page.getByText("クイズのルールと流れ")).toBeVisible();
@@ -67,11 +67,13 @@ test("回答の通信中に時間切れになっても二重に送信しない",
   const request = page.waitForRequest("**/api/solo/answer");
   await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await request;
-  await page.clock.fastForward(23_000);
+  await page.clock.fastForward(8_000);
+  await expect(page.getByText("回答を送信できませんでした。", { exact: false })).toBeVisible();
   expect(sent).toBe(1);
   release();
+  await page.locator(".btn-choice").filter({ hasText: "360 万円" }).click();
   await expect(page.locator(".stamp")).toHaveText("正解");
-  expect(sent).toBe(1);
+  expect(sent).toBe(2);
 });
 
 test("練習後に続けて押しても次の問題は一度だけ読み込む", async ({ page }) => {

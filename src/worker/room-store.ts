@@ -292,6 +292,14 @@ export class RoomStore {
     return this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM participants").one().n;
   }
 
+  /** 時間切れを除いた、その問題に実際に答えた人数 */
+  submittedCount(qIndex: number): number {
+    return this.sql.exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM answers WHERE q_index = ? AND timed_out = 0 AND choice_index IS NOT NULL",
+      qIndex,
+    ).one().n;
+  }
+
   /** 本番の問題ごとの回答数と正答数（q_index の順） */
   countsByQuestion(): { qIndex: number; answered: number; correct: number }[] {
     return this.sql

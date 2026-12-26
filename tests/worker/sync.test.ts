@@ -54,6 +54,22 @@ describe("同期クイズ", () => {
     expect((await b.state()).question?.qid).toBe("q2");
   });
 
+  test("複数タブから別の答えを送っても、締切待ちに最初に受け付けた答えを表示する", async () => {
+    const player = new Player();
+    await player.join("複数タブ");
+    await startQuiz();
+    const question = (await player.state()).question!;
+    const first = await player.answerJson(question.qid, 0);
+    const second = await player.answerJson(question.qid, 1);
+    expect(first.result).toBeNull();
+    expect(second.result).toBeNull();
+    expect(first.state.lastResult).toBeNull();
+    expect(second.state.lastResult).toBeNull();
+    expect(first.state.submittedChoiceText).toBe(question.choices[0]);
+    expect(second.state.submittedChoiceText).toBe(question.choices[0]);
+    expect((await player.state()).submittedChoiceText).toBe(question.choices[0]);
+  });
+
   test("問題の切り替わりに合わせた次回取得の目安を返す", async () => {
     const p = new Player();
     await p.join("じかん");
