@@ -158,6 +158,14 @@ function missingConfigSecret(env: Env): string | null {
   return null;
 }
 
+/** 同じ値になっているシークレットの組。値は返さず名前だけにする。
+    本番の値は後から読み出せず、反映前に重複を確かめられないので、API は止めずに管理画面で知らせる。
+    前後の空白だけの違いは、一方から他方を推測できるので同じ値とみなす */
+function duplicateSecrets(env: Env): string[][] {
+  const names = ["COOKIE_SECRET", "JOIN_CODE", "ADMIN_TOKEN", "ADMIN_RECOVERY_TOKEN"] as const;
+  return names.flatMap((a, i) => names.slice(i + 1).filter((b) => env[a]?.trim() === env[b]?.trim()).map((b) => [a, b]));
+}
+
 // ログアウトは自分の Cookie を消すだけなので認証は要らない。長いトークンや非常用トークンで開いたときも必ず終了できる。
 // 必須シークレットの検査より前に置く。設定が欠けている間も、共有端末の Cookie だけは消せるようにするため
 // CSRF はグローバルの Origin / Sec-Fetch-Site 検査と SameSite=Strict で防ぐ。消えたあとの再ログインには PIN が要る
@@ -349,7 +357,11 @@ admin.use(async (c, next) => {
   return;
 });
 
-admin.get("/stats", async (c) => c.json(await room(c).adminStats()));
+admin.get("/stats", async (c) => {
+  const duplicates = duplicateSecrets(c.env);
+  const stats = await room(c).adminStats();
+  return c.json(duplicates.length > 0 ? { ...stats, duplicateSecrets: duplicates } : stats);
+});
 
 // 問題の振り返りは静止データなので部屋を介さず返す。正解を含むが、ここまで来るには管理の認証が要る
 admin.get("/review", (c) => c.json(adminReview()));
