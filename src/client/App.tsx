@@ -433,8 +433,8 @@ export function QuestionScreen(props: {
   createEffect(() => {
     const q = question();
     if (!q) return;
-    // 並びが違えば別の参加（リセット後の参加し直し）なので、同じ問題でも選択と締切を引き継がない
-    const questionKey = JSON.stringify([q.qid, q.choices]);
+    // 名前か並びが違えば別の参加（リセット後の参加し直しなど）なので、同じ問題でも選択と締切を引き継がない
+    const questionKey = JSON.stringify([props.state.nickname, props.state.step, q.qid, q.choices]);
     const isNewQuestion = questionKey !== lastQuestionKey;
     if (isNewQuestion) {
       lastQuestionKey = questionKey;

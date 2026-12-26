@@ -35,7 +35,10 @@ test("一人用の回答が応答しないときは打ち切り、締切後の�
   } finally { dispose(); }
 });
 
-test("時間内に押した答えが締切をまたいで打ち切られても、やり直しでは同じ答えを送る", async () => {
+test.each([
+  { pressedAt: 18_000, when: "締切と猶予を過ぎてから", retryByButton: true },
+  { pressedAt: 13_000, when: "選択肢が押せなくなった猶予の間に", retryByButton: false },
+])("時間内に押した答えの送信が $when 失敗しても、時間切れに変えず同じ答えを送る", async ({ pressedAt, retryByButton }) => {
   vi.useFakeTimers();
   const sent: { choice: string | null }[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -54,11 +57,11 @@ test("時間内に押した答えが締切をまたいで打ち切られても�
   const dispose = render(() => createComponent(SoloApp, {}), document.body);
   try {
     [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("練習を始める"))!.click();
-    await vi.advanceTimersByTimeAsync(18_000);
+    await vi.advanceTimersByTimeAsync(pressedAt);
     document.querySelectorAll<HTMLButtonElement>(".btn-choice")[1].click();
     await vi.advanceTimersByTimeAsync(8_000);
-    [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("もう一度試す"))!.click();
-    await vi.advanceTimersByTimeAsync(0);
+    if (retryByButton) [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("もう一度試す"))!.click();
+    await vi.advanceTimersByTimeAsync(retryByButton ? 0 : 2_000);
     expect(sent.map((body) => body.choice)).toEqual(["い", "い"]);
     expect(document.querySelector(".stamp")?.textContent).toContain("正解");
   } finally { dispose(); }

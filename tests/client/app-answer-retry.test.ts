@@ -196,17 +196,20 @@ describe("回答の送信に失敗したときの自動再送", () => {
     } finally { second.dispose(); }
   });
 
-  test("画面を開いたまま別の参加に替わり選択肢の並びが変わったら、前の選択で固定しない", async () => {
+  test.each([
+    { change: "選択肢の並び", nickname: "たろう", choices: ["え", "う", "い", "あ"] },
+    { change: "名前", nickname: "はなこ", choices: ["あ", "い", "う", "え"] },
+  ])("画面を開いたまま別の参加に替わり $change が変わったら、前の選択で固定しない", async ({ nickname, choices }) => {
     const script = scriptedFetch([() => Promise.resolve(apiError(400, "invalid-request"))]);
     const { dispose } = await renderApp(script.impl);
     try {
       await pressChoice("う");
       await vi.waitFor(() => expect(document.body.textContent).toContain(SEND_FAILED));
       const next = questionState(3, 25_000);
-      script.serverMovesTo({ ...next, question: { ...next.question!, choices: ["え", "う", "い", "あ"] } });
+      script.serverMovesTo({ ...next, nickname, question: { ...next.question!, choices } });
       refreshNow();
-      await vi.waitFor(() => expect(choiceButtons()[0].textContent).toContain("え"));
-      expect(choiceButtons().map((button) => button.disabled)).toEqual([false, false, false, false]);
+      await vi.waitFor(() => expect(choiceButtons().map((button) => button.disabled)).toEqual([false, false, false, false]));
+      expect(choiceButtons()[0].textContent).toContain(choices[0]);
       expect(document.body.textContent).not.toContain(SEND_FAILED);
     } finally { dispose(); }
   });
