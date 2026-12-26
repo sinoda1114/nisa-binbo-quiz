@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import questions from "../../src/questions/questions.json";
 import type { AdminReview } from "../../src/shared/types";
 import { exports } from "cloudflare:workers";
-import { ADMIN_TOKEN, adminRequest } from "./helpers";
+import { adminRequest } from "./helpers";
 
 const ORIGIN = "https://quiz.example";
 

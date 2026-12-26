@@ -43,10 +43,14 @@ export function PresenterApp() {
       const res = await fetch("/api/admin/presenter", { signal: currentController.signal, cache: "no-store", headers: usedToken ? { Authorization: `Bearer ${usedToken}` } : {} });
       if (disposed || currentRequest !== requestId) return;
       if (res.status === 401 || res.status === 403 || res.status === 429) {
+        const code = await res.json().then((body) => (body as { error?: string } | null)?.error, () => undefined);
+        if (disposed || currentRequest !== requestId) return;
         token = "";
         tokenVerified = false;
         setAuthRequired(true);
-        throw new Error(res.status === 429 ? "認証が制限されています。時間を置くか非常用トークンを使ってください。" : "管理トークンを入力してください。");
+        throw new Error(res.status === 429 ? "認証が制限されています。時間を置くか非常用トークンを使ってください。"
+          : code === "pin-retired" ? "PIN は失敗が上限に達したため使えません。非常用トークンを入力してください。"
+            : usedToken ? "管理トークンが違います。" : "管理トークンを入力してください。");
       }
       if (!res.ok) throw new Error("通信できません。自動で再接続します。");
       const data = await res.json() as PresenterView;

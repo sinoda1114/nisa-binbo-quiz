@@ -60,7 +60,7 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `joinedAt` | number | 参加時刻 |
 | `cursor` | number | 画面の段の番号（0〜13）。段は「練習 → 1〜5 問 → 5 問目の順位 → 6〜9 問 → 9 問目の順位 → 10 問 → 完走」の 14 段。練習の間だけ参加者ごとに進み、同期クイズの開始後は全員同じ値になる |
 | `deliveredAt` | number / null | 練習では参加者ごとの配信時刻。本番では全員共通の段の開始時刻。次の段へ進むと新しい段の時刻に変わる |
-| `answers` | 別の表 | 1 人 1 問 1 行。`{ qid, choiceIndex, correct, elapsedMs, timedOut, answeredAt }`（時間切れは `choiceIndex: null`、`elapsedMs: 30000`）。練習問題も同じ表に入れ、集計からは外す |
+| `answers` | 別の表 | 1 人 1 問 1 行。`{ qid, choiceIndex, correct, elapsedMs, timedOut, answeredAt }`（時間切れは `choiceIndex: null`、`elapsedMs: 20000`）。練習問題も同じ表に入れ、集計からは外す |
 | `finishedAt` | number / null | 全員が完走の段へ移った時刻（第 10 問の受付が終わったあと、結果が発表された時点でも記録する） |
 | `rejoinedAt` | number / null | 名前での再入場があった時刻。この印がある行は、打ち間違いの直しによる改名を許可しない |
 
@@ -99,8 +99,8 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
 | `POST /api/next` | `{ step }` を送り、練習の判定を読み終えて本番の待機画面へ進む。`step` が今の段と違えば何もしない。本番は自動進行なので、同期開始後は何もしない | F-03, F-11 |
 | `GET /api/ranking` | 途中ランキングは上位 5 人と自分の順位、結果発表後の最終順位は全員ぶん。途中ランキングの間と結果発表後のみ（完走から発表までの間は `409`） | F-06, F-07, F-08 |
 | `GET /api/admin/stats` | 参加者数と、問題ごとの在席人数（管理トークン必須）。`syncStarted` は同期クイズの第1問の開始時刻に達したかを示す。デプロイの切り替え中に返る旧版の応答にはこの欄がないことがある | F-09 |
-| `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、同期クイズの第1問が始まる前は結果発表へ進めず、結果発表の後は戻せない。同期クイズの開始後に受付へは戻せない | F-09 |
-| `POST /api/admin/start` | `{ "confirm": "START" }` で同期クイズを始める（管理トークン必須）。受付を閉じ、全員を同じ第 1 問へ進める。開始の 8 秒前から予告し、その間は全員の画面が開始待ちで `nextChangeMs` が開始時刻を指す（予告中に届いた回答は `not-current`）。2 回目は何もしない。開始できないときは `409`（`invalid-transition`）に理由の `reason` を添える: `closing`（発表の処理中）/ `already-finished`（発表済み・完走済み）/ `not-open`（受付の状態が開始に合わない）/ `no-participants`（参加者 0 人）/ `stale-data`（旧版やリハーサルの回答・配信の記録が残る。reset が必要） | F-02, F-09 |
+| `POST /api/admin/status` | `open` / `closed` / `revealed` への切り替え（管理トークン必須）。受付前から結果発表へは飛べず、同期クイズの第1問が始まる前は結果発表へ進めず、結果発表の後は戻せない。同期クイズの開始後に受付へは戻せない（`409` に `reason: sync-started`、発表後なら `already-finished` を添える） | F-09 |
+| `POST /api/admin/start` | `{ "confirm": "START" }` で同期クイズを始める（管理トークン必須）。受付を閉じ、全員を同じ第 1 問へ進める。開始の 8 秒前から予告し、その間は全員の画面が開始待ちで `nextChangeMs` が開始時刻を指す（予告中に届いた回答は `not-current`）。2 回目は進行を変えず、応答に `alreadyStarted: true` を添える。開始できないときは `409`（`invalid-transition`）に理由の `reason` を添える: `closing`（発表の処理中）/ `already-finished`（発表済み・完走済み）/ `not-open`（受付の状態が開始に合わない）/ `no-participants`（参加者 0 人）/ `stale-data`（旧版やリハーサルの回答・配信の記録が残る。reset が必要） | F-02, F-09 |
 | `POST /api/admin/remove` | `{ nickname }` の参加者を 1 人、回答ごと消す（荒らしの参加者の片づけ。管理トークン必須）。結果発表後は最終順位を確定させるため `409`（`not-available`）で消せない。終了後の消去は reset を使う | F-09 |
 | `POST /api/admin/logout` | 管理セッション Cookie を消す。認証は要らない（自分の Cookie を消すだけ）。CSRF は Origin / Sec-Fetch-Site と SameSite=Strict で防ぐ | F-09 |
 | `POST /api/admin/reset` | `{ "confirm": "RESET", "generation": <stats で確かめた世代> }` を添えたときだけ、参加者・回答・イベント状態を消す（リハーサルの後とイベント終了後。非常用トークン必須（PIN・管理セッションでは `403 reset-requires-recovery` で拒否。32 文字以上の管理トークンの運用では管理トークン）。世代が合わないときは `409 stale-generation`。PIN 認証の失敗回数とロックは残す） | §7 |
@@ -119,8 +119,8 @@ Durable Object「EventRoom」（1 イベント = 1 インスタンス）
   "step": 4,
   "questionNumber": 4,
   "totalQuestions": 10,
-  "question": { "qid": "q4", "text": "...", "choices": ["...", "...", "...", "..."], "remainingMs": 27400 },
-  "nextChangeMs": 30400,
+  "question": { "qid": "q4", "text": "...", "choices": ["...", "...", "...", "..."], "remainingMs": 17400 },
+  "nextChangeMs": 20400,
   "lastResult": null,
   "ranking": null,
   "summary": null

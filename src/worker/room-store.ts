@@ -145,7 +145,8 @@ export class RoomStore {
   }
 
   setSyncProgress(step: number, startedAt: number): void {
-    // 段と開始時刻は必ず同じ書き込みで更新する。分けると、途中で止まったときに新しい段へ古い開始時刻が残り、全員の締切と切替時刻がずれる
+    // Durable Object は await を挟まない連続した書き込みをまとめて確定する。段の更新に続く参加者の移動や完走の記録も、
+    // 呼び出し側（ensureSyncProgress）が同じ同期処理の中で行うので、途中の状態だけが残ることはない
     this.sql.exec(
       "INSERT INTO meta (key, value) VALUES ('quiz_step', ?), ('step_started_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       String(step),
@@ -228,14 +229,6 @@ export class RoomStore {
       a.timedOut ? 1 : 0,
       now,
     );
-  }
-
-  /** その問題に回答の行（時間切れを含む）がある参加者の一覧。全員分の確定をまとめて調べるときに使う */
-  answeredPids(qIndex: number): string[] {
-    return this.sql
-      .exec<{ pid: string }>("SELECT pid FROM answers WHERE q_index = ?", qIndex)
-      .toArray()
-      .map((row) => row.pid);
   }
 
   answer(pid: string, qIndex: number): Answer | null {

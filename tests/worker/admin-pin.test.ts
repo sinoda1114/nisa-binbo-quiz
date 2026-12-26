@@ -4,7 +4,7 @@ import { ADMIN_GLOBAL_MAX_FAILURES, ADMIN_PIN_CUMULATIVE_MAX_FAILURES } from "..
 import { hmacSha256Hex } from "../../src/worker/cookie";
 import { EVENT_ID } from "../../src/worker/event-id";
 import type { Env } from "../../src/worker/env";
-import { adminRequest, resetAll} from "./helpers";
+import { resetAll } from "./helpers";
 
 const PIN = "13572468";
 const RECOVERY_TOKEN = "recovery-token-0123456789abcdef0123456789";

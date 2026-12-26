@@ -37,7 +37,7 @@ export function rankAtCheckpoint(participants: readonly RankInput[], k: number):
 }
 
 
-/** 結果発表後の最終順位: 全員が対象。未回答は 0 点・30 秒として数える。 */
+/** 結果発表後の最終順位: 全員が対象。未回答は 0 点・20 秒として数える。 */
 export function rankFinal(participants: readonly RankInput[], totalQuestions: number): RankedEntry[] {
   return assignRanks(
     participants.map((p) => {

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { forbiddenResponse, jsonResponse, registerAdminDom, renderAdmin, stats, submitToken, cleanupAdminDom, unregisterAdminDom, flush } from "./admin-app-test-utils";
 
 beforeAll(registerAdminDom);
@@ -118,6 +118,43 @@ describe("管理画面のトークン入力", () => {
       const callsAtError = fetchMock.mock.calls.length;
       await new Promise((resolve) => setTimeout(resolve, 2100));
       expect(fetchMock.mock.calls.length).toBe(callsAtError);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("照合の確定が期限切れのときはログアウトを呼ばず、入力フォームへ戻す", async () => {
+    // サーバーは Cookie を発行する前に拒否している。ログアウトを呼ぶと別タブの有効なセッションまで消える
+    const { dispose, fetchMock } = await renderAdmin(async (_path, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (!headers.Authorization) return forbiddenResponse();
+      return { ok: false, json: async () => ({ error: "auth-expired" }), headers: { get: () => null } } as unknown as Response;
+    });
+    try {
+      await submitToken("13572468");
+      await flush(5);
+      expect(document.querySelector("form input[type=password]")).not.toBeNull();
+      expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain("/api/admin/logout");
+    } finally {
+      dispose();
+    }
+  });
+
+  test.each([
+    ["同期クイズを開始", { ok: true, status: 200, body: { ok: true, alreadyStarted: true } }, "同期クイズはすでに始まっています"],
+    ["受付を開始", { ok: false, status: 409, body: { error: "invalid-transition", reason: "sync-started" } }, "次の回にはリセットが必要です"],
+  ])("開始後に「%s」を押すと、理由を案内する", async (label, reply, message) => {
+    const { dispose } = await renderAdmin(async (_path, init) =>
+      init?.method === "POST"
+        ? { ok: reply.ok, status: reply.status, json: async () => reply.body, headers: { get: () => null } } as unknown as Response
+        : jsonResponse(stats({ eventStatus: "closed" })),
+    );
+    window.confirm = () => true;
+    try {
+      await flush(5);
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(label))?.click();
+      await flush(5);
+      expect(document.querySelector("[role=alert]")?.textContent).toContain(message);
     } finally {
       dispose();
     }

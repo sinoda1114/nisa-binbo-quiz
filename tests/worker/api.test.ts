@@ -522,7 +522,6 @@ describe("参加", () => {
     await startQuiz();
     const st = await a.state();
     expect(st.phase).toBe("question");
-    const qid = st.question?.qid ?? "";
     // 第 1 問の受付中（配信から 10 秒）に発表する
     await runRoom(async (_instance, state) => {
       state.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'step_started_at'", String(Date.now() - 10_000));
@@ -1035,7 +1034,10 @@ describe("管理", () => {
     expect(await first.json()).toEqual({ ok: true, eventStatus: "closed" });
     const again = await adminRequest("/api/admin/start", { confirm: "START" });
     expect(again.status).toBe(200);
-    expect(await again.json()).toEqual({ ok: true, eventStatus: "closed" });
+    expect(await again.json()).toEqual({ ok: true, eventStatus: "closed", alreadyStarted: true });
+    const reopen = await adminRequest("/api/admin/status", { status: "open" });
+    expect(reopen.status).toBe(409);
+    expect(await reopen.json()).toEqual({ error: "invalid-transition", reason: "sync-started" });
     await rewindSync(START_DELAY_MS);
     await setStatus("revealed");
     const afterReveal = await adminRequest("/api/admin/start", { confirm: "START" });

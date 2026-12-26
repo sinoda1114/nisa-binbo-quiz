@@ -147,9 +147,6 @@ function missingConfigSecret(env: Env): string | null {
   if (typeof recovery !== "string" || !isAdminTokenFormat(recovery) || recovery.length < ADMIN_TOKEN_UNTHROTTLED_LENGTH || isTrivialToken(recovery)) {
     return "ADMIN_RECOVERY_TOKEN";
   }
-  // 長すぎる回答はリセット要求の本文（4KB 上限）に乗らず、正解でも必ずはじかれる設定ミスになる。
-  // JSON のエスケープと他の項目の分を見て、UTF-8 で 1024 バイトまでに抑える。
-  // 制御文字は JSON で \uXXXX に膨らむうえ、端末からの入力が難しいので設定自体を拒否する
   // 参加コードは会場で配る値なので、管理の資格情報と同じ値は設定ミスとして拒否する。
   // 同じ値だと配布したコードがそのまま管理権限（非常用トークンは無制限の認証）になる
   // COOKIE_SECRET と同じ値だと、配った参加コードが管理セッションの署名鍵になり、
@@ -362,14 +359,14 @@ admin.post("/status", async (c) => {
   const body = await readBody(c, statusBody);
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).setStatus(body.status);
-  return result.ok ? c.json({ eventStatus: result.status }) : fail(c, 409, "invalid-transition");
+  return result.ok ? c.json({ eventStatus: result.status }) : c.json({ error: "invalid-transition", reason: result.reason }, 409);
 });
 
 admin.post("/start", async (c) => {
   const body = await readBody(c, startBody);
   if (!body) return fail(c, 400, "invalid-request");
   const result = await room(c).start();
-  return result.ok ? c.json({ ok: true, eventStatus: result.status }) : c.json({ error: "invalid-transition", reason: result.reason }, 409);
+  return result.ok ? c.json({ ok: true, eventStatus: result.status, alreadyStarted: result.alreadyStarted }) : c.json({ error: "invalid-transition", reason: result.reason }, 409);
 });
 
 admin.post("/remove", async (c) => {

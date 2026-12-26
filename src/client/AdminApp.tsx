@@ -4,11 +4,12 @@ import { adminStepLabel, adminTokenErrorMessage } from "./admin-ui-logic";
 import type { AdminReview, AdminStats, EventStatus } from "../shared/types";
 import { AdminReviewView } from "./AdminReview";
 
-const START_REJECT_MESSAGES: Record<string, string> = {
+const REJECT_MESSAGES: Record<string, string> = {
   closing: "結果の発表を処理しています。終わってからもう一度押してください",
   "already-finished": "この部屋では結果の発表または完走が済んでいます。次の回にはリセットが必要です",
   "not-open": "受付を開いて、参加を集めてから開始してください",
   "no-participants": "参加者がいません。受付を開いて参加を集めてから開始してください",
+  "sync-started": "同期クイズを始めたあとは受付を開けません。次の回にはリセットが必要です",
   "stale-data": "以前の回答や配信の記録が残っています。「テストデータの消去」でリセットしてから開始してください",
 };
 
@@ -242,8 +243,9 @@ export function AdminApp() {
             // 設定が直ったあとに共有端末の次の人が再読み込みするだけで管理画面に入れてしまう。
             // ログアウトの経路は設定の検査より前に置いてあるので、設定不備の間も消せる
             // pin-retired も 403 の確定的な拒否で、サーバーは Cookie を発行する前に返す。
-            // ここでログアウトを呼ぶと、別タブで有効なセッションまで消してしまうので対象外にする
-            if ((passInitial && err instanceof Error && err.message !== "forbidden" && err.message !== "rate-limited" && err.message !== "pin-retired") ||
+            // ここでログアウトを呼ぶと、別タブで有効なセッションまで消してしまうので対象外にする。
+            // auth-expired（照合の確定が期限切れ）も Cookie を発行する前に返すので同じ扱いにする
+            if ((passInitial && err instanceof Error && err.message !== "forbidden" && err.message !== "rate-limited" && err.message !== "pin-retired" && err.message !== "auth-expired") ||
               (err instanceof Error && err.message === "server-misconfigured")) {
               // 発行済みかもしれない Cookie の削除を試す。確認できなければ、その旨を残す。
               // 黙ってフォームへ戻ると、共有端末で次の人が再読み込みするだけで管理画面に入れてしまう
@@ -334,7 +336,7 @@ export function AdminApp() {
       succeeded = true;
     } catch (err) {
       const reason = err instanceof Error ? (err as Error & { reason?: string }).reason : undefined;
-      const startReason = reason ? START_REJECT_MESSAGES[reason] : undefined;
+      const startReason = reason ? REJECT_MESSAGES[reason] : undefined;
       if (err instanceof Error && err.message === "timeout") {
         // サーバーでは処理が進んでいることがある（結果発表は回答の確定を待つ）。失敗と決めつけず状態を取り直す
         succeeded = true;
@@ -561,7 +563,10 @@ export function AdminApp() {
               disabled={busy() !== "" || stats() === null}
               onClick={() => {
                 if (window.confirm("受付を閉じて、全員の本番クイズを始めます。よろしいですか。")) {
-                  void run("start", () => adminRequest("/api/admin/start", token(), { confirm: "START" }));
+                  void run("start", async () => {
+                    const res = await adminRequest<{ alreadyStarted?: boolean }>("/api/admin/start", token(), { confirm: "START" });
+                    if (res.alreadyStarted) showError("action", "同期クイズはすでに始まっています。いまの進行をそのまま続けます");
+                  });
                 }
               }}
             >
