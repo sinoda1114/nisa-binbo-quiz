@@ -21,6 +21,18 @@ describe("管理画面のトークン入力", () => {
     }
   });
 
+  test("シークレットの重複を集計が知らせたときだけ、名前を出す", async () => {
+    for (const duplicateSecrets of [undefined, [["COOKIE_SECRET", "ADMIN_TOKEN"]]]) {
+      const { dispose } = await renderAdmin(async () => jsonResponse(stats({ duplicateSecrets })));
+      try {
+        await flush(5);
+        expect(document.body.textContent?.includes("COOKIE_SECRET と ADMIN_TOKEN が同じ値です")).toBe(duplicateSecrets !== undefined);
+      } finally {
+        dispose();
+      }
+    }
+  });
+
   test("使えない文字のトークンは送信せず、貼り付けを確かめる案内を出す", async () => {
     const { dispose, fetchMock } = await renderAdmin(async () => forbiddenResponse());
     try {

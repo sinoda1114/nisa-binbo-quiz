@@ -156,6 +156,8 @@ export interface AdminStats {
   generation: number;
   /** 同期クイズが開始済みか。結果発表は開始後だけにする。デプロイ切替中の古い応答では欠けることがある */
   syncStarted?: boolean;
+  /** 同じ値になっているシークレットの名前の組。重複がなければ付けない */
+  duplicateSecrets?: string[][];
 }
 
 /** 管理画面の問題の振り返りに返す 1 問ぶん。正解を含むので、認証済みの管理 API でだけ返す */
