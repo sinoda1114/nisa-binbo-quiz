@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, rewindSync, setStatus, startQuiz, resetAll} from "./helpers";
+import { JOIN_CODE, Player, adminRequest, finishSyncStep, moveSyncToFeedback, rewindSync, runRoom, setStatus, startQuiz, resetAll} from "./helpers";
 import { START_DELAY_MS } from "../../src/worker/event-room";
 import { IDLE_POLL_INTERVAL_MS } from "../../src/client/ui-logic";
 
@@ -68,6 +68,21 @@ describe("同期クイズ", () => {
     expect(first.state.submittedChoiceText).toBe(question.choices[0]);
     expect(second.state.submittedChoiceText).toBe(question.choices[0]);
     expect((await player.state()).submittedChoiceText).toBe(question.choices[0]);
+  });
+
+  test("別の答えを遅れて再送しても、得点・回答時間の合計・順位は最初の回答のまま変わらない", async () => {
+    const player = new Player();
+    await player.join("再送する人");
+    await startQuiz();
+    const question = (await player.state()).question!;
+    await player.answerJson(question.qid, 0);
+    const recorded = async () => runRoom(async (_room, ctx) =>
+      ctx.storage.sql.exec("SELECT choice_index, correct, elapsed_ms, timed_out, answered_at FROM answers WHERE q_index = 0").toArray());
+    const first = await recorded();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    for (const choice of [0, 1, 2, 3]) await player.answerJson(question.qid, choice);
+    expect(first).toHaveLength(1);
+    expect(await recorded()).toEqual(first);
   });
 
   test("問題の切り替わりに合わせた次回取得の目安を返す", async () => {

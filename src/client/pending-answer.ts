@@ -2,7 +2,8 @@ import { GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 
 const PENDING_ANSWER_KEY = "nisa-binbo-quiz.pending-answer";
 
-type QuestionContext = { nickname: string | null; step: number; qid: string; choiceCount: number };
+/** 選択肢の並びは参加者ごとに違う。リセット後に同じ名前で参加し直した人へ古い番号を当てないよう、並びごと照合する */
+type QuestionContext = { nickname: string | null; step: number; qid: string; choices: readonly string[] };
 type PendingAnswer = QuestionContext & { choiceIndex: number; expiresAt: number };
 
 export function clearPendingAnswer(): void {
@@ -14,8 +15,8 @@ export function pendingAnswer(context: QuestionContext): number | null {
   try {
     const saved = JSON.parse(window.sessionStorage.getItem(PENDING_ANSWER_KEY) ?? "null") as Partial<PendingAnswer> | null;
     if (!saved) return null;
-    if (context.nickname && saved.nickname === context.nickname && saved.step === context.step && saved.qid === context.qid && saved.choiceCount === context.choiceCount &&
-      Number.isInteger(saved.choiceIndex) && saved.choiceIndex! >= 0 && saved.choiceIndex! < context.choiceCount &&
+    if (context.nickname && saved.nickname === context.nickname && saved.step === context.step && saved.qid === context.qid && JSON.stringify(saved.choices) === JSON.stringify(context.choices) &&
+      Number.isInteger(saved.choiceIndex) && saved.choiceIndex! >= 0 && saved.choiceIndex! < context.choices.length &&
       typeof saved.expiresAt === "number" && saved.expiresAt > Date.now()) return saved.choiceIndex!;
     clearPendingAnswer();
   } catch { clearPendingAnswer(); }

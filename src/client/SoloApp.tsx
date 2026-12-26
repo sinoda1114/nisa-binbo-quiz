@@ -61,7 +61,7 @@ export function SoloApp() {
       timer = window.setTimeout(() => {
         expired = true;
         if (pending) showFeedback(pending);
-        else if (!sending) void submit(null).catch(() => { retryAction = () => void submit(null).catch(() => setError("判定を取得できませんでした。")); setError("時間切れの判定を取得できませんでした。もう一度お試しください。"); });
+        else if (!sending) void submit(null).catch(() => {});
       }, TIME_LIMIT_MS + GRACE_MS);
       window.scrollTo(0, 0);
     } catch { if (!disposed) { retryAction = () => void loadQuestion(next); setError("問題を読み込めませんでした。もう一度お試しください。"); } }
@@ -80,11 +80,11 @@ export function SoloApp() {
     window.scrollTo(0, 0);
   }
 
-  async function submit(choice: string | null) {
+  async function submit(choice: string | null, answeredAfterMs = performance.now() - (deadline - TIME_LIMIT_MS - GRACE_MS)) {
     const current = state();
     if (sending || !current?.question) return;
     sending = true; setError("");
-    elapsedMs = Math.min(TIME_LIMIT_MS, Math.max(0, performance.now() - (deadline - TIME_LIMIT_MS - GRACE_MS)));
+    elapsedMs = Math.min(TIME_LIMIT_MS, Math.max(0, answeredAfterMs));
     try {
       const result = await soloRequest<ResultView>("/api/solo/answer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qid: current.question.qid, choice }) });
       if (disposed) return;
@@ -96,8 +96,9 @@ export function SoloApp() {
     } catch (error) {
       if (disposed) return;
       if (expired || performance.now() >= deadline) {
-        retryAction = () => void submit(null).catch(() => setError("判定を取得できませんでした。"));
-        setError("時間切れの判定を取得できませんでした。もう一度お試しください。");
+        // 時間内に押した答えは、通信が締切をまたいで失敗しても時間切れに変えず、押した時刻のまま送り直す
+        retryAction = () => void submit(choice, answeredAfterMs).catch(() => {});
+        setError(`${choice === null ? "時間切れの" : ""}判定を取得できませんでした。もう一度お試しください。`);
       }
       throw error;
     } finally { sending = false; }

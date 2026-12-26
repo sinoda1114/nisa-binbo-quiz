@@ -420,7 +420,7 @@ export function QuestionScreen(props: {
   const [error, setError] = createSignal("");
   const isPractice = () => props.state.phase === "practice";
   const question = () => props.state.question;
-  let lastQid: string | null = null;
+  let lastQuestionKey: string | null = null;
   let deadlineAt = 0;
   let headingRef!: HTMLHeadingElement;
   let sending: AbortController | null = null;
@@ -433,12 +433,14 @@ export function QuestionScreen(props: {
   createEffect(() => {
     const q = question();
     if (!q) return;
-    const previousQid = lastQid;
-    if (q.qid !== lastQid) {
-      lastQid = q.qid;
+    // 並びが違えば別の参加（リセット後の参加し直し）なので、同じ問題でも選択と締切を引き継がない
+    const questionKey = JSON.stringify([q.qid, q.choices]);
+    const isNewQuestion = questionKey !== lastQuestionKey;
+    if (isNewQuestion) {
+      lastQuestionKey = questionKey;
       // 前の問題の送り直しが残っていれば止める（画面ロックから戻ったら次の問題だったときなど）
       sending?.abort();
-      const restored = props.presenter || props.soloAnswer ? null : pendingAnswer({ nickname: props.state.nickname, step: props.state.step, qid: q.qid, choiceCount: q.choices.length });
+      const restored = props.presenter || props.soloAnswer ? null : pendingAnswer({ nickname: props.state.nickname, step: props.state.step, qid: q.qid, choices: q.choices });
       setSelected(restored);
       setBusy(false);
       setError(restored === null ? "" : "前に選んだ答えを確認しています。同じ答えをもう一度押してください");
@@ -447,7 +449,7 @@ export function QuestionScreen(props: {
     }
     const now = performance.now();
     // 投影では通信時間を安全側に引くため、次の速い応答で残り時間が増えることもある。
-    deadlineAt = props.presenter ? now + q.remainingMs : questionDeadlineAt(deadlineAt, now, q.remainingMs, q.qid !== previousQid);
+    deadlineAt = props.presenter ? now + q.remainingMs : questionDeadlineAt(deadlineAt, now, q.remainingMs, isNewQuestion);
     const interval = setInterval(() => {
       setLeftMs(Math.max(0, deadlineAt - performance.now()));
     }, 100);
@@ -459,7 +461,7 @@ export function QuestionScreen(props: {
     const q = question();
     if (!q || busy() || leftMs() === 0 || (!props.soloAnswer && selected() !== null && selected() !== index)) return;
     setSelected(index);
-    if (!props.soloAnswer) rememberPendingAnswer({ nickname: props.state.nickname, step: props.state.step, qid: q.qid, choiceCount: q.choices.length }, index, leftMs());
+    if (!props.soloAnswer) rememberPendingAnswer({ nickname: props.state.nickname, step: props.state.step, qid: q.qid, choices: q.choices }, index, leftMs());
     setBusy(true);
     const actionRevision = props.beginAction();
     setError("");

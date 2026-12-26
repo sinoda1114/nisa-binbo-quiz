@@ -196,6 +196,21 @@ describe("回答の送信に失敗したときの自動再送", () => {
     } finally { second.dispose(); }
   });
 
+  test("画面を開いたまま別の参加に替わり選択肢の並びが変わったら、前の選択で固定しない", async () => {
+    const script = scriptedFetch([() => Promise.resolve(apiError(400, "invalid-request"))]);
+    const { dispose } = await renderApp(script.impl);
+    try {
+      await pressChoice("う");
+      await vi.waitFor(() => expect(document.body.textContent).toContain(SEND_FAILED));
+      const next = questionState(3, 25_000);
+      script.serverMovesTo({ ...next, question: { ...next.question!, choices: ["え", "う", "い", "あ"] } });
+      refreshNow();
+      await vi.waitFor(() => expect(choiceButtons()[0].textContent).toContain("え"));
+      expect(choiceButtons().map((button) => button.disabled)).toEqual([false, false, false, false]);
+      expect(document.body.textContent).not.toContain(SEND_FAILED);
+    } finally { dispose(); }
+  });
+
   test("別タブですでに答えていた場合は、サーバーが受け付けた答えを表示する", async () => {
     const script = scriptedFetch([
       () => Promise.resolve(ok({ result: null, state: { ...answerWaitState(3), submittedChoiceText: "あ" } })),

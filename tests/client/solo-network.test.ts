@@ -34,3 +34,32 @@ test("一人用の回答が応答しないときは打ち切り、締切後の�
     expect(document.querySelector(".stamp")?.textContent).toContain("時間切れ");
   } finally { dispose(); }
 });
+
+test("時間内に押した答えが締切をまたいで打ち切られても、やり直しでは同じ答えを送る", async () => {
+  vi.useFakeTimers();
+  const sent: { choice: string | null }[] = [];
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes("/question/")) {
+      return Promise.resolve({ ok: true, json: async () => ({ qid: "practice1", text: "練習問題", choices: ["あ", "い", "う", "え"] }) });
+    }
+    sent.push(JSON.parse(String(init?.body)));
+    if (sent.length === 1) return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+    return Promise.resolve({ ok: true, json: async () => ({ qid: "practice1", isPractice: true, correct: true, timedOut: false, chosenText: "い", correctText: "い", explanation: "解説" }) });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  vi.resetModules();
+  const [{ render }, { createComponent }, { SoloApp }] = await Promise.all([import("solid-js/web"), import("solid-js"), import("../../src/client/SoloApp")]);
+  const dispose = render(() => createComponent(SoloApp, {}), document.body);
+  try {
+    [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("練習を始める"))!.click();
+    await vi.advanceTimersByTimeAsync(18_000);
+    document.querySelectorAll<HTMLButtonElement>(".btn-choice")[1].click();
+    await vi.advanceTimersByTimeAsync(8_000);
+    [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("もう一度試す"))!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map((body) => body.choice)).toEqual(["い", "い"]);
+    expect(document.querySelector(".stamp")?.textContent).toContain("正解");
+  } finally { dispose(); }
+});
