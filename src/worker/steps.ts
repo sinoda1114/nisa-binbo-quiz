@@ -24,7 +24,6 @@ export function buildSteps(total: number, checkpoints: readonly number[]): Step[
 
 /** 参加者の現在地（`cursor`）が指す段の並び。保存するのは段の番号なので、並びを変えるときは保存済みのデータとの対応に注意する */
 export const STEPS: readonly Step[] = buildSteps(TOTAL_QUESTIONS, CHECKPOINTS);
-export const DONE_STEP = STEPS.length - 1;
 
 export function stepAt(cursor: number): Step {
   return STEPS[cursor] ?? { kind: "done" };

@@ -185,7 +185,7 @@ describe("管理画面のテストデータ消去", () => {
   });
 
   test("消去欄を閉じると入力値と世代を破棄する", async () => {
-    const { dispose } = await renderAdmin(async (path, init) => {
+    const { dispose } = await renderAdmin(async (_path, init) => {
       const headers = (init?.headers ?? {}) as Record<string, string>;
       return headers.Authorization ? jsonResponse(stats({ generation: 7 })) : forbiddenResponse();
     });

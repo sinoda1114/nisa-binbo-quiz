@@ -35,6 +35,8 @@ export { FEEDBACK_MS, RANKING_MS, START_DELAY_MS };
 
 /** 同期クイズの最初の段。STEPS の 0 は個別に進める練習、1 は本番 1 問目 */
 const FIRST_MAIN_STEP = 1;
+/** 状態の切り替えを拒否した理由のうち、管理画面が次の操作（リセット）を案内できるもの */
+export type StatusRejectReason = "already-finished" | "sync-started";
 /** 同期開始を拒否した理由。管理画面が次の操作（リセットなど）を案内できるようにする */
 export type StartRejectReason = "closing" | "already-finished" | "not-open" | "no-participants" | "stale-data";
 
@@ -149,6 +151,8 @@ export class EventRoom extends DurableObject<Env> {
   /** リセットのたびに進める世代。リセット前に始まった結果発表を新しいイベントに適用しない */
   private generation = 0;
 
+  /** 時間切れを記録し終えた問題。同じ SQL を取得のたびに流さないための印で、正しさはこれに頼らない。
+      起き直しで消えても INSERT OR IGNORE なので二重にならず、同期開始後は参加者が増えないので記録済みの問題に漏れも出ない */
   private readonly settledSyncQuestions = new Set<number>();
   private adminAuthCleanupAt = 0;
 
@@ -368,7 +372,7 @@ export class EventRoom extends DurableObject<Env> {
   }
 
   /** 本番の同期クイズを始める。受付は同時に閉じ、全員を同じ第 1 問へ揃える */
-  async start(): Promise<{ ok: true; status: EventStatus } | { ok: false; reason: StartRejectReason }> {
+  async start(): Promise<{ ok: true; status: EventStatus; alreadyStarted?: true } | { ok: false; reason: StartRejectReason }> {
     if (this.revealClosing) return { ok: false, reason: "closing" };
     // 保存済みの段だけで判定すると、誰も状態を取らない間に終わった回へ成功を返す。先に現在時刻へ追いつかせる
     const now = Date.now();
@@ -379,7 +383,7 @@ export class EventRoom extends DurableObject<Env> {
     if (existingSync) {
       const current = this.store.status();
       if (stepAt(existingSync.step).kind === "done") return { ok: false, reason: "already-finished" };
-      return { ok: true, status: current };
+      return { ok: true, status: current, alreadyStarted: true };
     }
     const status = this.store.status();
     if (status !== "open" && status !== "closed") return { ok: false, reason: "not-open" };
@@ -625,14 +629,14 @@ export class EventRoom extends DurableObject<Env> {
     return { state: base, participants, answered };
   }
 
-  async setStatus(next: EventStatus): Promise<{ ok: true; status: EventStatus } | { ok: false }> {
+  async setStatus(next: EventStatus): Promise<{ ok: true; status: EventStatus } | { ok: false; reason?: StatusRejectReason }> {
     const now = Date.now();
     this.ensureSyncProgress(this.expiryNow(now));
     const current = this.store.status();
     if (current === next) return { ok: true, status: current };
-    if (!TRANSITIONS[current].includes(next)) return { ok: false };
+    if (!TRANSITIONS[current].includes(next)) return current === "revealed" ? { ok: false, reason: "already-finished" } : { ok: false };
     // 同期クイズの開始後に受付へ戻すと、遅れて参加した人だけ問題を読めずに進めない
-    if (next === "open" && this.store.syncProgress()) return { ok: false };
+    if (next === "open" && this.store.syncProgress()) return { ok: false, reason: "sync-started" };
     // 開始前に発表すると、その部屋では同期クイズを始められず、全員の参加し直しが要る。
     // 管理画面の誤操作でイベントを潰さないよう、第1問の開始時刻に達した部屋だけ発表できる
     const sync = this.store.syncProgress();

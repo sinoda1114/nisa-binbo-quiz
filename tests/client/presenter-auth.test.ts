@@ -28,7 +28,7 @@ function okWaiting() {
 test("セッションが無くても管理トークンを入力して進行画面を開ける", async () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn()
-    .mockResolvedValueOnce({ ok: false, status: 403 })
+    .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "forbidden" }) })
     .mockResolvedValue({ ok: true, json: async () => ({ participants: 2, answered: 0, state: { phase: "waiting-start" } }) });
   vi.stubGlobal("fetch", fetchMock);
   vi.resetModules();
@@ -51,7 +51,7 @@ test("セッションが無くても管理トークンを入力して進行画�
 test("認証済みの長いトークンでは 503 の後も自動で再接続する", async () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn()
-    .mockResolvedValueOnce({ ok: false, status: 403 })
+    .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "forbidden" }) })
     .mockResolvedValueOnce(okWaiting())
     .mockResolvedValueOnce({ ok: false, status: 503 })
     .mockResolvedValue(okWaiting());
@@ -72,7 +72,7 @@ test("認証済みの長いトークンでは 503 の後も自動で再接続す
 test("初回の PIN 認証が通信障害で失敗したときは PIN を自動再送しない", async () => {
   vi.useFakeTimers();
   const fetchMock = vi.fn()
-    .mockResolvedValueOnce({ ok: false, status: 403 })
+    .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "forbidden" }) })
     .mockResolvedValueOnce({ ok: false, status: 503 });
   const dispose = await renderPresenter(fetchMock);
   try {
@@ -134,5 +134,19 @@ test("判定中も、次の取得で残り時間の見積もりを修正する",
     expect(document.querySelector(".advance-count-number")?.textContent).toBe("7");
     await vi.advanceTimersByTimeAsync(1_500);
     expect(document.querySelector(".advance-count-number")?.textContent).toBe("9");
+  } finally { dispose(); }
+});
+
+test("PIN が永久に止まっているときは、非常用トークンを案内する", async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "forbidden" }) })
+    .mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: "pin-retired" }) });
+  const dispose = await renderPresenter(fetchMock);
+  try {
+    expect(document.body.textContent).toContain("管理トークンを入力してください");
+    enterToken("48207315");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.body.textContent).toContain("非常用トークンを入力してください");
   } finally { dispose(); }
 });

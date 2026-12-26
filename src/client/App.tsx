@@ -1,5 +1,5 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
-import type { ExplanationFigureData, RankingSummary, StateView } from "../shared/types";
+import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import type { RankingSummary, StateView } from "../shared/types";
 import { DISCUSSION_TOPICS } from "../shared/discussion-topics";
 import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";

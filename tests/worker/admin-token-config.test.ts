@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import workerApp from "../../src/worker";
 import type { Env } from "../../src/worker/env";
-import { adminRequest, resetAll} from "./helpers";
+import { resetAll } from "./helpers";
 
 beforeEach(async () => {
   const res = await resetAll();
