@@ -17,19 +17,19 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.70.2",
-    "@cloudflare/vitest-plugin": "1.10.0",
-    "@cloudflare/workers-types": "5.20261210.1",
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "5.20261214.1",
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "happy-dom": "21.0.4",
     "typescript": "7.0.2",
-    "vite": "8.4.0",
+    "vite": "8.4.4",
     "vite-plugin-solid": "2.11.17",
     "vitest": "5.1.2",
     "wrangler": "4.173.1"
   },
   "dependencies": {
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "modern-screenshot": "4.7.0",
     "solid-js": "1.9.20",
     "zod": "4.6.7"
