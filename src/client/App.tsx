@@ -1,5 +1,6 @@
 import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { ExplanationFigureData, RankingSummary, StateView } from "../shared/types";
+import { DISCUSSION_TOPICS } from "../shared/discussion-topics";
 import { FEEDBACK_MS, GRACE_MS, TIME_LIMIT_MS } from "../shared/timing";
 import * as api from "./api";
 import { sendAnswerWithRetry } from "./answer-retry";
@@ -348,7 +349,7 @@ function JoinScreen(props: { state: StateView; onJoined: (state: StateView, acti
   );
 }
 
-export function QuizRules(props: { solo?: boolean; totalQuestions?: number }) {
+export function QuizRules(props: { solo?: boolean; totalQuestions?: number; afterPractice?: boolean }) {
   return <section class="rules-box" aria-label="クイズのルール">
     <h2 class="subhead">クイズのルールと流れ</h2>
     <div class="rules-flow" aria-label="1問の流れ">
@@ -356,7 +357,7 @@ export function QuizRules(props: { solo?: boolean; totalQuestions?: number }) {
       <div class="rules-flow-step"><span>② 判定と解説</span><strong>{FEEDBACK_MS / 1000} 秒</strong></div>
     </div>
     <ul class="rules-list">
-      <li>まず練習を1問行い、そのあと本番は {props.totalQuestions ?? 10} 問です。</li>
+      <li>{props.afterPractice ? "ここから" : "まず練習を1問行い、そのあと"}本番は {props.totalQuestions ?? 10} 問です。</li>
       <li>各問題は4択で、回答時間は {TIME_LIMIT_MS / 1000} 秒です。</li>
       <li>正解は10点、不正解・時間切れは0点です。</li>
       <li>締切後に判定と解説が表示され、{FEEDBACK_MS / 1000} 秒後に次へ進みます。</li>
@@ -381,7 +382,6 @@ function WaitingStartScreen(props: { state: StateView }) {
       <Show when={typeof props.state.nextChangeMs === "number"}>
         <AutoAdvanceNote nextChangeMs={props.state.nextChangeMs} resetKey={props.state.step} label="第 1 問の開始まで" />
       </Show>
-      <QuizRules totalQuestions={props.state.totalQuestions} />
     </section>
   );
 }
@@ -685,8 +685,9 @@ export function FeedbackScreen(props: {
       <p class="kicker">練習終了</p>
       <h1 class="headline" tabindex="-1" ref={preMainRef}>ここから本番です</h1>
       <div class="notice">
-        <p class="lead">次から {props.state.totalQuestions} 問はすべて採点されます。全員で同時に始めるので、準備ができたら進んでください。</p>
+        <p class="lead">本番のルールを確認したら、待機画面へ進んでください。最初の問題は司会の合図で全員同時に始まります。</p>
       </div>
+      <QuizRules totalQuestions={props.state.totalQuestions} afterPractice />
       <Show when={error()}>
         <p class="error" role="alert">{error()}</p>
       </Show>
@@ -747,6 +748,20 @@ export function FeedbackScreen(props: {
 
 export function RankingList(props: { summary: RankingSummary }) {
   const inTop = () => props.summary.me !== null && props.summary.top.some((entry) => entry.isMe);
+  // 同点の比較は、上位の行に入らず下に単独で出る本人も対象にする。本人だけが同点の相手ということがある
+  const entries = () => {
+    const me = props.summary.me;
+    return me !== null && !inTop() ? [...props.summary.top, me] : [...props.summary.top];
+  };
+  // 得点が同じなのに順位が分かれている組があるか。あるときだけ根拠の注記を出す
+  const hasSplitTie = () => entries().some((entry, i) => entries().some((other, j) => i !== j && other.score === entry.score && other.rank !== entry.rank));
+  // 順位が違うのに小数 1 桁で同じ秒数に丸まると根拠が読めない。そういう組があるときだけ桁を増やす。
+  // 時間はミリ秒の整数なので、時間が違う限り小数 3 桁で必ず分かれる
+  const timeDigits = () => (entries().some((entry, i) => entries().some((other, j) =>
+    i !== j && other.score === entry.score && other.rank !== entry.rank && other.totalTimeMs !== entry.totalTimeMs
+      && (other.totalTimeMs / 1000).toFixed(1) === (entry.totalTimeMs / 1000).toFixed(1),
+  )) ? 3 : 1);
+  const formatTime = (ms: number) => `${(ms / 1000).toFixed(timeDigits())}秒`;
   return (
     <div class="ranking-box" data-no-capture>
       <ol class="ranking-list">
@@ -756,12 +771,16 @@ export function RankingList(props: { summary: RankingSummary }) {
               <span class="rank">{entry.rank}位</span>
               <span class="rank-name">{entry.nickname}</span>
               <span class="rank-score">{entry.score}点</span>
+              <span class="rank-time">{formatTime(entry.totalTimeMs)}</span>
             </li>
           )}
         </For>
       </ol>
+      <Show when={hasSplitTie()}>
+        <p class="tie-note">同点のときは回答時間の合計が短い方が上位です。各行の秒数が合計時間です</p>
+      </Show>
       <Show when={props.summary.me && !inTop()}>
-        <p class="my-rank">あなたは {props.summary.me?.rank} 位 / {props.summary.total} 人（{props.summary.me?.score}点）</p>
+        <p class="my-rank">あなたは {props.summary.me?.rank} 位 / {props.summary.total} 人（{props.summary.me?.score}点・{formatTime(props.summary.me?.totalTimeMs ?? 0)}）</p>
       </Show>
     </div>
   );
@@ -833,19 +852,6 @@ function AnswerOutcomes(props: { state: StateView }) {
     </ol>
   );
 }
-
-const DISCUSSION_TOPICS: Record<string, string> = {
-  q1: "節約のためにやめた習慣はありますか？ 逆に、やめたくない習慣はありますか？",
-  q2: "今年はふるさと納税で何をもらいましたか？ おすすめの返礼品はありますか？",
-  q3: "ウエル活をしたことはありますか？ 他におすすめの買い物の節約術はありますか？",
-  q4: "10年前の自分にひとこと言えるなら、何と言いますか？ 投資を始めたきっかけは何でしたか？",
-  q5: "婚活で資産はアピールになると思いますか？ くらまさんにアドバイスするなら何と言いますか？",
-  q6: "将来、どんな働き方をしたいですか？ FIREを目指したいと思いますか？",
-  q7: "自分の資産が2倍になるまで、何年くらいかかりそうですか？",
-  q8: "次はどの層を目指したいですか？",
-  q9: "迷わず使っていいお金があったら、何に使いたいですか？",
-  q10: "NISAを始めて、税金のことを意識するようになりましたか？",
-};
 
 function AnswerReview(props: { state: StateView }) {
   const detailed = createMemo(() => (props.state.summary?.answers ?? [])

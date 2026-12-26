@@ -1,6 +1,6 @@
 import { VISUAL_EXPLANATIONS } from "./visual-explanations";
 import { BRIEF_EXPLANATIONS } from "./brief-explanations";
-import type { Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
+import type { AdminReview, Answer, FinishSummary, QuestionOutcome, RankingView, ResultView } from "../shared/types";
 import { WEALTH_PYRAMID_SHARES, explanationFigureData } from "./explanation-figure-data";
 import { type Question, PRACTICE, QUESTIONS } from "./questions";
 import { rankAtCheckpoint, rankFinal, summarize, type RankInput } from "./ranking";
@@ -78,6 +78,23 @@ export function finishSummary(answers: readonly Answer[], visibleQuestions: numb
   };
 }
 
+/** 管理画面の問題の振り返り。本番の全問を正解・解説つきで返す。運営者だけが見るのでシャッフル前の並びのまま */
+export function adminReview(): AdminReview {
+  return {
+    questions: QUESTIONS.map((q) => ({
+      qid: q.id,
+      text: q.text,
+      choices: [...q.choices],
+      correctIndex: q.answerIndex,
+      explanation: q.explanation,
+      figure: q.figure,
+      figureShares: q.figure === "wealth-pyramid" ? [...WEALTH_PYRAMID_SHARES] : undefined,
+      explanationFigureData: q.explanationFigure ? explanationFigureData(q.explanationFigure) : undefined,
+      visualExplanation: VISUAL_EXPLANATIONS[q.id],
+    })),
+  };
+}
+
 export type RankingKind = { kind: "checkpoint"; checkpoint: number } | { kind: "final" };
 
 export function rankingView(kind: RankingKind, participants: readonly RankInput[], pid: string): RankingView {
@@ -90,5 +107,6 @@ export function rankingView(kind: RankingKind, participants: readonly RankInput[
     participants.filter((p) => p.answers.length > 0),
     TOTAL_QUESTIONS,
   );
-  return { checkpoint: null, final: true, summary: summarize(ranked, pid) };
+  // 最終順位は全員ぶんを出す（途中ランキングの上位 5 人とは違う）。表彰で全員の順位を見せるため
+  return { checkpoint: null, final: true, summary: summarize(ranked, pid, ranked.length) };
 }

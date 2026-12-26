@@ -1,7 +1,8 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { ADMIN_TOKEN_UNTHROTTLED_LENGTH, isAdminTokenFormat } from "../shared/admin-token";
 import { adminStepLabel, adminTokenErrorMessage } from "./admin-ui-logic";
-import type { AdminStats, EventStatus } from "../shared/types";
+import type { AdminReview, AdminStats, EventStatus } from "../shared/types";
+import { AdminReviewView } from "./AdminReview";
 
 const START_REJECT_MESSAGES: Record<string, string> = {
   closing: "結果の発表を処理しています。終わってからもう一度押してください",
@@ -94,15 +95,11 @@ function requestServerLogout(): Promise<boolean> {
   return pendingServerLogout;
 }
 
-
 function actionErrorMessage(err: unknown, startReason?: string, action = ""): string {
   if (startReason) return startReason;
   if (!(err instanceof Error)) return "操作できませんでした";
   if (err.message === "reset-requires-recovery") return "消去には非常用トークンが必要です。PIN や管理セッションでは消せません";
-  if (err.message === "bad-reset-answer") return "秘密の質問の回答が違います。3回間違えると消去がロックされます";
-  if (err.message === "reset-locked") return "秘密の質問の回答がロックされています。運営者はシークレットを更新してください";
   if (err.message === "stale-generation") return "表示が古くなっています。集計の更新後にもう一度お願いします";
-  if (err.message === "config-skew") return "サーバー側の設定反映を待っています。少し待ってからもう一度お願いします";
   if (err.message === "invalid-transition") return "その状態には移れません";
   // PIN 運用では、非常用トークンと違う値は PIN の照合へ進む。PIN が使えない状態（pin-retired）でも原因は打ち間違い
   if ((err.message === "forbidden" || err.message === "pin-retired") && action === "reset") return "消去用トークンが違います。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを確かめてください。打ち間違いは PIN の失敗回数に数えられることがあります";
@@ -123,18 +120,23 @@ export function AdminApp() {
   const error = () => messages().action || messages().stats;
   const [busy, setBusy] = createSignal("");
   const [resetToken, setResetToken] = createSignal("");
-  const [resetAnswer, setResetAnswer] = createSignal("");
   const [resetMessage, setResetMessage] = createSignal("");
   const [resetError, setResetError] = createSignal("");
   const [resetGeneration, setResetGeneration] = createSignal<number | null>(null);
+  const [reviewOpen, setReviewOpen] = createSignal(false);
+  const [review, setReview] = createSignal<AdminReview | null>(null);
+  const [reviewLoading, setReviewLoading] = createSignal(false);
+  const [reviewError, setReviewError] = createSignal("");
   let resetBoxRef!: HTMLDetailsElement;
   createEffect(() => {
     if (!signedIn()) {
       setResetToken("");
-      setResetAnswer("");
       setResetMessage("");
       setResetError("");
       setResetGeneration(null);
+      setReviewOpen(false);
+      setReview(null);
+      setReviewError("");
     }
   });
   let session = 0;
@@ -387,15 +389,12 @@ export function AdminApp() {
     void refresh(true, true);
   }
 
-
-
   function captureResetGenerationIfNeeded() {
     if (resetGeneration() === null && stats()) setResetGeneration(stats()!.generation);
   }
 
   function clearResetEntry() {
     setResetToken("");
-    setResetAnswer("");
     setResetGeneration(null);
   }
 
@@ -414,9 +413,19 @@ export function AdminApp() {
     setResetToken(value);
   }
 
-  function changeResetAnswer(value: string) {
-    captureResetGenerationIfNeeded();
-    setResetAnswer(value);
+  async function openReview() {
+    setReviewOpen(true);
+    setReviewError("");
+    // 問題は開くたびに取り直す。管理画面を開いたままデプロイが入っても、古い問題のまま進行しない
+    setReview(null);
+    setReviewLoading(true);
+    try {
+      setReview(await adminRequest<AdminReview>("/api/admin/review", token()));
+    } catch {
+      setReviewError("問題の振り返りを読み込めませんでした。通信を確かめて、もう一度開いてください");
+    } finally {
+      setReviewLoading(false);
+    }
   }
 
   async function resetAll() {
@@ -437,20 +446,14 @@ export function AdminApp() {
       setResetError(`消去用トークンは${ADMIN_TOKEN_UNTHROTTLED_LENGTH}文字以上で、空白を含まない表示 ASCII で入力してください。PIN では送れません`);
       return;
     }
-    // サーバーは前後の空白を除いて照合し、空になる回答を 400 で断る。送る前に止めて理由を出す
-    if (resetAnswer().trim() === "") {
-      setResetError("秘密の質問の回答を入力してください。空白だけでは送れません");
-      return;
-    }
     if (!window.confirm(`参加者・回答・順位・進行をすべて消して、受付前の状態に戻します。現在の表示は参加者 ${current.participants} 人、状態は「${EVENT_STATUS_LABELS[current.eventStatus]}」です。この操作は戻せません。よろしいですか。`)) {
       clearResetEntry();
       return;
     }
     setResetMessage("");
     setResetError("");
-    const answer = resetAnswer();
     await run("reset", async () => {
-      await adminRequest("/api/admin/reset", credential, { confirm: "RESET", answer, generation: expectedGeneration });
+      await adminRequest("/api/admin/reset", credential, { confirm: "RESET", generation: expectedGeneration });
       setResetMessage("テストデータを消去しました。受付前の状態に戻っています");
     }, setResetError);
     clearResetEntry();
@@ -529,6 +532,18 @@ export function AdminApp() {
         </Show>
         <Show when={signedIn()}>
           <p><a href="/presenter" target="_blank" rel="noopener">進行画面を開く（別タブ）</a></p>
+          <Show when={reviewOpen()}>
+            <Show when={review()} fallback={
+              <div>
+                <Show when={reviewLoading()}><p class="fineprint">問題の振り返りを読み込んでいます</p></Show>
+                <Show when={reviewError()}><p class="error" role="alert">{reviewError()}</p></Show>
+                <button class="btn" type="button" onClick={() => setReviewOpen(false)}>管理に戻る</button>
+              </div>
+            }>
+              {(data) => <AdminReviewView review={data()} questionStats={stats()?.questions ?? []} onClose={() => setReviewOpen(false)} />}
+            </Show>
+          </Show>
+          <Show when={!reviewOpen()}>
           <div class="admin-status">
             <span>状態</span>
             <strong>{stats() ? EVENT_STATUS_LABELS[stats()!.eventStatus] : "確認中"}</strong>
@@ -567,22 +582,21 @@ export function AdminApp() {
             >
               結果を発表
             </button>
+            <button class="btn" type="button" disabled={busy() !== "" || stats() === null} onClick={() => void openReview()}>
+              問題の振り返り
+            </button>
             <button class="btn" type="button" disabled={busy() !== "" || stats() === null} onClick={() => void logout()}>
               ログアウト
             </button>
           </div>
           <details class="reset-box" ref={resetBoxRef} onToggle={() => resetDetailsToggled()}>
             <summary>テストデータの消去</summary>
-            <p class="fineprint">参加者・回答・順位・進行をすべて消して、受付前に戻します。本番の進行中には使わないでください。実行には消去用トークンと秘密の質問の回答が必要です。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを入力してください。</p>
+            <p class="fineprint">参加者・回答・順位・進行をすべて消して、受付前に戻します。本番の進行中には使わないでください。実行には消去用トークンが必要です。PIN 運用では非常用トークン、長い管理トークン運用では管理トークンを入力してください。</p>
             <label class="field">
               <span>消去用トークン</span>
               <input type="password" value={resetToken()} onInput={(e) => changeResetToken(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
             </label>
-            <label class="field">
-              <span>秘密の質問の回答</span>
-              <input type="password" value={resetAnswer()} onInput={(e) => changeResetAnswer(e.currentTarget.value)} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore />
-            </label>
-            <button class="btn btn-danger" type="button" disabled={busy() !== "" || stats() === null || !resetToken() || !resetAnswer()} onClick={() => void resetAll()}>
+            <button class="btn btn-danger" type="button" disabled={busy() !== "" || stats() === null || !resetToken()} onClick={() => void resetAll()}>
               テストデータを消去
             </button>
             <Show when={resetMessage()}>
@@ -623,6 +637,7 @@ export function AdminApp() {
                 </section>
               </>
             )}
+          </Show>
           </Show>
         </Show>
         <Show when={error()}>

@@ -17,8 +17,8 @@
       "bindings": [{ "name": "EVENT_ROOM", "class_name": "EventRoom" }]
     }
   },
-  // シークレット（wrangler secret put / .dev.vars）。ADMIN_TOKEN は 8 文字以上、回答以外は 32 文字以上。required でデプロイ時に欠落を止める
+  // シークレット（wrangler secret put / .dev.vars）。ADMIN_TOKEN は 8 文字以上、それ以外は 32 文字以上。required でデプロイ時に欠落を止める
   "secrets": {
-    "required": ["COOKIE_SECRET", "SHUFFLE_SECRET", "ADMIN_TOKEN", "JOIN_CODE", "ADMIN_RECOVERY_TOKEN", "ADMIN_RESET_ANSWER"]
+    "required": ["COOKIE_SECRET", "SHUFFLE_SECRET", "ADMIN_TOKEN", "JOIN_CODE", "ADMIN_RECOVERY_TOKEN"]
   },
 }

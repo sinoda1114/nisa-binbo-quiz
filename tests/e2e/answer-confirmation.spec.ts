@@ -4,7 +4,7 @@ import { ADMIN_TOKEN, JOIN_CODE } from "./test-config";
 test("別タブで違う答えを押しても最初に受け付けた答えを表示する", async ({ page, context, baseURL }) => {
   const headers = { Authorization: `Bearer ${ADMIN_TOKEN}`, Origin: baseURL! };
   const stats = await (await page.request.get("/api/admin/stats", { headers })).json() as { generation: number };
-  expect((await page.request.post("/api/admin/reset", { headers, data: { confirm: "RESET", answer: "test-reset-answer", generation: stats.generation } })).ok()).toBe(true);
+  expect((await page.request.post("/api/admin/reset", { headers, data: { confirm: "RESET", generation: stats.generation } })).ok()).toBe(true);
   expect((await page.request.post("/api/admin/status", { headers, data: { status: "open" } })).ok()).toBe(true);
 
   await page.setViewportSize({ width: 320, height: 568 });

@@ -474,7 +474,7 @@ input {
 
 .ranking-list li {
   display: grid;
-  grid-template-columns: 3.4rem 1fr auto;
+  grid-template-columns: 3.4rem 1fr auto auto;
   gap: 0.6rem;
   align-items: center;
   min-height: 2.8rem;
@@ -501,6 +501,20 @@ input {
 
 .rank-score {
   font-variant-numeric: tabular-nums;
+}
+
+.rank-time {
+  min-width: 3.6rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.tie-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 .my-rank {
@@ -977,6 +991,55 @@ input {
   color: var(--muted);
   font-size: 0.76rem;
   font-weight: 800;
+}
+
+.review-choices {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.7rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: review-choice;
+}
+
+.review-choices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  background: rgb(255 255 255 / 0.24);
+  line-height: 1.45;
+}
+
+.review-choices li.correct {
+  border-color: rgb(18 50 82 / 0.45);
+  background: rgb(227 237 245 / 0.6);
+  font-weight: 700;
+}
+
+.review-correct-mark {
+  flex: none;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--ok);
+  color: #fff;
+  font-size: 0.72rem;
+}
+
+.admin-review-rate {
+  color: var(--ok);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.review-discussion {
+  margin: 0.6rem 0 0;
+  padding: 0.55rem 0.7rem;
+  border-left: 3px solid var(--navy-mid);
+  background: rgb(255 255 255 / 0.3);
+  line-height: 1.55;
 }
 
 .review-answers dd {
