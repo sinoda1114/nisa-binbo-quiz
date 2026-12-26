@@ -151,10 +151,16 @@ function missingConfigSecret(env: Env): string | null {
   // 同じ値だと配布したコードがそのまま管理権限（非常用トークンは無制限の認証）になる
   // COOKIE_SECRET と同じ値だと、配った参加コードが管理セッションの署名鍵になり、
   // 短い PIN をセッション認証の経由で試行回数の制限なく照合できてしまう
-  if (env.JOIN_CODE === env.ADMIN_TOKEN || env.JOIN_CODE === recovery || env.JOIN_CODE === env.COOKIE_SECRET) return "JOIN_CODE";
+  // 設定時に紛れた前後の空白だけの違いは、配ったコードから元の値を推測できるので同じ値とみなす
+  const joinCode = env.JOIN_CODE.trim();
+  const cookieSecret = env.COOKIE_SECRET.trim();
+  if (joinCode === env.ADMIN_TOKEN || joinCode === recovery || joinCode === cookieSecret) return "JOIN_CODE";
+  // 署名鍵と管理の資格情報が同じ値だと、片方の漏えいで両方を失う（鍵からは管理セッションも作れる）
+  if (env.ADMIN_TOKEN === cookieSecret) return "ADMIN_TOKEN";
+  if (recovery === cookieSecret) return "ADMIN_RECOVERY_TOKEN";
   // 通常と非常用が同じ値だと、控えとして保管した非常用トークンが日常の管理認証に使えてしまい、
   // 長い管理トークンの運用で非常用を受け付けないという分離が成り立たない
-  if (recovery && env.ADMIN_TOKEN === recovery) return "ADMIN_RECOVERY_TOKEN";
+  if (env.ADMIN_TOKEN === recovery) return "ADMIN_RECOVERY_TOKEN";
   return null;
 }
 
