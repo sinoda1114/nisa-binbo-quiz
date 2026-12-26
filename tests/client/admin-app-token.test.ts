@@ -23,10 +23,17 @@ describe("管理画面のトークン入力", () => {
 
   test("シークレットの重複を集計が知らせたときだけ、名前を出す", async () => {
     for (const duplicateSecrets of [undefined, [["COOKIE_SECRET", "ADMIN_TOKEN"]]]) {
-      const { dispose } = await renderAdmin(async () => jsonResponse(stats({ duplicateSecrets })));
+      const { dispose, fetchMock } = await renderAdmin(async () => jsonResponse(structuredClone(stats({ duplicateSecrets }))));
       try {
         await flush(5);
-        expect(document.body.textContent?.includes("COOKIE_SECRET と ADMIN_TOKEN が同じ値です")).toBe(duplicateSecrets !== undefined);
+        const warning = () => [...document.querySelectorAll("[role=alert]")].find((el) => el.textContent?.includes("COOKIE_SECRET と ADMIN_TOKEN が同じ値です"));
+        const first = warning();
+        expect(first !== undefined).toBe(duplicateSecrets !== undefined);
+        // 定期取得で要素を作り直すと、読み上げが 2 秒ごとに繰り返される
+        const calls = fetchMock.mock.calls.length;
+        await new Promise((resolve) => setTimeout(resolve, 2100));
+        expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+        expect(warning()).toBe(first);
       } finally {
         dispose();
       }

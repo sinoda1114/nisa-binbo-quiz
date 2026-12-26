@@ -534,8 +534,8 @@ export function AdminApp() {
         </Show>
         <Show when={signedIn()}>
           <p><a href="/presenter" target="_blank" rel="noopener">進行画面を開く（別タブ）</a></p>
-          <For each={stats()?.duplicateSecrets ?? []}>
-            {(names) => <p class="error" role="alert">設定の {names.join(" と ")} が同じ値です。Cloudflare で別の値に変えてください</p>}
+          <For each={stats()?.duplicateSecrets?.map((names) => names.join(" と ")) ?? []}>
+            {(names) => <p class="error" role="alert">設定の {names} が同じ値です。Cloudflare で別の値に変えてください</p>}
           </For>
           <Show when={reviewOpen()}>
             <Show when={review()} fallback={
