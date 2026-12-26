@@ -23,7 +23,7 @@
     "@playwright/test": "1.66.0",
     "happy-dom": "21.0.4",
     "typescript": "7.0.2",
-    "vite": "8.4.4",
+    "vite": "8.4.5",
     "vite-plugin-solid": "2.11.17",
     "vitest": "5.1.2",
     "wrangler": "4.173.1"
