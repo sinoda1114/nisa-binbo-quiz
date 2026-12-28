@@ -9,56 +9,112 @@
 
 ```
 nisa-binbo-quiz/
-├─ docs/                      # 要件定義書・仕様書・本書・問題の下書き
+├─ docs/                      # 要件定義書・仕様書・本書・問題の下書きと選定・司会用メモ・レビュー記録
+├─ public/                    # そのまま配信する静的ファイル
+│  ├─ _headers                # CSP などの応答ヘッダー
+│  └─ favicon.svg / favicon-32.png / apple-touch-icon.png
+├─ scripts/
+│  └─ build-tsumitate-data.mjs  # 解説グラフ用の積立データを生成する
 ├─ src/
 │  ├─ client/                 # SolidJS
-│  │  ├─ App.tsx              # phase に応じて画面を切り替える
-│  │  ├─ api.ts               # /api/* の呼び出し
-│  │  ├─ AdminApp.tsx         # 管理ページ（受付・同期開始・結果発表・進捗）
+│  │  ├─ main.tsx             # 入口。パスで App / AdminApp / SoloApp / PresenterApp を選ぶ
+│  │  ├─ App.tsx              # 参加者画面（/）。phase に応じて画面を切り替える
+│  │  ├─ SoloApp.tsx          # 一人用クイズ（/solo）
+│  │  ├─ PresenterApp.tsx     # 投影用の進行画面（/presenter）
+│  │  ├─ AdminApp.tsx         # 管理ページ（/admin）
+│  │  ├─ AdminReview.tsx      # 管理ページの問題の振り返り
+│  │  ├─ ResultShare.tsx      # 結果画像の保存と X への投稿
+│  │  ├─ ExplanationFigures.tsx  # 解説に添える図（SVG）
+│  │  ├─ VisualExplanation.tsx   # 回答後の図解
+│  │  ├─ WealthPyramid.tsx    # 純金融資産の 5 層ピラミッド
+│  │  ├─ api.ts               # /api/state・join・answer・next の呼び出し
+│  │  ├─ answer-retry.ts      # 回答の自動再送
+│  │  ├─ pending-answer.ts    # 受付を確かめられていない回答の退避（sessionStorage）
+│  │  ├─ result-share.ts      # 投稿文と結果画像の作成
+│  │  ├─ ui-logic.ts          # ポーリング間隔・残り時間・表示用の純粋ロジック
 │  │  ├─ admin-ui-logic.ts    # 管理画面の表示名と入力検査（純粋ロジック）
-│  │  └─ ui-logic.ts          # 画面遷移と残り時間の純粋ロジック
+│  │  ├─ web-fonts.ts         # 書体の読み込み後の切り替え
+│  │  └─ index.css            # 全画面のスタイル
 │  ├─ worker/
-│  │  ├─ index.ts             # Hono。ルーティング、Cookie 検証、管理トークン検証
-│  │  ├─ event-room.ts        # Durable Object「EventRoom」。進行・時間切れ・イベント状態
+│  │  ├─ index.ts             # Hono。ルーティング、Cookie 検証、管理認証
+│  │  ├─ env.ts               # バインディングとシークレットの型
+│  │  ├─ event-id.ts          # Durable Object の名前に使うイベント ID
+│  │  ├─ event-room.ts        # Durable Object「EventRoom」。進行・時間切れ・イベント状態・管理認証の試行回数
+│  │  ├─ room-store.ts        # EventRoom の SQLite の読み書き
+│  │  ├─ room-state.ts        # デプロイ中に混在する状態応答の形をそろえる
+│  │  ├─ steps.ts             # 練習・問題・途中ランキング・完走の段の並び
+│  │  ├─ views.ts             # 判定・結果・順位・振り返りの応答の組み立て
+│  │  ├─ questions.ts         # 問題データの読み込みと検証
+│  │  ├─ brief-explanations.ts   # 判定時の短い要点
+│  │  ├─ visual-explanations.ts  # 回答後の図解データ
+│  │  ├─ explanation-figure-data.ts  # 解説の図の数値データ
+│  │  ├─ tsumitate-sim-data.ts   # 積立の推移データ（生成物。手で編集しない）
+│  │  ├─ solo-quiz.ts         # 一人用クイズの出題と判定
 │  │  ├─ scoring.ts           # 採点（純粋関数）
-│  │  ├─ ranking.ts           # 順位（チェックポイント・暫定・最終。純粋関数）
+│  │  ├─ ranking.ts           # 順位（チェックポイント・最終。純粋関数）
 │  │  ├─ shuffle.ts           # シード付きシャッフル（純粋関数）
+│  │  ├─ hmac-sha256.ts       # 同期の HMAC-SHA256（並びの種専用）
 │  │  ├─ name.ts              # ニックネームの正規化と重複判定（純粋関数）
 │  │  ├─ cookie.ts            # HMAC 署名 Cookie
+│  │  ├─ secret-match.ts      # 秘密の値の定数時間比較
 │  │  └─ schemas.ts           # 入力検証
 │  ├─ shared/
 │  │  ├─ types.ts             # API の型（client / worker 共通）
-│  │  └─ admin-token.ts       # 管理トークンの文字種（client / worker 共通）
+│  │  ├─ timing.ts            # 同期クイズの時間の定数（client / worker 共通）
+│  │  ├─ admin-token.ts       # 管理トークンの形式の検査（client / worker 共通）
+│  │  └─ discussion-topics.ts # 問題ごとの話す題
 │  └─ questions/
 │     ├─ practice.json        # 練習問題 1 問
 │     └─ questions.json       # 本番 10 問（正解を含む。クライアントに出さない）
 ├─ tests/
-│  ├─ unit/                   # scoring / ranking / shuffle / name / cookie / admin-token
-│  ├─ client/                 # 参加者・管理画面のロジックと描画
+│  ├─ unit/                   # 純粋ロジック・問題データ・CSP
+│  ├─ client/                 # 参加者・一人用・進行・管理画面のロジックと描画
 │  ├─ worker/                 # API + Durable Object の結合
-│  └─ e2e/                    # Playwright（2〜6 人の同期・再入場の通し、20 人の同時参加の通し）
+│  └─ e2e/                    # Playwright（同期・再入場、20 人の同時参加、一人用、進行画面の復帰、回答の確認）と、テスト専用サーバーの設定
+├─ index.html                 # 画面の入口の HTML
 ├─ wrangler.jsonc             # Worker、Durable Object、Static Assets の設定
-├─ vite.config.ts
+├─ vite.config.ts / vitest.config.ts / playwright.config.ts / tsconfig.json
 ├─ package.json / package-lock.json
 ├─ .npmrc                     # ignore-scripts=true ほか
 ├─ AGENTS.md / CLAUDE.md
-└─ .github/workflows/ci.yml   # npm ci / typecheck / lint / test / build / audit
+└─ .github/
+   ├─ workflows/ci.yml        # 共通の標準 CI（sinoda1114/ci-standard の node-ci.yml）を呼ぶ
+   ├─ workflows/pr-triage.yml # Bot のレビューコメントの仕分け
+   ├─ ISSUE_TEMPLATE/task.yml
+   └─ dependabot.yml          # 依存更新の自動 PR
 ```
 
 ## 2. ファイルの責務
 
 | ファイル | 責務 | 対応する仕様 |
 |---|---|---|
-| `worker/index.ts` | リクエストを検証し、Durable Object へ中継する | §4 API |
-| `worker/event-room.ts` | 参加者・進行・時間切れ・イベント状態を保持する唯一の場所 | §1, §2, §3 |
-| `worker/scoring.ts` | 1 問 10 点の採点 | §3 |
-| `worker/ranking.ts` | チェックポイント別・暫定・最終の順位計算 | §3 |
-| `worker/shuffle.ts` | `pid` と問題 ID から選択肢の並びを決める | §2.1 |
+| `worker/index.ts` | リクエストの検証と管理認証を行い、Durable Object へ中継する。一人用と振り返りは部屋を介さず返す | §4 API |
+| `worker/event-room.ts` | 参加者・進行・時間切れ・イベント状態・管理認証の試行回数を持つ唯一の場所 | §1, §2, §3 |
+| `worker/room-store.ts` | EventRoom の SQLite の形と読み書き | §2.2, §2.3 |
+| `worker/room-state.ts` | 新旧の状態応答を `StateView` にそろえる | — |
+| `worker/steps.ts` | 段の並びと途中ランキングの位置 | §3, F-06, F-07 |
+| `worker/views.ts` | 判定・結果・順位・振り返りの応答を組み立てる | §3, §4 |
+| `worker/questions.ts` | 問題データを読み込み、形を検証する | §2.1 |
+| `worker/brief-explanations.ts`, `visual-explanations.ts`, `explanation-figure-data.ts`, `tsumitate-sim-data.ts` | 回答後にだけ返す要点・図解・数値 | §5, F-10 |
+| `worker/solo-quiz.ts` | 一人用の出題と判定。部屋の参加者や進行を変えない | — |
+| `worker/scoring.ts` | 1 問 10 点の採点と時間切れの判定 | §3 |
+| `worker/ranking.ts` | チェックポイント別・最終の順位計算 | §3 |
+| `worker/shuffle.ts`, `hmac-sha256.ts` | `pid` と問題 ID から選択肢の並びを決める | §2.1 |
 | `worker/name.ts` | 名前の正規化と重複判定、再入場の可否 | F-01, F-12 |
 | `worker/cookie.ts` | `pid` の署名と検証 | §1 |
+| `worker/secret-match.ts` | 管理トークンと参加コードの照合 | §4 |
 | `questions/*.json` | 出題データ（練習 1 問・本番 10 問） | §2.1 |
-| `client/App.tsx` | `GET /api/state` の結果に応じて各画面を表示し、同期進行を画面の段に応じた間隔のポーリングで受け取る | F-04, §5 |
-| `client/AdminApp.tsx` | 管理ページの表示と操作 | F-09 |
+| `shared/types.ts`, `timing.ts` | API の型と同期クイズの時間の定数 | §3, §4 |
+| `shared/admin-token.ts` | 管理トークンの文字種・長さ・単純な値の検査 | F-09 |
+| `shared/discussion-topics.ts` | 参加者の結果画面と管理の振り返りで出す話す題 | — |
+| `client/main.tsx` | パスに応じて画面を選んで描画する | §5 |
+| `client/App.tsx` | `GET /api/state` に応じて参加者の各画面を表示し、段に応じた間隔のポーリングで同期進行を受け取る。問題・判定・順位の部品は一人用と進行画面でも使う | F-04, §5 |
+| `client/SoloApp.tsx` | `/api/solo/*` を使い、時間と得点を端末側で管理して一人で通す | — |
+| `client/PresenterApp.tsx` | 管理認証のうえ `GET /api/admin/presenter` を取得して投影する。進行の操作はしない | — |
+| `client/AdminApp.tsx`, `AdminReview.tsx` | 管理ページの表示と操作、問題の振り返り | F-09 |
+| `client/api.ts`, `answer-retry.ts`, `pending-answer.ts` | 参加者の API 呼び出し、回答の再送と再読み込み後の復元 | F-03, F-04 |
+| `client/ResultShare.tsx`, `result-share.ts` | 結果画像の保存と X への投稿 | F-08 |
+| `client/ExplanationFigures.tsx`, `VisualExplanation.tsx`, `WealthPyramid.tsx` | サーバーから届いたデータで図を描く | §5 |
 
 ## 3. 実装の優先順位と日程
 
