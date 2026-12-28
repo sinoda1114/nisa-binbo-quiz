@@ -89,6 +89,9 @@ nisa-binbo-quiz/
 | ファイル | 責務 | 対応する仕様 |
 |---|---|---|
 | `worker/index.ts` | リクエストの検証と管理認証を行い、Durable Object へ中継する。一人用と振り返りは部屋を介さず返す | §4 API |
+| `worker/env.ts` | Worker と EventRoom が使うバインディング（Durable Object、シークレット、結合テスト専用の値）の型 | — |
+| `worker/event-id.ts` | Durable Object の名前に使うイベント ID の定数 | — |
+| `worker/schemas.ts` | API の要求本文の形を検証するスキーマと、参加コードの長さの上限 | §4 |
 | `worker/event-room.ts` | 参加者・進行・時間切れ・イベント状態・管理認証の試行回数を持つ唯一の場所 | §1, §2, §3 |
 | `worker/room-store.ts` | EventRoom の SQLite の形と読み書き | §2.2, §2.3 |
 | `worker/room-state.ts` | 新旧の状態応答を `StateView` にそろえる | — |
@@ -113,8 +116,12 @@ nisa-binbo-quiz/
 | `client/PresenterApp.tsx` | 管理認証のうえ `GET /api/admin/presenter` を取得して投影する。進行の操作はしない | — |
 | `client/AdminApp.tsx`, `AdminReview.tsx` | 管理ページの表示と操作、問題の振り返り | F-09 |
 | `client/api.ts`, `answer-retry.ts`, `pending-answer.ts` | 参加者の API 呼び出し、回答の再送と再読み込み後の復元 | F-03, F-04 |
+| `client/ui-logic.ts` | 参加コードの取り出し、ポーリング間隔、状態応答の採否、残り時間と締切の計算、解説の行分け、表示文言（純粋ロジック） | F-04, §5 |
+| `client/admin-ui-logic.ts` | 管理画面の段の表示名と、管理トークンの入力エラー文言（純粋ロジック） | F-09 |
 | `client/ResultShare.tsx`, `result-share.ts` | 結果画像の保存と X への投稿 | F-08 |
 | `client/ExplanationFigures.tsx`, `VisualExplanation.tsx`, `WealthPyramid.tsx` | サーバーから届いたデータで図を描く | §5 |
+| `client/web-fonts.ts` | 印刷用として読み込んだ書体のスタイルシートを、読み込み後に画面へ適用する | — |
+| `client/index.css` | 全画面のスタイル | §5 |
 
 ## 3. 実装の優先順位と日程
 
