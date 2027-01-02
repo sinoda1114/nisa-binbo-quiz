@@ -29,7 +29,7 @@
     "wrangler": "4.173.1"
   },
   "dependencies": {
-    "hono": "4.13.26",
+    "hono": "5.0.6",
     "modern-screenshot": "4.7.0",
     "solid-js": "1.9.20",
     "zod": "4.6.7"
